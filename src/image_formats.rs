@@ -102,7 +102,9 @@ fn sd15(h: &Header) -> Result<()> {
     match h.shape("model.diffusion_model.input_blocks.0.0.weight") {
         Some([320, 4, 3, 3]) => {}
         Some([320, 9, 3, 3]) => {
-            return Err("SD 1.5の修復用モデルには対応していません。通常の画像生成モデルを選んでください。");
+            return Err(
+                "SD 1.5の修復用モデルには対応していません。通常の画像生成モデルを選んでください。",
+            );
         }
         _ => {
             return Err("SD 1.5のUNet入力層を確認できません。UNet・CLIP・VAEを含む単体モデルを選んでください。");

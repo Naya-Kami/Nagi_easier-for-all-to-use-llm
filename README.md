@@ -179,11 +179,25 @@ build/host/sd/nagi_sd "$NAGI_ANIMA_DIR/$NAGI_ANIMA_MODEL" 256 256 build/anima.rg
   --anima "$NAGI_ANIMA_DIR/qwen_3_06b_base.safetensors" "$NAGI_ANIMA_DIR/qwen_image_vae.safetensors"
 ```
 
+Android の生成画像を開くとシードと設定が分かります。ホスト用テストでもその値を指定できます。下は SD 1.5 の確認結果を再現する例です。`NAGI_AUTO=1` はサンプラー・スケジューラー・CLIP スキップを自動にします。量子化や端末、計算方法によって見た目や画素値が変わる場合があります。
+
+```bash
+NAGI_AUTO=1 NAGI_PROMPT=cat NAGI_NEGATIVE='' NAGI_STEPS=4 NAGI_CFG=1 NAGI_SEED=717533817 \
+  build/host/sd/nagi_sd "$NAGI_SD15" 256 256 build/replay.rgb
+
+NAGI_AUTO=1 NAGI_PROMPT='a single bright red apple on a plain white background' \
+  NAGI_NEGATIVE='' NAGI_STEPS=8 NAGI_CFG=4 NAGI_SEED=123 \
+  build/host/sd/nagi_sd "$NAGI_ANIMA_DIR/$NAGI_ANIMA_MODEL" 256 256 build/apple.rgb \
+  --anima "$NAGI_ANIMA_DIR/qwen_3_06b_base.safetensors" "$NAGI_ANIMA_DIR/qwen_image_vae.safetensors"
+```
+
 ## 検証結果
 
 - Rust の通常テスト 24 件、Clippy、Java のヘッダー検査・ダウンロード再開、Chromium の登録・改名・再読み込みと画面サイズのテストに合格。モデルの構成違い、欠落、破損、分割モデルの削除と復旧を含みます。
 - Linux x86_64 で SD 1.5 の実モデルから 256 × 256 px の画像を生成しました。Android 9 x86_64 エミュレーターでは旧版から更新後、同モデルの FP16 版を標準のファイル選択画面から登録し、アプリで生成・表示・PNG 保存まで確認しました。
 - Android での確認条件は `cat`、256 × 256 px、4ステップ、CFG 1、シード 717533817、自動サンプラーです。PNG は 133,689 バイトです。描写は抽象的で猫の形は不明瞭です。生成経路を調べるための最小設定で、画質の推奨設定ではありません。
+- 同じエミュレーターで使用中の画像モデルとチャットモデルの表示名を変更し、アプリを強制終了して再起動しました。改名後の選択画面、直前の画像と履歴、お気に入りの会話とモデル名の紐づけを確認しました。
+- Linux x86_64 では Anima Base v1.0 と指定の画像用 Qwen3・VAE を、Android と同じ `.model`、`.model.encoder`、`.model.vae` の保存名で読み込み、256 × 256 px の画像を生成しました。
 - Anima の Aesthetic v1.1 本体と物理端末は未検証です。ファイル名の例は動作保証を意味しません。
 
 ## 権利表示

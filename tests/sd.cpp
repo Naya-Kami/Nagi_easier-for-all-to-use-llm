@@ -1,5 +1,6 @@
 // Real SD library smoke test. Optional argument: a local SD 1.5 checkpoint.
 #include "image_options.h"
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 
@@ -8,6 +9,35 @@ static void require(bool ok, const char* what) {
         std::fprintf(stderr, "failed: %s (%s)\n", what, sd_get_last_error());
         std::exit(1);
     }
+}
+
+// Replay settings from Android's image detail sheet without rebuilding.
+// The app never reads environment variables.
+static void replay(NagiPicture& p) {
+    auto integer = [](const char* name, int& dst) {
+        const char* value = std::getenv(name);
+        if (!value) return;
+        const char* end = value + std::strlen(value);
+        const auto parsed = std::from_chars(value, end, dst);
+        require(parsed.ec == std::errc{} && parsed.ptr == end, name);
+    };
+    integer("NAGI_STEPS", p.steps);
+    integer("NAGI_SEED", p.seed);
+    if (const char* cfg = std::getenv("NAGI_CFG")) {
+        char* end = nullptr;
+        p.cfg = std::strtof(cfg, &end);
+        require(end != cfg && *end == '\0' && std::isfinite(p.cfg), "NAGI_CFG");
+    }
+    if (const char* text = std::getenv("NAGI_PROMPT")) p.prompt = text;
+    if (const char* negative = std::getenv("NAGI_NEGATIVE")) p.negative = negative;
+    if (const char* defaults = std::getenv("NAGI_AUTO")) {
+        require(std::strcmp(defaults, "1") == 0, "NAGI_AUTO");
+        p.clipSkip = 0;
+        p.sampler = p.schedule = "auto";
+    }
+    std::printf("settings %d x %d, steps %d, CFG %.1f, seed %d, %s, %s, CLIP skip %d\n",
+                p.width, p.height, p.steps, p.cfg, p.seed,
+                p.sampler.c_str(), p.schedule.c_str(), p.clipSkip);
 }
 
 int main(int argc, char** argv) {
@@ -68,6 +98,7 @@ int main(int argc, char** argv) {
         } else if(argc>5) p.adapters.emplace_back(argv[5], argc>6?std::atof(argv[6]):.8f);
         if(argc>2) p.width=std::atoi(argv[2]);
         if(argc>3) p.height=std::atoi(argv[3]);
+        replay(p);
         Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
         require(p.configure(model.get(),gen.get(),inputs),"configure");
         sd_ctx_t* ctx=nullptr;

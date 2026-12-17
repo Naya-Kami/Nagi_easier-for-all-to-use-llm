@@ -177,7 +177,11 @@ fn unknown_unsupported_and_damaged() {
     assert!(unknown["issues"]["sd15"]
         .as_str()
         .unwrap()
-        .contains("SD 1.5"));
+        .contains("SD 1.5のUNet"));
+    let (repair, _) = header(&[(SD, &[320, 9, 3, 3])], 0);
+    assert!(image_formats::probe(&repair, None)
+        .unwrap_err()
+        .contains("修復用"));
     for (role, anchor) in [
         (
             "sd15",

@@ -198,20 +198,21 @@ async function pickLora() {
   const item = await call('pick');
   if (item.cancelled || mode !== 'lora') return;
   const ext = loraType === 'image' ? '.safetensors' : '.gguf';
-  if (!item.file.toLowerCase().endsWith(ext)) {
-    toast(ext + ' 形式のLoRAを選んでください');
+  const issue = fileIssue(item,loraType);
+  if (issue) {
+    toast(issue);
     return;
   }
   importChoice = item;
   const base = loraBase(loraType, targetId);
   const apply = base && (base.loras || []).length < 3;
-  const title = item.file.slice(0, -ext.length).slice(0, 60);
+  const title = Array.from(item.file.slice(0, -ext.length)).slice(0, 60).join('');
   sheet(
     'loraImport',
     'LoRAを追加',
     `
     <div class="scroll">
-    <p class="hint fileLabel">${icon('folder')}<span>${esc(item.file)}${item.size ? ' · ' + modelSpace(item.size) : ''}</span></p>
+    <p class="hint fileLabel">${icon('folder')}<span>${esc(item.file)}${item.size > 0 ? ' · ' + modelSpace(item.size) : ''}</span></p>
     <label for="loraName">表示名</label><input id="loraName" maxlength="60" value="${esc(title)}" placeholder="LoRAの名前">
     ${apply ? '<p class="hint">適用先　<strong>' + esc(base.name) + '</strong></p>' + strengthControl(0.8, '', esc(title)) : base ? '<p class="hint">すでに3件使用中です。登録後、別のLoRAをオフにしてから使えます。</p>' : ''}
     <p class="hint">端末内にコピーします。信頼できる配布元のファイルを選んでください。</p>
@@ -231,23 +232,20 @@ async function installLora(target) {
     return;
   }
   const weight = target ? +panel.querySelector('.weight').value : 0.8;
-  const install = $('install'),
-    title = install.textContent;
-  locked = true;
-  panel.querySelectorAll('button,input').forEach((el) => (el.disabled = true));
-  install.textContent = 'コピー中…';
-  try {
-    const v = await call('registerLora', { name, type: loraType, target: target || '', weight });
-    draw(v, false);
-    renderLora();
-    importChoice = null;
-    toast(target ? 'LoRAを追加して有効にしました' : 'LoRAを追加しました');
-  } finally {
-    locked = false;
-    if (mode === 'loraImport')
-      panel.querySelectorAll('button,input').forEach((el) => (el.disabled = false));
-    install.textContent = title;
+  if (!uniqueLabel(name,state.loras.filter(m => m.type === loraType))) {
+    toast('同じ名前のLoRAがあります。名前を変えてください');
+    $('loraName').focus();
+    return;
   }
+  startTransfer(false);
+  let v;
+  try {
+    v = await call('registerLora', { name, type: loraType, target: target || '', weight });
+  } finally { endTransfer(); }
+  draw(v, false);
+  renderLora();
+  importChoice = null;
+  toast(target ? 'LoRAを追加して有効にしました' : 'LoRAを追加しました');
 }
 function confirmLora(id) {
   const item = state.loras.find((v) => v.id === id);

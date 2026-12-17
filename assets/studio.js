@@ -185,7 +185,7 @@ function settings(kind, entry) {
         <p class="hint">入力と返答で合計2,048トークンまで。長い会話では、古い発言から生成対象を外します。</p>
         ${loraLink('chat')}
         ${button('licenses', '', 'Nagiについて・ライセンス', '', 'line spaced')}
-        <div id="about" hidden><h3>Nagi 1.2.0</h3><p class="hint">チャットと画像生成は端末内で行います。アプリを削除すると、履歴や追加モデルも削除されます。</p><p class="hint">© 2026 Naya-Kami. All rights reserved.</p>
+        <div id="about" hidden><h3>Nagi ${Native.version ? esc(Native.version()) : ''}</h3><p class="hint">チャットと画像生成は端末内で行います。アプリを削除すると、履歴や追加モデルも削除されます。</p><p class="hint">© 2026 Naya-Kami. All rights reserved.</p>
         <h3>オープンソースライセンス</h3><div id="license" class="body hint">読み込み中…</div></div>
       </div>
     </div>
@@ -507,7 +507,7 @@ function modelSpace(n) {
   return n < 1000000 ? '1 MB未満' : size(n);
 }
 function storageItem(m) {
-  const caption = m.builtin && !(Native.setup4B && Native.setup4B())
+  const caption = isBundled(m)
     ? '内蔵 · ' + (m.used ? '展開済み ' + modelSpace(m.used) : '未展開')
     : (m.type === 'image' ? 'SD 1.5' : 'GGUF') +
       ' · ' +
@@ -534,6 +534,7 @@ async function showStorage() {
   locked = true;
   try {
     storageInfo = await call('storage');
+    setupInfo = storageInfo.setup;
   } finally {
     locked = false;
   }
@@ -563,10 +564,12 @@ async function showStorage() {
       <div class="spaceSplit"><span>チャット ${modelSpace(used - picture)}</span><span>画像生成 ${modelSpace(picture)}</span></div>
     </div>
     ${s.loraBytes ? '<button class="diskExtra" data-act="lora">LoRAの使用容量<span>' + modelSpace(s.loraBytes) + '</span>' + icon('next') + '</button>' : ''}
+    ${setupInfo && setupInfo.bytes ? '<div class="restoreBox"><div><strong>4Bの一時データ</strong><p>' + modelSpace(setupInfo.bytes) + ' · 別集計</p></div>' +
+      button('discardFour','trash','削除','','line') + '</div>' : ''}
     <h3>登録済み（${s.models.length}）</h3>
     ${models || '<p class="hint">登録済みのモデルはありません。</p>'}
     ${restore}
-    <p class="hint diskHelp">削除しても、元ファイル・会話・お気に入り・生成画像は残ります。${s.canRestore || s.models.some((m) => m.builtin) ? '容量にはAPK内の内蔵モデルを含みません。' : ''}</p>
+    <p class="hint diskHelp">削除しても、元ファイル・会話・お気に入り・生成画像は残ります。${s.canRestore || s.models.some(isBundled) ? '容量にはAPK内の内蔵モデルを含みません。' : ''}</p>
     ${button('register', 'plus', 'モデルを登録', '', 'primary')}
     </div>`,
     false,
@@ -577,8 +580,10 @@ function confirmForget(id) {
   const m = storageInfo.models.find((v) => v.id === id);
   if (!m) return;
   const freed = m.used ? '約' + modelSpace(m.used) + 'の空きが増えます。' : '';
-  const note = m.builtin && !(Native.setup4B && Native.setup4B())
+  const note = isBundled(m)
     ? '一覧から外し、展開済みのデータを削除します。APK内の本体は残るので、あとから「戻す」で再登録できます。'
+    : m.downloaded ? '端末内のモデルを削除します。もう一度使うには、再ダウンロードが必要です。'
+    : m.builtin ? '旧版から引き継いだモデルを削除します。この版には内蔵されていないため、戻すにはGGUFファイルが必要です。'
     : 'アプリにコピーしたモデルを削除します。使うには元ファイルの再登録が必要です。';
   sheet(
     'forget',
@@ -608,5 +613,7 @@ async function adjustModels(op, id) {
   if (!restore) drafts.delete('new:' + id);
   draw(v, false);
   await showStorage();
-  toast(restore ? '内蔵モデルを戻しました' : 'モデルを削除しました');
+  toast(restore ? '内蔵モデルを戻しました' :
+    !v.active && !inMenu() ? 'モデルを削除しました。続けるにはモデルを選んでください' :
+    'モデルを削除しました');
 }

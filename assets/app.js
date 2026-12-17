@@ -1,6 +1,7 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const paths = {
+  pause: 'M8 5v14M16 5v14',
   swap: 'M3 8h17l-4-4M21 16H4l4 4',
   layers: 'm12 3 10 5-10 5L2 8l10-5zM2 12l10 5 10-5M2 16l10 5 10-5',
   dice: 'M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3M8 8h.3M16 16h.3M12 12h.3M8 16h.3M16 8h.3',
@@ -113,7 +114,10 @@ function report(e) {
   toast(e.message || '操作できませんでした。');
 }
 function active() {
-  return state.models.find((m) => m.id === state.active) || { name: 'モデルを登録', type: 'chat' };
+  return state.models.find((m) => m.id === state.active) || {
+    name: state.models.length || isFourEdition() ? 'モデルを選択' : 'モデルを登録',
+    type: state.chat && state.chat.image ? 'image' : 'chat',
+  };
 }
 function current() {
   return state.chat ? state.chat.id : '';
@@ -128,7 +132,7 @@ function drawHeader() {
   $('picker').querySelector('small').innerHTML = active().id
     ? '<em></em>端末内で実行' +
       (active().loras && active().loras.length ? ' · LoRA ' + active().loras.length + '件' : '')
-    : '端末内のファイルを選択';
+    : state.chat ? '以前のモデルは未登録です' : '端末内のファイルを選択';
   input.placeholder = isImage() ? '描きたい画像を入力' : 'メッセージを入力';
   $('send').innerHTML = icon(busy ? 'stop' : 'up');
   $('send').setAttribute('aria-label', busy ? '生成を停止' : '送信');
@@ -207,12 +211,13 @@ function entry(e) {
       button('export', 'save', '画像を保存', e.id, 'reuse') +
       (e.imageSettings ? button('preview', 'settings', '生成設定', e.id, 'reuse') : '');
   } else {
-    result = format(e.reply);
+    result = format(e.reply || '');
     actions =
       button('copy', 'copy', '回答をコピー', e.id) +
       button('reuse', 'retry', '質問を入力欄に戻す', e.id);
     if (e.status === 'limit') actions += '生成上限に達しました';
     if (e.status === 'stopped') actions += '生成を停止しました';
+    if (e.status === 'unsaved') actions += '未保存 · 必要な回答はコピーしてください';
   }
   return (
     '<div class="user">' +
@@ -237,6 +242,7 @@ function bottom() {
   main.scrollTop = main.scrollHeight;
 }
 function draw(value, scroll) {
+  if (value.setup) setupInfo = value.setup;
   state = value;
   if (inMenu()) {
     drawStart();
@@ -265,17 +271,39 @@ window.stream = (id, kind, text) => {
 };
 window.done = (raw) => {
   const stick = main.scrollHeight - main.clientHeight - main.scrollTop < 90;
+  const id = busy;
   busy = '';
   const v = JSON.parse(raw);
   if (v.models) draw(v, stick);
   else {
-    drawHeader();
-    toast(v.failure || '保存できませんでした。');
+    const reason = v.failure || '保存できませんでした。';
+    const item = state.chat && state.chat.entries.find(e => e.id === id);
+    if (item) {
+      const body = $('body-' + id);
+      if (body && !body.querySelector('.status') && body.textContent) {
+        item.reply = body.textContent;
+        item.error = false;
+        item.status = 'unsaved';
+      } else item.reason = reason;
+    }
+    draw(state, stick);
+    toast(reason);
   }
 };
 function resize() {
   input.style.height = 'auto';
   input.style.height = input.scrollHeight + 'px';
+}
+let pendingText = '';
+function offerText(text) {
+  if (!input.value.trim() || input.value === text) return fill(text);
+  pendingText = text;
+  const append = input.value.length + text.length + 1 <= input.maxLength;
+  sheet('draft', '入力中の文章があります',
+    '<div class="scroll stack"><p class="hint">今の下書きをどうしますか？</p>' +
+    (append ? button('appendText', 'plus', '下書きに追記', '', 'primary') : '') +
+    button('replaceText', 'swap', '下書きを置き換える', '', 'line') +
+    button('cancel', '', 'キャンセル', '', 'line') + '</div>');
 }
 function fill(text) {
   input.value = text;
@@ -287,7 +315,7 @@ input.oninput = resize;
 input.onkeydown = (e) => {
   if (e.key === 'Enter' && !e.isComposing && (e.ctrlKey || e.metaKey)) {
     e.preventDefault();
-    if (!busy) send().catch(report);
+    if (!busy && !locked && !mode) send().catch(report);
   }
 };
 window.addEventListener('resize', () => {
@@ -301,10 +329,12 @@ async function send() {
   }
   if (submitting) return;
   if (!active().id) {
-    registration('chat');
+    if (state.models.length || isFourEdition()) models();
+    else registration(isImage() ? 'image' : 'chat');
     return;
   }
-  const text = input.value.trim();
+  const draft = input.value;
+  const text = draft.trim();
   if (!text) {
     input.focus();
     return;
@@ -313,9 +343,11 @@ async function send() {
   try {
     const out = await call('send', { text });
     busy = out.view.chat.entries.slice(-1)[0].id;
-    input.value = '';
-    resize();
-    input.blur();
+    if (input.value === draft) {
+      input.value = '';
+      resize();
+      input.blur();
+    }
     draw(out.view, true);
   } finally {
     submitting = false;
@@ -343,6 +375,7 @@ function sheet(kind, title, content, left, back) {
 }
 function close() {
   if (locked) return;
+  pendingText = '';
   resetLoraNavigation();
   mode = '';
   layer.hidden = true;
@@ -357,7 +390,9 @@ window.back = () => {
     showStart();
     return true;
   }
+  if (transferInProgress) { stopTransfer(); return true; }
   if (locked) return true;
+  if (mode === 'discard') { Promise.resolve(returnFromDiscard()).catch(report); return true; }
   if (['rename', 'remove', 'options'].indexOf(mode) >= 0) historyPanel(true);
   else if (mode === 'forget') showStorage().catch(report);
   else if (loraScreen()) backLora();
@@ -393,7 +428,7 @@ function modelRow(m) {
     '<span class="ellipsis"><strong>' +
     esc(m.name) +
     '</strong><small>' +
-    (m.builtin ? '内蔵 · ' : '') +
+    (isBundled(m) ? '内蔵 · ' : '') +
     (m.type === 'chat' ? 'GGUF' : 'SD 1.5') +
     ' · ' +
     size(m.size) +
@@ -420,7 +455,7 @@ function models() {
     inMenu() ? '登録済みのモデル' : 'モデルを選択',
     '<div class="scroll">' +
       tabs(false) +
-      '<h3>チャット</h3>' +
+      '<h3>チャット</h3>' + setupRow() +
       (state.models
         .filter((m) => m.type === 'chat')
         .map(modelRow)
@@ -468,9 +503,6 @@ function registration(kind) {
       '</div>',
   );
 }
-window.importProgress = (bytes) => {
-  if (locked && $('install')) $('install').textContent = 'コピー中　' + size(bytes);
-};
 async function install() {
   const name = $('name').value.trim();
   if (!chosen) {
@@ -481,23 +513,19 @@ async function install() {
     $('name').focus();
     return;
   }
-  locked = true;
-  panel.querySelectorAll('button,input').forEach((el) => (el.disabled = true));
-  $('install').textContent = 'コピー中…';
-  try {
-    const v = await call('register', { type, name, newChat: inMenu() });
-    locked = false;
-    if (inMenu()) enterChat(v, false);
-    else {
-      close();
-      draw(v, false);
-    }
-    toast('モデルを登録しました');
-  } finally {
-    locked = false;
-    panel.querySelectorAll('button,input').forEach((el) => (el.disabled = false));
-    if ($('install')) $('install').textContent = '登録して使う';
+  if (!uniqueLabel(name,state.models) || (!isFourEdition() && state.models.some(m => m.builtin)
+      && name.toLowerCase() === 'qwen3 0.6b')) {
+    toast('同じ表示名のモデルがあります。名前を変えてください');
+    $('name').focus();
+    return;
   }
+  startTransfer(false);
+  let v;
+  try {
+    v = await call('register', { type, name, newChat: inMenu() });
+  } finally { endTransfer(); }
+  useModel(v);
+  toast('モデルを登録しました');
 }
 function options(values, current, unit) {
   return values
@@ -635,6 +663,7 @@ function historyPanel(restore, only = false) {
 function manage(act, id) {
   if (mode === 'history') historyScroll = $('historyList').scrollTop;
   const item = rows.find((r) => r.id === id);
+  if (!item) return;
   const label = esc(item.name);
   if (act === 'options') {
     sheet(
@@ -696,6 +725,18 @@ function keepDraft() {
   if (input.value) drafts.set(key, input.value);
   else drafts.delete(key);
 }
+function useModel(value) {
+  if (inMenu()) return enterChat(value,false);
+  if (!current() && state.active && state.active !== value.active) {
+    keepDraft();
+    const key = 'new:' + value.active;
+    input.value = drafts.get(key) || '';
+    drafts.delete(key);
+    resize();
+  }
+  close();
+  draw(value,false);
+}
 function favoriteIcon(on) {
   return '<i class="bookmark ' + (on ? 'marked' : '') + '">' + icon('favorite') + '</i>';
 }
@@ -711,44 +752,16 @@ function startModel(m) {
     '</strong><small>' +
     info +
     '</small></span>' +
-    (m.builtin ? '<span class="builtIn">内蔵</span>' : '') +
+    (isBundled(m) ? '<span class="builtIn">内蔵</span>' : '') +
     icon('next') +
     '</button>'
   );
-}
-function fourSetup() {
-  sheet('setup', 'Qwen3.5 4B',
-    '<div class="scroll stack"><p>初回に会話モデルを保存します。以降はオフラインで使えます。</p>' +
-    '<div class="restoreBox"><div><strong>Q4_K_M · 約2.7 GB</strong><p>配布元　Hugging Face / Unsloth</p></div></div>' +
-    '<p class="hint">Wi-Fiと空き容量3 GB以上を推奨します。メモリが少ない端末では小型モデルをお試しください。取得中はこの画面を開いたままにしてください。</p>' +
-    '<button class="primary" data-act="getFour">ダウンロードして使う</button>' +
-    button('addChat','folder','手元のGGUFを登録','','line') + '</div>');
-}
-window.downloadProgress = (done,total) => {
-  if ($('downloadBytes')) $('downloadBytes').textContent = size(done) + (total > 0 ? ' / ' + size(total) : '');
-  if ($('downloadBar') && total > 0) $('downloadBar').value = done / total;
-};
-async function getFour() {
-  sheet('downloading', 'Qwen3.5 4B',
-    '<div class="scroll stack"><strong id="downloadBytes" aria-live="polite">接続中…</strong>' +
-    '<progress style="width:100%;accent-color:#007c70" id="downloadBar" max="1"></progress>' +
-    '<p class="hint">中止すると取得中のファイルは削除されます。</p>' +
-    button('stopDownload','close','取得を中止','','line') + '</div>');
-  locked = true;
-  try {
-    const v = await call('download4B');
-    locked = false;
-    enterChat(v, false);
-  } catch (e) {
-    fourSetup();
-    throw e;
-  } finally { locked = false; }
 }
 function startCategory(kind) {
   const chat = kind === 'chat',
     models = state.models.filter((m) => m.type === kind);
   const title = chat ? 'チャット' : '画像生成';
-  const setup = chat && Native.setup4B && Native.setup4B() && !models.some(m => m.preferred);
+
   const content = models.length
     ? models.map(startModel).join('')
     : '<button data-act="' +
@@ -769,9 +782,7 @@ function startCategory(kind) {
       ? '<button class="pictureLink" data-act="picture">' + icon('settings') + '画質・サイズ</button>'
       : '') +
     '</h3><div class="modelGroup">' +
-    (setup ? '<button data-act="four" class="startModel">' + glyph('chat') +
-      '<span class="modelText"><strong>Qwen3.5 4B</strong><small>初回セットアップ · 約2.7 GB</small></span>' +
-      icon('next') + '</button>' : '') +
+    (chat ? setupRow() : '') +
     content +
     '</div></section>'
   );
@@ -812,7 +823,7 @@ function drawStart() {
   const data = state.shortcuts;
   const last = data.last;
   startPage.classList.toggle('returning', !!last);
-  $('startTitle').textContent = state.models.length ? 'モデルを選択' : 'モデルを登録';
+  $('startTitle').textContent = state.models.length || isFourEdition() ? 'モデルを選択' : 'モデルを登録';
   $('categories').innerHTML = startCategory('chat') + startCategory('image');
   $('lastChat').innerHTML =
     last && !data.favorites.some((item) => item.id === last.id)
@@ -1002,22 +1013,25 @@ async function switchChat(id) {
     close();
     return;
   }
-  if (inMenu() && id === current()) {
+  if (inMenu() && id === current() && state.models.some(m => m.id === state.active) &&
+      state.models.some(m => m.id === state.chat.entries[state.chat.entries.length - 1].modelId)) {
     enterChat(state, true);
     return;
   }
   const v = await call('open', { id });
   enterChat(v, true);
+  const last = v.chat.entries[v.chat.entries.length - 1];
+  if (last.modelId !== v.active) {
+    toast(v.active ? '以前のモデルが未登録のため、' + active().name + 'を選択しました' : '続けるにはモデルを選択してください');
+  }
 }
 async function action(act, id) {
-  if (locked && mode === 'downloading' && (act === 'stopDownload' || act === 'close')) {
-    Native.cancelDownload();
-    $('downloadBytes').textContent = '中止しています…';
-    return;
-  }
+  if (transferInProgress && (act === 'stopTransfer' || act === 'close')) return stopTransfer();
   if (locked || !state || submitting) return;
-  if (act === 'four') return fourSetup();
+  if (act === 'four') return openSetup();
   if (act === 'getFour') return getFour();
+  if (act === 'discardFour') return confirmDiscard();
+  if (act === 'discardYes') return discardFour();
   if (
     busy &&
     [
@@ -1065,11 +1079,7 @@ async function action(act, id) {
     case 'begin':
     case 'select': {
       const value = await call('select', { id, newChat: inMenu() });
-      if (inMenu()) enterChat(value, false);
-      else {
-        close();
-        draw(value, false);
-      }
+      useModel(value);
       break;
     }
     case 'send':
@@ -1083,7 +1093,7 @@ async function action(act, id) {
       window.back();
       break;
     case 'models':
-      if (state.models.length) models();
+      if (state.models.length || isFourEdition()) models();
       else registration('chat');
       break;
     case 'registered':
@@ -1099,9 +1109,12 @@ async function action(act, id) {
     case 'pick': {
       const item = await call('pick');
       if (item.cancelled || mode !== 'register') return;
-      chosen = item.file;
-      $('filename').textContent = item.file + (item.size ? ' · ' + size(item.size) : '');
-      $('name').value = item.file.replace(/\.[^.]+$/, '').slice(0, 60);
+      const issue = fileIssue(item,type);
+      chosen = issue ? null : item.file;
+      $('filename').textContent = issue || item.file + (item.size > 0 ? ' · ' + modelSpace(item.size) : '');
+      $('filename').classList.toggle('transferError', !!issue);
+      $('name').value = issue ? '' : Array.from(item.file.replace(/\.[^.]+$/, '')).slice(0,60).join('');
+      $('install').disabled = !!issue;
       break;
     }
     case 'install':
@@ -1153,8 +1166,15 @@ async function action(act, id) {
       toast('コピーしました');
       break;
     case 'reuse':
-      fill(state.chat.entries.find((e) => e.id === id).text);
+      offerText(state.chat.entries.find((e) => e.id === id).text);
       break;
+    case 'appendText':
+    case 'replaceText': {
+      const text = (act === 'appendText' ? input.value + '\n' : '') + pendingText;
+      close();
+      fill(text);
+      break;
+    }
     case 'export':
       if (!(await call('export', { id })).cancelled) toast('画像を保存しました');
       break;
@@ -1170,9 +1190,9 @@ async function action(act, id) {
           registration('image');
           return;
         }
-        draw(await call('select', { id: image.id }), false);
+        useModel(await call('select', { id: image.id }));
       }
-      fill(text);
+      offerText(text);
       break;
     }
     default:
@@ -1181,7 +1201,7 @@ async function action(act, id) {
 }
 document.addEventListener('click', (event) => {
   const el = event.target.closest('[data-act]');
-  if (el) action(el.dataset.act, el.dataset.id).catch(report);
+  if (el && !(el.id === 'scrim' && transferInProgress)) action(el.dataset.act, el.dataset.id).catch(report);
 });
 let start;
 document.addEventListener(

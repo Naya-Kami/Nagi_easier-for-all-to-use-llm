@@ -65,29 +65,32 @@ fn job(model: &Value, chat: &Value, st: &Value) -> Value {
     if model["type"] == "image" {
         messages.push(entries.last().unwrap()["text"].clone());
     } else {
-        let count = entries
+        // The engine accepts at most 16 KiB before tokenization. Bound the
+        // Binder payload as well, keeping only complete user/assistant pairs.
+        let newest = entries.last().unwrap();
+        let mut bytes = s(newest, "text").len();
+        messages.push(newest["text"].clone());
+        for e in entries
             .iter()
             .rev()
+            .skip(1)
             .take_while(|e| e["modelId"] == model["id"])
-            .take(16)
-            .count();
-        for (i, e) in entries
-            .iter()
-            .rev()
-            .take(count)
-            .enumerate()
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
+            .take(15)
         {
-            if i > 0 && e["error"] == true {
+            if e["error"] == true {
                 continue;
             }
-            messages.push(e["text"].clone());
-            if let Some(a) = e["reply"].as_str() {
-                messages.push(json!(a));
+            let Some(reply) = e["reply"].as_str() else {
+                continue;
+            };
+            bytes += s(e, "text").len() + reply.len();
+            if bytes > 16384 {
+                break;
             }
+            messages.push(json!(reply));
+            messages.push(e["text"].clone());
         }
+        messages.reverse();
     }
     json!({"model":model["id"],"loras":model["loras"].as_array().cloned().unwrap_or_default(),"turns":messages,"image":model["type"]=="image","budget":st["budget"],"imageSettings":entries.last().unwrap()["imageSettings"]})
 }
@@ -131,15 +134,16 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
         "open" => {
             let i = pos(st, "chats", id)?;
             st["current"] = json!(id);
-            let mid = list(&st["chats"][i], "entries").last().unwrap()["modelId"].clone();
-            if pos(st, "models", mid.as_str().unwrap()).is_ok() {
-                st["active"] = mid
-            } else {
-                st["active"] = list(st, "models")
-                    .first()
-                    .map(|m| m["id"].clone())
-                    .unwrap_or(json!(""))
-            }
+            let last = list(&st["chats"][i], "entries").last().ok_or(IO)?;
+            let models = list(st, "models");
+            // Never turn a text question into an image (or vice versa) when
+            // the model used in an old conversation has been removed.
+            st["active"] = models
+                .iter()
+                .find(|m| m["id"] == last["modelId"])
+                .or_else(|| models.iter().find(|m| m["type"] == last["type"]))
+                .map(|m| m["id"].clone())
+                .unwrap_or(json!(""));
         }
         "remove" => {
             let i = pos(st, "chats", id)?;
@@ -177,7 +181,6 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
                 st["active"] = remaining
                     .iter()
                     .find(|m| m["type"] == model["type"])
-                    .or_else(|| remaining.first())
                     .map(|m| m["id"].clone())
                     .unwrap_or(json!(""));
             }
@@ -218,17 +221,32 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
             if name.is_empty() || name.chars().count() > 60 {
                 return Err("表示名は1〜60文字で入力してください。");
             }
-            if (a["lite"] != true && name.eq_ignore_ascii_case(s(&builtin(), "name")))
-                || list(st, "models")
+            let taken = |candidate: &str| {
+                list(st, "models")
                     .iter()
-                    .any(|m| s(m, "name").eq_ignore_ascii_case(name))
+                    .any(|m| s(m, "name").eq_ignore_ascii_case(candidate))
+            };
+            let mut name = name.to_owned();
+            if a["downloaded"] == true && a["fourB"] == true {
+                if list(st, "models").iter().any(|m| m["downloaded"] == true) {
+                    return Err("このモデルはすでに登録されています。");
+                }
+                let mut index = 2;
+                while taken(&name) {
+                    name = format!("Qwen3.5 4B ({index})");
+                    index += 1;
+                }
+            } else if taken(&name)
+                || (a["lite"] != true
+                    && a["fourB"] != true
+                    && name.eq_ignore_ascii_case(s(&builtin(), "name")))
             {
                 return Err("同じ表示名のモデルがあります。");
             }
             if !matches!(s(a, "type"), "chat" | "image") {
                 return Err("種類を選んでください。");
             }
-            let model = json!({"id":id,"name":name,"type":a["type"],"size":a["size"],"preferred":a["preferred"]==true});
+            let model = json!({"id":id,"name":name,"type":a["type"],"size":a["size"],"preferred":a["preferred"]==true,"downloaded":a["downloaded"]==true});
             if a["preferred"] == true {
                 edit(st, "models").insert(0, model);
             } else {
@@ -241,7 +259,7 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
         }
         "send" => {
             let text = s(a, "text");
-            if text.is_empty() || text.chars().count() > 12000 {
+            if text.is_empty() || text.contains('\0') || text.chars().count() > 12000 {
                 return Err("メッセージは1〜12,000文字で入力してください。");
             }
             let m = st["models"][pos(st, "models", s(st, "active"))?].clone();
@@ -320,8 +338,9 @@ fn hydrate(dir: &Path, st: &mut Value, id: &str) -> Result<()> {
         let bytes = fs::read(payload(dir, chat)?).map_err(|_| IO)?;
         chat["entries"] = serde_json::from_slice(&bytes).map_err(|_| IO)?;
     }
-    if list(chat, "entries").is_empty() {
-        return Err(IO);
+    let entries = chat["entries"].as_array().ok_or(IO)?;
+    if entries.is_empty() || entries.iter().any(|e| !safe_id(s(e, "id"))) {
+        return Err("この会話を読み込めません。");
     }
     Ok(())
 }
@@ -373,7 +392,7 @@ fn storage(dir: &Path, st: &Value, a: &Value) -> Result<Value> {
     }
     Ok(
         json!({"models":models,"active":st["active"],"used":bytes,"loras":loras,"loraBytes":lora_bytes,
-         "free":a["free"],"canRestore":a["lite"]!=true && a["fourB"]!=true && pos(st,"models","qwen").is_err()}),
+         "setup":a["setup"],"free":a["free"],"canRestore":a["lite"]!=true && a["fourB"]!=true && pos(st,"models","qwen").is_err()}),
     )
 }
 
@@ -388,6 +407,15 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
     };
     let op = s(&a, "op");
     let id = s(&a, "id");
+    if !st["models"].is_array()
+        || !st["chats"].is_array()
+        || list(&st, "chats").iter().any(|c| !safe_id(s(c, "id")))
+        || list(&st, "models")
+            .iter()
+            .any(|m| s(m, "id") != "qwen" && !safe_id(s(m, "id")))
+    {
+        return Err("保存データを読み込めません。");
+    }
     if a["fourB"] == true
         && fs::metadata(dir.join("qwen.model")).map(|f| f.len()).ok() != Some(396705472)
         && pos(&st, "models", "qwen").is_ok()
@@ -397,7 +425,7 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
     if st["loras"].is_null() {
         st["loras"] = json!([]);
     }
-    if !st["loras"].is_array() {
+    if !st["loras"].is_array() || list(&st, "loras").iter().any(|m| !safe_id(s(m, "id"))) {
         return Err(IO);
     }
     if st["imageSettings"].is_null() {
@@ -410,6 +438,7 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
     if op == "menu" {
         let mut result = view(&st);
         result["chat"] = Value::Null;
+        result["setup"] = a["setup"].clone();
         return Ok(result);
     }
     if op == "favorite" {
@@ -458,7 +487,7 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
         if n > 0 {
             removed.push(payload(dir, chat)?)
         }
-        chat["revision"] = json!(n + 1);
+        chat["revision"] = json!(n.checked_add(1).ok_or(IO)?);
         atomic(&payload(dir, chat)?, &entries)?;
     }
     if matches!(op, "forget" | "disableBuiltin" | "forgetLora") {

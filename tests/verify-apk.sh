@@ -7,7 +7,7 @@ for name in ${EDITIONS:-Nagi Nagi-Lite}; do
  zipalign -c -P 16 4 "$apk"
  unzip -tq "$apk"
  aapt dump badging "$apk" | grep -E '^(package|sdkVersion|targetSdkVersion|native-code|launchable-activity)'
- for asset in assets/{index.html,app.js,studio.js,lora.js,style.css,studio.css,nagi.webp,licenses.txt}; do
+ for asset in assets/{index.html,app.js,transfers.js,studio.js,lora.js,style.css,studio.css,nagi.webp,licenses.txt}; do
   unzip -p "$apk" "$asset" | cmp "$asset" -
  done
  abis="arm64-v8a x86_64 armeabi-v7a x86"

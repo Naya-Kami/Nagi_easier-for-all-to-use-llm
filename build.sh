@@ -13,7 +13,7 @@ if [[ ${FOURB:-0} == 1 ]]; then
  name=Nagi-4B
  ABIS="arm64-v8a x86_64"
  manifest="$out/AndroidManifest.xml"
- sed 's/1\.2\.0/1.3.0/;s/versionCode="3"/versionCode="4"/; /<uses-sdk/i\ <uses-permission android:name="android.permission.INTERNET"/>' AndroidManifest.xml > "$manifest"
+ sed '/<uses-sdk/i\ <uses-permission android:name="android.permission.INTERNET"/>' AndroidManifest.xml > "$manifest"
 elif [[ ${LITE:-0} == 1 ]]; then
  name=Nagi-Lite
  manifest="$out/AndroidManifest.xml"
@@ -23,6 +23,15 @@ test "$(sha256sum "$QWEN" | cut -d' ' -f1)" = ac2d97712095a558e31573f62f466a3f9d
 mkdir -p "$out/assets"
 ln -s "$(realpath "$QWEN")" "$out/assets/qwen.gguf"
 fi
+version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$manifest")
+test -n "$version"
+cat > "$out/BuildInfo.java" <<EOF
+package jp.nagi.chat;
+final class BuildInfo {
+    static final boolean FOUR_B = "$name".equals("Nagi-4B");
+    static final String VERSION = "$version";
+}
+EOF
 build_native() {
  [[ " ${ABIS:-x86_64 arm64-v8a armeabi-v7a x86} " == *" $3 "* ]] || return 0
  local triple=$1 clang=$2 abi=$3
@@ -42,7 +51,7 @@ build_native armv7-linux-androideabi armv7a-linux-androideabi armeabi-v7a
 build_native i686-linux-android i686-linux-android x86
 aapt2 compile --dir res -o "$out/res.zip"
 aapt2 link -I "$ANDROID_JAR" --manifest "$manifest" -A assets -o "$out/base.apk" "$out/res.zip"
-javac --release 8 -encoding UTF-8 -cp "$ANDROID_JAR" -d "$out/classes" java/jp/nagi/chat/*.java
+javac --release 8 -encoding UTF-8 -cp "$ANDROID_JAR" -d "$out/classes" "$out/BuildInfo.java" java/jp/nagi/chat/*.java
 jar cf "$out/classes.jar" -C "$out/classes" .
 d8 --min-api 28 --lib "$ANDROID_JAR" --output "$out/dex" "$out/classes.jar"
 (cd "$out"; zip -q -r base.apk lib; if [[ -f assets/qwen.gguf ]]; then zip -q -0 base.apk assets/qwen.gguf; fi; cd dex; zip -q ../base.apk classes.dex)

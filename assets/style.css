@@ -312,6 +312,7 @@ input::placeholder {
   padding: 14px 20px 30px;
   max-width: 780px;
   margin: auto;
+  word-break: break-word;
   overflow-wrap: anywhere;
   line-height: 1.85;
   font-size: 16px;
@@ -361,6 +362,7 @@ input::placeholder {
 }
 .actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   margin-left: -10px;
   color: #657d7a;
@@ -609,6 +611,7 @@ h3 {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.8;
+  word-break: break-word;
   overflow-wrap: anywhere;
 }
 .empty {

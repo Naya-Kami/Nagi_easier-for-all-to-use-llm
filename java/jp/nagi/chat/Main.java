@@ -1,6 +1,7 @@
 package jp.nagi.chat;
 
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.content.*;
 import android.database.Cursor;
 import android.net.Uri;
@@ -24,16 +25,29 @@ public final class Main extends Activity {
     private WebView web;
     private Uri choice;
     private String fileName;
+    private long fileSize = -1;
     private long pickId;
     private String exportId;
     private Session session;
+    private volatile Transfer transfer;
+    private boolean starting;
+    private File partial() { return QwenDownload.partial(getFilesDir()); }
+
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        disk.execute(() -> new File(getFilesDir(), "qwen35.part").delete());
+        disk.execute(() -> {
+            File legacy = new File(getFilesDir(), "qwen35.part");
+            if (BuildInfo.FOUR_B && legacy.isFile() && !partial().exists()) legacy.renameTo(partial());
+            // Process death during a manual import must not strand a large model.
+            File[] leftovers = getFilesDir().listFiles((dir, name) -> name.matches("[a-f0-9-]{36}\\.importing"));
+            if (leftovers != null) for (File item : leftovers) item.delete();
+        });
         FrameLayout root = new FrameLayout(this);
         web = new WebView(this);
+        // Keep the launch mark visible until WebView paints its first page.
+        web.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         root.addView(web);
         if (Build.VERSION.SDK_INT >= 35) {
             root.setOnApplyWindowInsetsListener((v, insets) -> {
@@ -44,6 +58,10 @@ public final class Main extends Activity {
             });
         }
         setContentView(root);
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
         WebSettings ws = web.getSettings();
         ws.setAllowFileAccess(false);
         ws.setAllowContentAccess(false);
@@ -99,7 +117,15 @@ public final class Main extends Activity {
     }
     private String call(JSONObject obj) {
         try {
-            obj.put("fourB", fourB());
+            obj.put("fourB", BuildInfo.FOUR_B);
+            String op = obj.optString("op");
+            if (BuildInfo.FOUR_B && ("storage".equals(op) || "menu".equals(op))) {
+                ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+                getSystemService(ActivityManager.class).getMemoryInfo(info);
+                obj.put("setup", new JSONObject().put("total", QwenDownload.BYTES)
+                    .put("bytes", partial().length()).put("free", getFilesDir().getUsableSpace())
+                    .put("reserve", Transfer.RESERVE).put("ram", info.totalMem));
+            }
             obj.put("lite", getPackageName().endsWith(".lite"));
             if ("storage".equals(obj.optString("op")))
                 obj.put("free", getFilesDir().getUsableSpace());
@@ -110,6 +136,9 @@ public final class Main extends Activity {
     }
     @Override
     public void onBackPressed() {
+        handleBack();
+    }
+    private void handleBack() {
         web.evaluateJavascript("window.back ? window.back() : false", value -> {
             if (!"true".equals(value))
                 moveTaskToBack(true);
@@ -119,19 +148,19 @@ public final class Main extends Activity {
     protected void onDestroy() {
         if (session != null)
             session.cancel();
-        stopped = true;
+        if (transfer != null) transfer.cancel();
         web.removeJavascriptInterface("Native");
         web.destroy();
         super.onDestroy();
     }
-    private boolean fourB() {
-        return checkSelfPermission("android.permission.INTERNET") == android.content.pm.PackageManager.PERMISSION_GRANTED;
-    }
-    private volatile boolean stopped;
     public final class Bridge {
-        @JavascriptInterface public boolean setup4B() { return fourB(); }
-        @JavascriptInterface public void cancelDownload() { stopped = true; }
-
+        @JavascriptInterface public boolean setup4B() { return BuildInfo.FOUR_B; }
+        @JavascriptInterface public String version() { return BuildInfo.VERSION; }
+        @JavascriptInterface public void cancelTransfer() {
+            runOnUiThread(() -> {
+                if (transfer != null) transfer.cancel();
+            });
+        }
         @JavascriptInterface
         public boolean images() {
             return android.os.Process.is64Bit();
@@ -145,11 +174,28 @@ public final class Main extends Activity {
         try {
             JSONObject a = new JSONObject(raw);
             String op = a.getString("op");
+            if (transfer != null && !op.equals("haptic")) {
+                error(n, "ファイルの保存が終わるまでお待ちください。");
+                return;
+            }
             switch (op) {
                 case "download4B":
-                    if (!fourB() || session != null) { error(n, "現在は取得できません。"); return; }
-                    stopped = false;
-                    disk.execute(() -> download4B(n));
+                    if (!BuildInfo.FOUR_B || session != null || starting) {
+                        error(n, "現在は取得できません。");
+                        return;
+                    }
+                    beginTransfer(true, n, a, null, null, -1);
+                    return;
+                case "discard4B":
+                    if (!BuildInfo.FOUR_B) throw new IllegalArgumentException();
+                    disk.execute(() -> {
+                        try {
+                            QwenDownload.discard(partial());
+                            respond(n, "{}");
+                        } catch (IOException e) {
+                            error(n, "一時データを削除できませんでした。");
+                        }
+                    });
                     return;
                 case "copy":
                     ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
@@ -181,11 +227,12 @@ public final class Main extends Activity {
                     respond(n, "{}");
                     return;
                 case "send":
-                    if (session != null) {
+                    if (session != null || starting) {
                         error(n, "生成中です。");
                         return;
                     }
                     a.put("id", UUID.randomUUID().toString()).put("time", System.currentTimeMillis());
+                    starting = true;
                     break;
                 case "register":
                 case "registerLora":
@@ -193,9 +240,7 @@ public final class Main extends Activity {
                         error(n, "生成を停止してから追加してください。");
                         return;
                     }
-                    Uri src = choice;
-                    String name = fileName;
-                    disk.execute(() -> importModel(n, a, src, name));
+                    beginTransfer(false, n, a, choice, fileName, fileSize);
                     return;
                 case "haptic":
                     web.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
@@ -235,18 +280,20 @@ public final class Main extends Activity {
                 try {
                     JSONObject out = new JSONObject(data);
                     if (!out.has("job")) {
+                        runOnUiThread(() -> starting = false);
                         respond(n, data);
                         return;
                     }
                     JSONObject job = out.getJSONObject("job");
                     runOnUiThread(() -> {
-                        if (isDestroyed())
-                            return;
+                        starting = false;
+                        if (isDestroyed() || isFinishing()) return;
                         session = new Session(a.optString("id"), job);
                         respond(n, data);
                         session.start();
                     });
                 } catch (Exception e) {
+                    runOnUiThread(() -> starting = false);
                     error(n, "生成を開始できませんでした。");
                 }
             });
@@ -268,27 +315,40 @@ public final class Main extends Activity {
             return;
         }
         if (code == 41) {
-            choice = uri;
-            try (Cursor c = getContentResolver().query(uri,
-                     new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null,
-                     null)) {
-                if (c == null || !c.moveToFirst())
-                    throw new IOException();
-                fileName = c.getString(0);
-                if (fileName == null)
-                    throw new IOException();
-                respond(n, new JSONObject().put("file", fileName).put("size", c.getLong(1)).toString());
-            } catch (Exception e) {
-                choice = null;
-                fileName = null;
-                error(n, "ファイル情報が取得できません。");
-            }
+            choice = null;
+            disk.execute(() -> {
+                try (Cursor c = getContentResolver().query(uri,
+                        new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE},
+                        null, null, null)) {
+                    if (c == null || !c.moveToFirst()) throw new IOException();
+                    int nameIndex = c.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME);
+                    int sizeIndex = c.getColumnIndex(OpenableColumns.SIZE);
+                    String name = c.getString(nameIndex);
+                    if (name == null) throw new IOException();
+                    long size = sizeIndex < 0 || c.isNull(sizeIndex) ? -1 : c.getLong(sizeIndex);
+                    String resultData = new JSONObject().put("file", name).put("size", size)
+                        .put("free", getFilesDir().getUsableSpace()).put("reserve", Transfer.RESERVE).toString();
+                    runOnUiThread(() -> {
+                        choice = uri;
+                        fileName = name;
+                        fileSize = size;
+                        respond(n, resultData);
+                    });
+                } catch (Exception e) {
+                    error(n, "ファイル情報が取得できません。");
+                }
+            });
         } else if (code == 42) {
             String id = exportId;
             disk.execute(() -> {
-                try (InputStream in = openFileInput(id + ".img");
-                     OutputStream out = getContentResolver().openOutputStream(uri)) {
-                    copy(in, out);
+                try {
+                    try (InputStream in = openFileInput(id + ".img");
+                            OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                        if (out == null) throw new IOException();
+                        byte[] buf = new byte[Transfer.BLOCK];
+                        int count;
+                        while ((count = in.read(buf)) != -1) out.write(buf, 0, count);
+                    }
                     respond(n, "{}");
                 } catch (Exception e) {
                     error(n, "画像を保存できませんでした。");
@@ -296,86 +356,68 @@ public final class Main extends Activity {
             });
         }
     }
-    private static long copy(InputStream in, OutputStream out) throws IOException {
-        int r;
-        long size = 0;
-        byte[] buf = new byte[262144];
-        while ((r = in.read(buf)) != -1) {
-            out.write(buf, 0, r);
-            size += r;
-        }
-        return size;
+    private void beginTransfer(boolean download, long n, JSONObject a, Uri uri,
+            String name, long size) {
+        Transfer task = new Transfer((done, total, verifying) ->
+            js("window.transferProgress(" + done + "," + total + "," + verifying + ")"));
+        transfer = task;
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        disk.execute(() -> {
+            String result;
+            try {
+                result = install(task, download, a, uri, name, size);
+            } catch (Exception e) {
+                String message = task.stopped() ? (download ? "取得を一時停止しました" : "コピーを中止しました")
+                    : e instanceof Transfer.Problem ? e.getMessage()
+                    : download ? "通信が中断されました。接続を確認して再試行してください。"
+                    : "読み込めませんでした。ファイルと空き容量をご確認ください。";
+                result = "{\"failure\":" + quote(message) + "}";
+            }
+            final String data = result;
+            runOnUiThread(() -> {
+                transfer = null;
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                respond(n, data);
+            });
+        });
     }
-    private void download4B(long n) {
-        String id = UUID.randomUUID().toString();
-        File target = new File(getFilesDir(), id + ".model");
-        File part = new File(getFilesDir(), "qwen35.part");
-        boolean keep = false;
-        try {
-            QwenDownload.fetch(part, () -> stopped, (done,total) ->
-                js("window.downloadProgress(" + done + "," + total + ")"));
-            if (stopped || !part.renameTo(target)) throw new IOException();
-            String state = call(new JSONObject().put("op","register").put("id",id)
-                .put("name","Qwen3.5 4B").put("type","chat").put("size",target.length())
-                .put("preferred",true).put("newChat",true));
-            keep = !new JSONObject(state).has("failure");
-            respond(n,state);
-        } catch (Exception e) {
-            error(n, stopped ? "取得を中止しました" : e instanceof QwenDownload.Problem ?
-                e.getMessage() : "取得できませんでした。通信環境を確認するか、GGUFを登録してください。");
-        } finally {
-            if (!keep) target.delete();
-            part.delete();
-        }
-    }
-    private void importModel(long n, JSONObject a, Uri uri, String name) {
+    private String install(Transfer task, boolean download, JSONObject a, Uri uri,
+            String name, long size) throws Exception {
         boolean image = "image".equals(a.optString("type"));
         boolean lora = "registerLora".equals(a.optString("op"));
-        if (image && !android.os.Process.is64Bit()) {
-            error(n, "画像生成には64ビット端末が必要です。");
-            return;
-        }
+        if (image && !android.os.Process.is64Bit())
+            throw new Transfer.Problem("画像生成には64ビット端末が必要です。");
         String ext = image ? ".safetensors" : ".gguf";
-        if (uri == null || name == null || !name.toLowerCase(Locale.ROOT).endsWith(ext)) {
-            error(n, ext + " ファイルを選んでください。");
-            return;
-        }
         String id = UUID.randomUUID().toString();
-        File f = new File(getFilesDir(), id + (lora ? ".lora" : ".model"));
+        File stage = download ? partial() : new File(getFilesDir(), id + ".importing");
+        File target = new File(getFilesDir(), id + (lora ? ".lora" : ".model"));
         boolean keep = false;
         try {
-            long size;
-            try (InputStream in = getContentResolver().openInputStream(uri);
-                 FileOutputStream out = new FileOutputStream(f)) {
-                byte[] buffer = new byte[262144];
-                size = 0;
-                long next = 16 * 1024 * 1024;
-                int count;
-                while ((count = in.read(buffer)) != -1) {
-                    out.write(buffer, 0, count);
-                    size += count;
-                    if (size >= next) {
-                        js("window.importProgress(" + size + ")");
-                        next = size + 16 * 1024 * 1024;
-                        if (f.getParentFile().getUsableSpace() < 32000000L)
-                            throw new IOException();
-                    }
+            if (download) {
+                QwenDownload.fetch(stage, task);
+                a = new JSONObject().put("op", "register").put("name", "Qwen3.5 4B")
+                    .put("type", "chat").put("newChat", a.optBoolean("newChat", true)).put("downloaded", true);
+            } else {
+                if (uri == null || name == null || !name.toLowerCase(Locale.ROOT).endsWith(ext))
+                    throw new Transfer.Problem(ext + " ファイルを選んでください。");
+                Transfer.checkSpace(getFilesDir().getUsableSpace(), size);
+                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                    task.copy(in, stage, 0, size > 0 ? size : -1);
                 }
             }
-            String reason = ModelFile.validate(f, image, lora);
-            if (reason != null) {
-                error(n, reason);
-                return;
-            }
-            a.put("preferred", !image && !lora && ModelFile.isFourB(f));
-            String state = call(a.put("id", id).put("size", size));
+            task.check();
+            boolean preferred = ModelFile.inspect(stage, image, lora);
+            if (download && !preferred) throw new Transfer.Problem("Qwen3.5 4B を確認できませんでした。");
+            task.check();
+            if (!stage.renameTo(target)) throw new IOException();
+            String state = call(a.put("id", id).put("size", target.length()).put("preferred", preferred));
             keep = !new JSONObject(state).has("failure");
-            respond(n, state);
-        } catch (Exception e) {
-            error(n, "読み込めませんでした。ファイルと空き容量をご確認ください。");
+            return state;
         } finally {
-            if (!keep)
-                f.delete();
+            if (!keep && target.exists()) {
+                if (!download || !target.renameTo(stage)) target.delete();
+            }
+            if (!download) stage.delete();
         }
     }
     private final class Session implements ServiceConnection {

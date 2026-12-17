@@ -6,8 +6,12 @@ import java.io.IOException;
 // Run on a host JDK with the files from adapters.py and sd_fixture.py.
 final class ModelFileCheck {
     static void expect(File f, boolean image, boolean lora, boolean valid) throws IOException {
-        String error = ModelFile.validate(f, image, lora);
-        if ((error == null) != valid) throw new AssertionError(f.getName()+" "+error);
+        try {
+            ModelFile.inspect(f, image, lora);
+            if (!valid) throw new AssertionError("Unexpectedly accepted " + f);
+        } catch (Transfer.Problem e) {
+            if (valid) throw new AssertionError(f.getName()+" "+e.getMessage(),e);
+        }
     }
     public static void main(String[] args) throws Exception {
         File sd = new File(args[0],"shape.model");
@@ -24,6 +28,8 @@ final class ModelFileCheck {
         expect(ggufLora,true,true,false);
         expect(qwen,false,false,true);
         expect(qwen,false,true,false);
+        if (args.length > 2 && !ModelFile.inspect(new File(args[2]),false,false))
+            throw new AssertionError("4B identification failed");
         System.out.println("Model / LoRA file identification OK");
     }
 }

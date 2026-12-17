@@ -97,7 +97,10 @@ fn model_boundaries_and_cleanup() {
     let image = a.0.join(format!("{}.img", id(2)));
     fs::write(&image, "data").unwrap();
     a.finish(2, "");
-    assert_eq!(a.run(json!({"op":"forget","id":id(8)}))["active"], "qwen");
+    // Deleting the last image model must not send the next prompt as chat.
+    assert_eq!(a.run(json!({"op":"forget","id":id(8)}))["active"], "");
+    assert!(execute(&a.0, json!({"op":"send","id":id(3),"text":"sunset"})).is_err());
+    a.run(json!({"op":"select","id":"qwen"}));
     assert!(!model.exists());
     assert!(image.exists());
     assert_eq!(a.send(3, "別の会話")["job"]["turns"], json!(["別の会話"]));
@@ -463,4 +466,100 @@ fn four_b_upgrade_and_selection() {
         a.run(json!({"op":"menu","fourB":true}))["models"],
         json!([])
     );
+}
+
+#[test]
+fn upgrade_keeps_expanded_model_and_avoids_auto_download_name_collision() {
+    let a = app();
+    a.send(1, "過去の会話");
+    a.finish(1, "返答");
+    fs::File::create(a.0.join("qwen.model"))
+        .unwrap()
+        .set_len(396705472)
+        .unwrap();
+    let meta = json!({"bytes":2300000000u64,"total":2740937888u64,"free":3910000000u64,"reserve":64000000});
+    let home = a.run(json!({"op":"menu","fourB":true,"setup":meta}));
+    assert_eq!(home["models"][0]["id"], "qwen");
+    assert_eq!(home["setup"], meta);
+    let storage = a.run(json!({"op":"storage","fourB":true,"setup":meta}));
+    assert_eq!(storage["setup"], meta);
+    assert_eq!(storage["used"], 396705472);
+    a.run(json!({"op":"register","id":id(2),"fourB":true,"name":"Qwen3.5 4B","type":"chat"}));
+    let v=a.run(json!({"op":"register","id":id(3),"fourB":true,"preferred":true,"downloaded":true,"name":"Qwen3.5 4B","type":"chat","size":2740937888u64}));
+    assert_eq!(v["active"], id(3));
+    assert_eq!(v["models"][0]["name"], "Qwen3.5 4B (2)");
+    assert_eq!(v["models"][0]["downloaded"], true);
+    assert_eq!(v["chat"]["entries"][0]["reply"], "返答");
+    assert!(execute(&a.0,json!({"op":"register","id":id(4),"fourB":true,"downloaded":true,"preferred":true,"name":"Qwen3.5 4B","type":"chat"})).is_err());
+    a.run(json!({"op":"disableBuiltin","id":"qwen","fourB":true}));
+    assert!(execute(&a.0, json!({"op":"restoreBuiltin","fourB":true})).is_err());
+    let v =
+        a.run(json!({"op":"register","id":id(5),"fourB":true,"name":"Qwen3 0.6B","type":"chat"}));
+    assert_eq!(v["active"], id(5));
+}
+
+#[test]
+fn missing_chat_model_does_not_switch_to_drawing() {
+    let a = app();
+    a.send(1, "文章だけ");
+    a.finish(1, "返答");
+    a.run(json!({"op":"register","type":"image","name":"画像専用","id":id(2),"newChat":true}));
+    a.run(json!({"op":"disableBuiltin","id":"qwen"}));
+    let v = a.run(json!({"op":"open","id":id(1)}));
+    assert_eq!(v["active"], "");
+    assert_eq!(v["chat"]["entries"][0]["text"], "文章だけ");
+    assert!(execute(&a.0, json!({"op":"send","id":id(3),"text":"テスト"})).is_err());
+    a.run(json!({"op":"register","type":"chat","name":"代わりのモデル","id":id(4)}));
+    let v = a.run(json!({"op":"open","id":id(1)}));
+    assert_eq!(v["active"], id(4));
+    assert_eq!(a.send(5, "開始")["job"]["turns"], json!(["開始"]));
+}
+
+#[test]
+fn bound_job_size_keep_complete_pairs_and_retain_history() {
+    let a = app();
+    for i in 1..=16 {
+        a.send(i, &format!("質問{i}{}", "猫".repeat(1650)));
+        a.finish(i, &format!("応答{i}"));
+    }
+    let out = a.send(17, "今回");
+    let turns = out["job"]["turns"].as_array().unwrap();
+    assert_eq!(turns.len(), 7);
+    assert!(turns[0].as_str().unwrap().starts_with("質問14"));
+    assert_eq!(turns[5], "応答16");
+    assert_eq!(turns[6], "今回");
+    assert!(out["job"].to_string().len() < 17000);
+    assert_eq!(out["view"]["chat"]["entries"].as_array().unwrap().len(), 17);
+    a.finish(17, "はい");
+    assert!(execute(&a.0, json!({"op":"send","id":id(18),"text":"a\u{0000}b"})).is_err());
+}
+
+#[test]
+fn malformed_history_cannot_overwrite_index_or_other_chats() {
+    let a = app();
+    a.send(1, "最初");
+    a.finish(1, "回答");
+    a.run(json!({"op":"new"}));
+    a.send(2, "別の会話");
+    a.finish(2, "別の回答");
+    let index = a.0.join("nagi.json");
+    let before = fs::read(&index).unwrap();
+    for bad in ["null", "[]", "{}", "[1]"] {
+        fs::write(a.0.join(format!("{}-2.json", id(1))), bad).unwrap();
+        assert!(execute(&a.0, json!({"op":"open","id":id(1)})).is_err());
+        assert_eq!(fs::read(&index).unwrap(), before);
+        assert_eq!(
+            a.run(json!({"op":"load"}))["chat"]["entries"][0]["reply"],
+            "別の回答"
+        );
+    }
+    for bad in [
+        "null",
+        r#"{"models":[],"chats":[{}]}"#,
+        r#"{"models":{},"chats":[]}"#,
+    ] {
+        fs::write(&index, bad).unwrap();
+        assert!(execute(&a.0, json!({"op":"menu"})).is_err());
+        assert_eq!(fs::read_to_string(&index).unwrap(), bad);
+    }
 }

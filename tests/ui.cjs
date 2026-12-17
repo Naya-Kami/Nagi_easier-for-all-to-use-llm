@@ -35,7 +35,7 @@ async function main() {
       const obj = JSON.parse(raw);
       if (four) obj.fourB = true;
       if (obj.op === 'download4B') {
-        await page.evaluate(() => window.downloadProgress(123456789,2700000000));
+        await page.evaluate(() => window.transferProgress(123456789,2740937888,false));
         Object.assign(obj,{op:'register',name:'Qwen3.5 4B',preferred:true,type:'chat',size:2700000000,newChat:true});
       }
       if (['register', 'send'].includes(obj.op)) {

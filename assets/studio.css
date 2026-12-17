@@ -855,3 +855,82 @@
     display: none;
   }
 }
+
+/* Model setup and transfers */
+.setupModel {
+  background: linear-gradient(100deg,#effaf6,#fff);
+}
+.setupModel > svg {
+  color: var(--jade);
+}
+.transferSheet p {
+  margin: 12px 0;
+}
+.transferCard {
+  background: var(--shade);
+  border-radius: 17px;
+  padding: 15px 17px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: break-word;
+}
+.transferStat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.transferStat > b {
+  margin-left: 8px;
+}
+.transferStat + .transferStat,
+.transferCard progress + div {
+  margin-top: 5px;
+  color: #536e70;
+  font-size: 13px;
+}
+.transferCard > .transferStat:first-child > b {
+  color: var(--jade);
+}
+.transferCard progress {
+  display: block;
+  width: 100%;
+  height: 7px;
+  margin: 12px 0 8px;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  accent-color: var(--jade);
+  -webkit-appearance: none;
+}
+.transferCard progress::-webkit-progress-bar {
+  background: #dcece6;
+}
+.transferCard progress::-webkit-progress-value {
+  background: var(--jade);
+  border-radius: 8px;
+  transition: width .15s ease;
+}
+.transferCard progress:indeterminate::-webkit-progress-value {
+  background: #7ec9b5;
+}
+.transferError {
+  color: #963238;
+  font-size: 14px;
+  background: #fff1ee;
+  padding: 11px 14px;
+  border-radius: 12px;
+}
+.discardLink {
+  width: 100%;
+  color: var(--red);
+  font-size: 14px;
+}
+.discardLink svg {
+  width: 18px;
+  height: 18px;
+  margin-right: 6px;
+}
+#filename, .fileLabel span {
+  overflow-wrap: break-word;
+  word-break: break-word;
+}

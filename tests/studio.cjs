@@ -356,7 +356,7 @@ async function main() {
     assert(!fs.existsSync(path.join(dir, base + '.model')));
     st = await dispatch({ op: 'load' });
     assert.equal(st.models.length, 1);
-    assert.equal(st.active, 'qwen');
+    assert.equal(st.active, '');
     assert.equal(st.loras.length, 3);
     assert.equal(st.shortcuts.count, 1);
     assert.equal(st.chat.entries[0].imageSettings.seed, job.imageSettings.seed);

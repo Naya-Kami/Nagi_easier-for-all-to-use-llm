@@ -74,8 +74,10 @@ public final class Inference extends Service {
             notifyUi(1, total > 128 ? "入力を処理中　" + done + " / " + total : "入力を処理中");
     }
     private void progress(int done, int total) {
-        if (total > 0)
-            notifyUi(1, "画像を生成中　" + done + " / " + total);
+        if (total <= 0) return;
+        // Sampling finishes before the VAE decodes and the PNG is saved.
+        String stage = done >= total ? "画像を仕上げ中" : "画像を生成中";
+        notifyUi(1, stage + "　" + done + " / " + total);
     }
     private File model(String modelId) throws IOException {
         File file = new File(getFilesDir(), modelId + ".model");

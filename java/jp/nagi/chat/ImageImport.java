@@ -90,6 +90,13 @@ final class ImageImport {
                 task.batch(copied, total);
                 try (InputStream in = resolver.openInputStream(item.uri)) {
                     copied += task.copy(in, targets.get(i), 0, item.size);
+                } catch (Transfer.Problem e) {
+                    throw e;
+                } catch (IOException e) {
+                    String title = parts.getJSONObject(i).getString("title");
+                    if (e instanceof EOFException)
+                        throw new Transfer.Problem(title + "が途中で切れています。ファイルを再取得してください。");
+                    throw new Transfer.Problem(title + "のコピーに失敗しました。端末内のファイルと空き容量をご確認ください。");
                 }
             }
             task.check();

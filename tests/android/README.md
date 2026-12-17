@@ -1,0 +1,36 @@
+# Android のファイル選択を実モデルで検証する
+
+空の検証用エミュレーターに限定する。通常の端末では「ファイル」からモデルを選ぶだけでよい。
+この手順はテスト専用の DocumentsProvider を別 APK として導入し、ホストの大きなモデルを
+二重に保存せずに Android の標準ファイル選択画面へ渡す。Nagi の APK やソースに重みは入らない。
+
+1. Nagi を検証用の Android 9 以降・64 ビット AVD にインストールする。
+   アプリ用に最低でもモデルの合計サイズと 64 MB、画像や OS 用の空きが必要。
+2. ホストで提供するファイルを列挙して起動する。
+
+```sh
+python3 tests/android/serve.py /path/to/model.safetensors /path/to/encoder.safetensors /path/to/vae.safetensors
+```
+
+3. 別の端末でビルド用の JDK、ANDROID_JAR、BUILD_TOOLS と adb を用意し、対象を明示する。
+
+```sh
+export ANDROID_SERIAL=emulator-5560
+tests/android/provider.sh
+```
+
+4. Nagi で「画像モデルを登録」→「モデル本体」→ システムのファイル選択で「Nagi QA」。
+   本体を選び、分割モデルでは追加欄を埋める。「登録して使う」を押す。
+   ヘッダーの読み取りだけで閉じるログは正常。コピー時には全バイト受信後に Complete が出る。
+5. 画像を生成して履歴を確認し、モデル管理から改名する。アプリを終了して再起動し、
+   改名後の選択・会話・画像を確認する。破損、別方式、追加ファイル不足も確認する。
+6. 終了時はホストのサーバーを Ctrl+C で止め、下記で取り外す。
+
+```sh
+adb reverse --remove localabstract:nagi-test-documents
+adb uninstall jp.nagi.testdocs
+```
+
+サーバーは 127.0.0.1 のみで待ち受ける。ホストと AVD 内では登録したファイルを読めるので、
+他の人と共有する環境や実機では使わず、検証用の重みだけを指定する。
+テスト用の鍵は build/test-documents 内に作り、Nagi の署名鍵とは分ける。

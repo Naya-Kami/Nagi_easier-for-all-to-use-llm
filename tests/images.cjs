@@ -1,0 +1,178 @@
+// Exercise the image registration UI against the Rust index and simulated
+// Android SAF results. See formats.rs and tests/android for real header checks.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
+const fs = require('node:fs'),
+  path = require('node:path');
+const dir = fs.mkdtempSync(
+  path.join(process.env.CAPTURES || require('node:os').tmpdir(), 'nagi-images-'),
+);
+console.log(dir);
+const rust = spawn('./target/debug/examples/bridge', [dir]);
+const queue = [];
+require('node:readline')
+  .createInterface({ input: rust.stdout })
+  .on('line', (s) => queue.shift()(JSON.parse(s)));
+function dispatch(a) {
+  return new Promise((r) => {
+    queue.push(r);
+    rust.stdin.write(JSON.stringify({ ...a, lite: true }) + '\n');
+  });
+}
+async function run() {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
+    args: ['--no-sandbox'],
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    page.setDefaultTimeout(7000);
+    let pick, recorded;
+    const errors = [],
+      picked = new Map();
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.exposeFunction('perform', async (n, raw) => {
+      const a = JSON.parse(raw);
+      if (a.op === 'register') {
+        assert.equal(a.type, 'image');
+        a.id = randomUUID();
+        a.size = 0;
+        a.files = {};
+        for (const [role, token] of Object.entries(a.tokens)) {
+          const item = picked.get(token);
+          assert.equal(role, item.probe.role);
+          a.files[role] = { fileName: item.file, size: item.size };
+          a.size += item.size;
+        }
+        a.fileName = a.files.base.fileName;
+        recorded = a;
+      }
+      if (a.op === 'pick' && pick.token) picked.set(pick.token, pick);
+      const v = a.op === 'pick' ? pick : await dispatch(a);
+      await page.evaluate(([n, v]) => receive(n, JSON.stringify(v)), [n, v]);
+    });
+    await page.addInitScript(
+      () => (window.Native = { perform: window.perform, images: () => true, setup4B: () => false }),
+    );
+    await page.route('https://nagi.invalid/**', (r) =>
+      r.fulfill({ path: path.resolve('assets', path.basename(r.request().url())) }),
+    );
+    const click = async (act, id = '') => {
+      const root = (await page.isVisible('#panel')) ? page.locator('#panel') : page;
+      await root
+        .locator(
+          'button[data-act="' + act + '"]' + (id ? '[data-id="' + id + '"]' : '') + ':visible',
+        )
+        .first()
+        .click();
+      await page.waitForFunction(() => !locked);
+    };
+    const shot = async (name) => {
+      await page.waitForTimeout(250);
+      await page.screenshot({ path: path.join(dir, name + '.png') });
+    };
+    const file = (name, role, format = 'anima', size = 1000) => ({
+      token: randomUUID(),
+      file: name,
+      size,
+      probe: { format, role },
+      free: 6500000000,
+      reserve: 64000000,
+    });
+    const feedback = () => page.textContent('#fileFeedback');
+    await page.goto('https://nagi.invalid/index.html');
+    await click('addImage');
+    await shot('Automatic');
+    pick = { failure: 'Safetensorsのヘッダーが破損しています。' };
+    await click('pick', 'base');
+    assert.match(await feedback(), /破損/);
+    pick = file('unknown.safetensors', '', '');
+    await click('pick', 'base');
+    assert.match(await page.textContent('#imageFiles'), /自動判定できません/);
+    assert(await page.isDisabled('#install'));
+    await click('chooseFormat', 'anima');
+    assert.match(await feedback(), /エンコーダ.*VAE/);
+    await click('chooseFormat');
+    pick = file('looks-like-sd15.bin', 'base', 'anima', 4182230656);
+    await click('pick', 'base');
+    assert.equal(await page.inputValue('#name'), 'looks-like-sd15');
+    await page.fill('#name', '水彩画');
+    assert(await page.isDisabled('#install'));
+    await shot('Missing');
+    pick = file('wrong.safetensors', 'base', 'sd15');
+    await click('pick', 'encoder');
+    assert.match(await feedback(), /選択欄/);
+    pick = { failure: 'GGUFは会話用です。' };
+    await click('pick', 'encoder');
+    assert.match(await feedback(), /GGUF/);
+    await shot('WrongEncoder');
+    pick = file('qwen_3_06b_base.safetensors', 'encoder', 'anima', 1192135096);
+    await click('pick', 'encoder');
+    assert.match(await feedback(), /VAE/);
+    assert(await page.isDisabled('#install'));
+    pick = { ...file('qwen_image_vae.safetensors', 'vae', 'anima', 253806246), free: 4000000000 };
+    await click('pick', 'vae');
+    assert.match(await feedback(), /空き/);
+    assert(await page.isDisabled('#install'));
+    pick.free = 6500000000;
+    await click('pick', 'vae');
+    assert.equal(await page.inputValue('#name'), '水彩画');
+    assert(await page.isEnabled('#install'));
+    assert(!(await page.isVisible('#imageLora')));
+    for (const [width, height] of [
+      [280, 600],
+      [320, 568],
+      [360, 282],
+      [844, 390],
+      [768, 1024],
+      [1280, 720],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      assert(
+        await page.evaluate(() =>
+          Array.from(document.querySelectorAll('#panel,.scroll,.imageSlot')).every(
+            (e) => e.scrollWidth <= e.clientWidth + 1,
+          ),
+        ),
+      );
+      await page.evaluate(() => (document.querySelector('#panel .scroll').scrollTop = 0));
+      await shot('Anima-' + width);
+    }
+    await click('install');
+    await page.waitForSelector('#imageSummary:visible');
+    assert.equal(recorded.size, 5628171998);
+    assert.equal(recorded.imageFormat, 'anima');
+    await click('picture');
+    await page.waitForSelector('#settingsScroll');
+    assert(!(await page.isVisible('#clipSkip')));
+    assert(!(await page.isVisible('[data-act=lora][data-id=image]')));
+    await click('close');
+    await click('new');
+    await click('storage');
+    await page.waitForSelector('.diskName strong');
+    assert.match(await page.textContent('.diskRow'), /Anima/);
+    await click('renameModel', recorded.id);
+    await page.fill('#modelLabel', '晴れの日の絵');
+    await click('saveModelName');
+    await page.reload();
+    await page.waitForSelector('button[data-act=begin]');
+    assert.match(await page.textContent('button[data-act=begin]'), /晴れの日の絵/);
+    const state = await dispatch({ op: 'load' });
+    assert.equal(state.active, recorded.id);
+    assert.deepEqual(state.models[0].files, recorded.files);
+    assert.deepEqual(errors, []);
+    console.log(
+      'Image picker roles, missing parts, auto/manual, disk, 7 layouts, registration, rename and reload OK',
+    );
+  } finally {
+    await browser.close();
+    rust.kill();
+  }
+}
+run().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

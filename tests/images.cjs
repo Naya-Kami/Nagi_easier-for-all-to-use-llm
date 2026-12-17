@@ -104,6 +104,11 @@ async function run() {
     assert(await page.isDisabled('#install'));
     await click('chooseFormat');
     pick = file('looks-like-sd15.bin', 'base', 'anima', 4182230656);
+    pick.free = 4000000000;
+    await click('pick', 'base');
+    assert.match(await feedback(), /空き.*未選択.*テキストエンコーダ・VAE/);
+    assert(await page.isDisabled('#install'));
+    pick.free = 6500000000;
     await click('pick', 'base');
     assert.equal(await page.inputValue('#name'), 'looks-like-sd15');
     await page.fill('#name', '水彩画');
@@ -114,7 +119,7 @@ async function run() {
     assert.match(await feedback(), /選択欄/);
     pick = { failure: 'GGUFは会話用です。' };
     await click('pick', 'encoder');
-    assert.match(await feedback(), /GGUF/);
+    assert.match(await feedback(), /GGUF.*未選択.*テキストエンコーダ・VAE/);
     await shot('WrongEncoder');
     pick = file('qwen_3_06b_base.safetensors', 'encoder', 'anima', 1192135096);
     await click('pick', 'encoder');

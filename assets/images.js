@@ -79,6 +79,10 @@ function renderFiles() {
       ? '自動判定できませんでした。方式を選ぶと構成を再確認します。'
       : '本体を選ぶと中身から方式を判定します。手動での選択もできます。'
     : selected.instructions;
+  // A low-space or wrong-file message must not hide the remaining roles.
+  const pending =
+    selected && missing.length ? '未選択　' + missing.map((p) => p.title).join('・') : '';
+  const capacity = total && !error && !pending ? 'コピーする容量　' + modelSpace(total) : '';
   $('imageFiles').innerHTML =
     '<div class="imageLead"><b>画像生成の方式</b>' +
     (d.method ? '<button data-act="chooseFormat" data-id="">自動に戻す</button>' : '') +
@@ -92,14 +96,7 @@ function renderFiles() {
     '<div id="fileFeedback" role="status" class="' +
     (error ? 'transferError' : 'hint') +
     '">' +
-    esc(
-      error ||
-        (selected && missing.length
-          ? '未選択　' + missing.map((p) => p.title).join('・')
-          : total
-            ? 'コピーする容量　' + modelSpace(total)
-            : ''),
-    ) +
+    [error, pending, capacity].filter(Boolean).map(esc).join('<br>') +
     '</div>';
   $('install').disabled = !!mismatch || total + d.reserve > d.free || !selected || !!missing.length;
   $('imageLora').hidden = !!selected && !selected.lora;

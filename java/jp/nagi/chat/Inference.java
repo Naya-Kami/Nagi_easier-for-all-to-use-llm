@@ -133,6 +133,10 @@ public final class Inference extends Service {
             }
             notifyUi(1, refs.length() > 0 ? "モデルとLoRAを読み込み中" : "モデルを読み込み中");
             if (job.getBoolean("image")) {
+                if (!"stable-diffusion.cpp".equals(job.optString("imageBackend"))) {
+                    notifyUi(5, "この画像生成エンジンは利用できません。");
+                    return;
+                }
                 System.loadLibrary("nagi_sd");
                 JSONObject options = job.getJSONObject("imageSettings");
                 int width = options.getInt("width"), height = options.getInt("height");

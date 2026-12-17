@@ -18,7 +18,9 @@ struct Part {
 struct Format {
     id: &'static str,
     name: &'static str,
+    instructions: &'static str,
     parts: &'static [Part],
+    prepare_job: fn(&Format, &mut Value) -> Result<()>,
     lora: bool,
     clip: bool,
     verified: bool,
@@ -28,6 +30,8 @@ const FORMATS: &[Format] = &[
     Format {
         id: "sd15",
         name: "SD 1.5",
+        instructions: "UNet・CLIP・VAEを含む単体のSafetensorsを選びます。",
+        prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
         verified: false,
@@ -44,6 +48,8 @@ const FORMATS: &[Format] = &[
     Format {
         id: "anima",
         name: "Anima",
+        instructions: "本体・画像用Qwen3・VAEを選びます。会話用のGGUFは使えません。",
+        prepare_job: stable_diffusion_cpp,
         lora: false,
         clip: false,
         verified: false,
@@ -216,7 +222,7 @@ pub fn id(model: &Value) -> &str {
 
 pub fn catalog() -> Value {
     Value::Array(FORMATS.iter().map(|f|json!({
-        "id":f.id, "name":f.name, "verified":f.verified, "clip":f.clip, "lora":f.lora,
+        "id":f.id, "name":f.name, "instructions":f.instructions, "verified":f.verified, "clip":f.clip, "lora":f.lora,
         "parts":f.parts.iter().map(|p|json!({"role":p.role,"title":p.title,"example":p.example,
             "suffix":suffix(p.role)})).collect::<Vec<_>>()
     })).collect())
@@ -382,6 +388,13 @@ pub fn bind(job: &mut Value, model: &Value) -> Result<()> {
         return Err("この画像生成方式にはSD 1.5用のLoRAを適用できません。");
     }
     job["imageFormat"] = json!(f.name);
+    (f.prepare_job)(f, job)
+}
+
+// Both current families use the same C API with different input bindings.
+// A format can supply a different builder without changing the picker or history.
+fn stable_diffusion_cpp(f: &Format, job: &mut Value) -> Result<()> {
+    job["imageBackend"] = json!("stable-diffusion.cpp");
     job["imageInputs"] = Value::Array(
         f.parts
             .iter()

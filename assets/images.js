@@ -49,7 +49,7 @@ function renderFiles() {
         '</strong><small>' +
         f.parts.length +
         'ファイル' +
-        (f.verified ? ' · 確認済み' : ' · 試験中') +
+        (f.verified ? ' · 対応済み' : ' · 試験中') +
         '</small></button>',
     )
     .join('');
@@ -78,9 +78,7 @@ function renderFiles() {
     ? d.items.base
       ? '自動判定できませんでした。方式を選ぶと構成を再確認します。'
       : '本体を選ぶと中身から方式を判定します。手動での選択もできます。'
-    : selected.parts.length > 1
-      ? '同じセットのファイルを順番に選びます。会話用GGUFは使えません。'
-      : 'UNet・CLIP・VAEを含む単体のSafetensorsを使います。';
+    : selected.instructions;
   $('imageFiles').innerHTML =
     '<div class="imageLead"><b>画像生成の方式</b>' +
     (d.method ? '<button data-act="chooseFormat" data-id="">自動に戻す</button>' : '') +
@@ -88,7 +86,7 @@ function renderFiles() {
     formats +
     '</div>' +
     '<p class="hint">' +
-    info +
+    esc(info) +
     '</p>' +
     slots +
     '<div id="fileFeedback" role="status" class="' +
@@ -131,7 +129,7 @@ async function pickImage(role) {
       const part = f && f.parts.find((v) => v.role === p.role);
       if (!part) throw new Error('未対応のファイルです。');
       if (role !== p.role)
-        throw new Error(f.name + 'の' + part.title + 'です。選択欄を確認してください。');
+        throw new Error('「' + part.title + '」用のファイルです。選択欄を確認してください。');
       if (d.method && d.method !== p.format)
         throw new Error(f.name + '用です。方式を変更するか、別のファイルを選んでください。');
       d.method = p.format;
@@ -150,6 +148,7 @@ async function pickImage(role) {
     }
   } catch (e) {
     delete d.items[role];
+    if (role === 'base' && $('name') && $('name').value === d.autoName) $('name').value = '';
     d.error = e.message;
   } finally {
     locked = false;

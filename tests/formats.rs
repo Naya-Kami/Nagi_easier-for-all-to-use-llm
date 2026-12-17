@@ -293,6 +293,7 @@ fn anima_install_generate_persist_validate_and_delete() {
     assert_eq!(options, ["diffusion_model_path", "llm_path", "vae_path"]);
     assert_eq!(msg["job"]["imageSettings"]["clipSkip"], 0);
     assert_eq!(msg["job"]["imageFormat"], "Anima");
+    assert_eq!(msg["job"]["imageBackend"], "stable-diffusion.cpp");
     assert!(request(json!({"op":"setLoras","id":ID,"loras":[{"id":E,"weight":1.0}]})).is_err());
     request(forget).unwrap();
     assert!(!base.exists() && !encoder.exists() && !vae.exists());
@@ -319,6 +320,7 @@ fn existing_single_file_layout() {
     )
     .unwrap();
     assert_eq!(msg["job"]["imageInputs"][0]["option"], "model_path");
+    assert_eq!(msg["job"]["imageBackend"], "stable-diffusion.cpp");
     assert_eq!(msg["job"]["imageInputs"][0]["suffix"], ".model");
     assert_eq!(msg["job"]["imageInputs"].as_array().unwrap().len(), 1);
 }

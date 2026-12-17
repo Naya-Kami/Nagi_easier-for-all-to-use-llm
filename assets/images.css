@@ -1,6 +1,11 @@
 #imageFiles {
   margin-top: 12px;
 }
+#imageFiles button {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 .imageLead,
 .methodChoices {
   display: flex;

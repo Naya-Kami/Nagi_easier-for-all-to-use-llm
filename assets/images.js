@@ -115,6 +115,7 @@ function chooseFormat(id) {
 async function pickImage(role) {
   if (!role || locked) return;
   const d = imageDraft;
+  const previous = d.items[role];
   locked = true;
   try {
     const item = await call('pick', { slot: role });
@@ -151,7 +152,16 @@ async function pickImage(role) {
     locked = false;
     if (mode === 'register' && d === imageDraft && $('imageFiles')) {
       renderFiles();
-      if (d.error) $('fileFeedback').scrollIntoView({ block: 'nearest' });
+      const feedback = $('fileFeedback');
+      if (d.error || feedback.classList.contains('transferError')) {
+        feedback.scrollIntoView({ block: 'nearest' });
+      } else if (d.method && d.items[role] !== previous) {
+        // The detected format can add rows below the visible area. On a
+        // short landscape screen keep the next required picker in view.
+        const next = $('imageFiles').querySelector('.imageSlot:not(.ready)');
+        feedback.scrollIntoView({ block: 'nearest' });
+        if (next) next.scrollIntoView({ block: 'nearest' });
+      }
     }
   }
 }

@@ -110,6 +110,7 @@ async function run() {
     assert.match(await feedback(), /UNet/);
     assert(await page.isDisabled('#install'));
     await click('chooseFormat');
+    await page.setViewportSize({ width: 360, height: 720 });
     pick = file('looks-like-sd15.bin', 'base', 'anima', 4182230656);
     pick.free = 4000000000;
     await click('pick', 'base');
@@ -117,6 +118,14 @@ async function run() {
     assert(await page.isDisabled('#install'));
     pick.free = 6500000000;
     await click('pick', 'base');
+    assert(await page.evaluate(() => {
+      const panel = document.querySelector('#panel .scroll').getBoundingClientRect();
+      const button = document.querySelector('.imageSlot[data-id=encoder]');
+      const next = button.getBoundingClientRect();
+      const note = document.querySelector('#fileFeedback').getBoundingClientRect();
+      return getComputedStyle(button).userSelect === 'none' &&
+        next.top >= panel.top - 1 && note.bottom <= panel.bottom + 1;
+    }));
     assert.equal(await page.inputValue('#name'), 'looks-like-sd15');
     await page.fill('#name', '水彩画');
     assert(await page.isDisabled('#install'));

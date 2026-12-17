@@ -2,6 +2,9 @@
 #include "image_options.h"
 
 using namespace std;
+#ifdef NAGI_EMULATOR_GLES
+bool nagiStartEmulatorGemm();
+#endif
 struct Progress {
     JavaVM* vm;
     jobject receiver;
@@ -47,6 +50,10 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_jp_nagi_chat_Inference_image(
             env->DeleteLocalRef(item);
         }
         if (!picture.configure(model.get(), gen.get(), inputs)) return nullptr;
+#ifdef NAGI_EMULATOR_GLES
+        // One ggml worker keeps the GLES context on its owning thread.
+        if (nagiStartEmulatorGemm() && sd_opt_set_int(model.get(), "n_threads", 1)) return nullptr;
+#endif
         sd_ctx_t* raw = nullptr;
         if (sd_ctx_create(model.get(), &raw) != SD_STATUS_OK || !raw) return nullptr;
         unique_ptr<sd_ctx_t, decltype(&sd_ctx_free)> ctx(raw, sd_ctx_free);

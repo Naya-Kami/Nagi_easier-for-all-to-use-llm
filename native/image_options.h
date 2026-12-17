@@ -10,6 +10,24 @@
 #include <thread>
 #include <vector>
 
+// Role and engine-option mapping comes from the image format registry in Rust.
+// No filenames from a document provider are passed to the inference engine.
+using NagiImageInputs = std::vector<std::pair<std::string, std::string>>;
+inline bool bindImageInputs(sd_opt_t* model, const NagiImageInputs& inputs) {
+    if (!model || inputs.empty()) return false;
+    bool haveBase = false;
+    for (const auto& part : inputs) {
+        const auto& key = part.first;
+        if (key == "model_path" || key == "diffusion_model_path") {
+            if (haveBase) return false;
+            haveBase = true;
+        } else if (key != "llm_path" && key != "vae_path") return false;
+        if (part.second.empty() || sd_opt_set_string(model, key.c_str(), part.second.c_str()))
+            return false;
+    }
+    return haveBase;
+}
+
 // stable-diffusion.cpp aligns SD 1.5 dimensions to the nearest multiple of
 // 64. Round up instead, then take a centered crop without stretching pixels.
 struct NagiPicture {
@@ -19,8 +37,8 @@ struct NagiPicture {
     NagiAdapters adapters{};
     static int aligned(int n) { return (n + 63) & ~63; }
 
-    bool configure(sd_opt_t* model, sd_opt_t* gen, const char* name) const {
-        if (!model || !gen || !name || width < 256 || width > 1024 || height < 256 ||
+    bool configure(sd_opt_t* model, sd_opt_t* gen, const NagiImageInputs& inputs) const {
+        if (!gen || !bindImageInputs(model, inputs) || width < 256 || width > 1024 || height < 256 ||
             height > 1024 || steps < 4 || steps > 50 || clipSkip < 0 || clipSkip > 2 ||
             seed < 0 || !std::isfinite(cfg) || cfg < 1 || cfg > 15) return false;
         if (adapters.size() > 3) return false;
@@ -36,8 +54,7 @@ struct NagiPicture {
         // Avoid materializing the full attention matrix and full-size VAE for
         // larger canvases. Leave the engine defaults intact for small images.
         bool large = w * h > 512 * 512;
-        return !(sd_opt_set_string(model, "model_path", name) ||
-                 sd_opt_set_int(model, "n_threads", threads) ||
+        return !(sd_opt_set_int(model, "n_threads", threads) ||
                  sd_opt_set_bool(model, "enable_mmap", true) ||
                  (large && sd_opt_set_bool(model, "diffusion_flash_attn", true)) ||
                  (large && sd_opt_set_bool(gen, "vae_tiling.enabled", true)) ||

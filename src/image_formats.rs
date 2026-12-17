@@ -1,0 +1,336 @@
+//! The catalog is shared by Android's picker, on-disk validation, the job
+//! builder and the UI. All filenames and native option keys originate here.
+use crate::tensors::Header;
+use crate::{s, Result};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+
+struct Part {
+    role: &'static str,
+    title: &'static str,
+    example: &'static str,
+    option: &'static str,
+    missing: &'static str,
+    matches: fn(&Header) -> bool,
+    validate: fn(&Header) -> Result<()>,
+}
+
+struct Format {
+    id: &'static str,
+    name: &'static str,
+    parts: &'static [Part],
+    lora: bool,
+    clip: bool,
+    verified: bool,
+}
+
+const FORMATS: &[Format] = &[
+    Format {
+        id: "sd15",
+        name: "SD 1.5",
+        lora: true,
+        clip: true,
+        verified: false,
+        parts: &[Part {
+            role: "base",
+            title: "単体モデル",
+            example: "UNet・CLIP・VAEを含む .safetensors",
+            option: "model_path",
+            missing: "SD 1.5の単体モデルがありません。再登録してください。",
+            matches: |h| h.has("model.diffusion_model.input_blocks.0.0.weight"),
+            validate: sd15,
+        }],
+    },
+    Format {
+        id: "anima",
+        name: "Anima",
+        lora: false,
+        clip: false,
+        verified: false,
+        parts: &[
+            Part {
+                role: "base",
+                title: "Anima 本体",
+                example: "anima-aesthetic-v1.1.safetensors",
+                option: "diffusion_model_path",
+                missing: "Anima本体がありません。3ファイルを再登録してください。",
+                matches: |h| {
+                    h.names()
+                        .any(|k| k.ends_with("llm_adapter.blocks.0.cross_attn.q_proj.weight"))
+                },
+                validate: anima,
+            },
+            Part {
+                role: "encoder",
+                title: "テキストエンコーダ",
+                example: "qwen_3_06b_base.safetensors",
+                option: "llm_path",
+                missing:
+                    "画像用Qwen3テキストエンコーダがありません。3ファイルを再登録してください。",
+                matches: |h| {
+                    h.names().any(|k| {
+                        k.ends_with("layers.0.self_attn.q_norm.weight")
+                            || k.ends_with("embed_tokens.weight")
+                    })
+                },
+                validate: encoder,
+            },
+            Part {
+                role: "vae",
+                title: "VAE",
+                example: "qwen_image_vae.safetensors",
+                option: "vae_path",
+                missing: "Qwen Image VAEがありません。3ファイルを再登録してください。",
+                matches: |h| {
+                    h.names().any(|k| {
+                        k.ends_with("decoder.conv1.weight") || k.ends_with("decoder.conv_in.weight")
+                    })
+                },
+                validate: vae,
+            },
+        ],
+    },
+];
+
+fn sd15(h: &Header) -> Result<()> {
+    if h.shape("model.diffusion_model.input_blocks.0.0.weight") != Some(&[320, 4, 3, 3]) {
+        return Err(
+            "SD 1.5の通常の画像生成モデルを選んでください。修復用モデルには対応していません。",
+        );
+    }
+    if h.shape("model.diffusion_model.input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight")
+        != Some(&[320, 768])
+    {
+        return Err("SD 1.5のUNetを確認できません。SD 2系やSDXLは未対応です。");
+    }
+    if h.shape("cond_stage_model.transformer.text_model.embeddings.token_embedding.weight")
+        != Some(&[49408, 768])
+        || !h.starts("cond_stage_model.transformer.text_model.encoder.layers.11.")
+    {
+        return Err("SD 1.5用のCLIPが不足しています。CLIPを含む単体ファイルを選んでください。");
+    }
+    if h.shape("first_stage_model.decoder.conv_in.weight") != Some(&[512, 4, 3, 3])
+        || !h.has("first_stage_model.encoder.conv_in.weight")
+    {
+        return Err("SD 1.5用のVAEが不足しています。VAEを含む単体ファイルを選んでください。");
+    }
+    if !h.starts("model.diffusion_model.output_blocks.11.")
+        || !h.has("model.diffusion_model.out.2.weight")
+        || h.names().count() < 1000
+    {
+        return Err("SD 1.5の重みが不足しています。完全な単体ファイルを選んでください。");
+    }
+    Ok(())
+}
+
+fn has_shape(h: &Header, name: &str, shape: &[u64]) -> bool {
+    h.names().any(|key| {
+        (key == name
+            || key
+                .strip_suffix(name)
+                .is_some_and(|prefix| prefix.ends_with('.')))
+            && h.shape(key) == Some(shape)
+    })
+}
+fn anima(h: &Header) -> Result<()> {
+    if !has_shape(
+        h,
+        "llm_adapter.blocks.0.cross_attn.q_proj.weight",
+        &[1024, 1024],
+    ) || !has_shape(h, "x_embedder.proj.1.weight", &[2048, 68])
+        || !has_shape(h, "final_layer.linear.weight", &[64, 2048])
+        || !has_shape(h, "blocks.27.self_attn.q_proj.weight", &[2048, 2048])
+        || !has_shape(
+            h,
+            "llm_adapter.blocks.5.cross_attn.k_proj.weight",
+            &[1024, 1024],
+        )
+        || h.names().count() < 500
+    {
+        return Err(
+            "Anima本体の構成が一致しません。anima-aesthetic-v1.1.safetensors を確認してください。",
+        );
+    }
+    Ok(())
+}
+fn encoder(h: &Header) -> Result<()> {
+    if !has_shape(h, "embed_tokens.weight", &[151936, 1024])
+        || !has_shape(h, "layers.0.self_attn.q_norm.weight", &[128])
+        || !has_shape(h, "layers.27.self_attn.q_proj.weight", &[2048, 1024])
+        || !has_shape(h, "layers.27.mlp.down_proj.weight", &[1024, 3072])
+        || h.names().count() < 300
+    {
+        return Err("Anima用のQwen3 0.6Bエンコーダではありません。qwen_3_06b_base.safetensors を選んでください。");
+    }
+    Ok(())
+}
+fn vae(h: &Header) -> Result<()> {
+    if !(has_shape(h, "decoder.conv1.weight", &[384, 16, 3, 3, 3])
+        && has_shape(h, "conv2.weight", &[16, 16, 1, 1, 1])
+        || has_shape(h, "decoder.conv_in.weight", &[384, 16, 3, 3, 3])
+            && has_shape(h, "post_quant_conv.weight", &[16, 16, 1, 1, 1]))
+        || h.names().count() < 150
+    {
+        return Err(
+            "VAEの構成が一致しません。Anima用の qwen_image_vae.safetensors を選んでください。",
+        );
+    }
+    Ok(())
+}
+
+fn format(id: &str) -> Result<&'static Format> {
+    FORMATS
+        .iter()
+        .find(|f| f.id == id)
+        .ok_or("この画像生成方式には対応していません。")
+}
+
+pub fn id(model: &Value) -> &str {
+    // 1.3.x and earlier used only the SD 1.5 single-file layout.
+    model["imageFormat"].as_str().unwrap_or("sd15")
+}
+
+pub fn catalog() -> Value {
+    Value::Array(FORMATS.iter().map(|f|json!({
+        "id":f.id, "name":f.name, "verified":f.verified, "clip":f.clip, "lora":f.lora,
+        "parts":f.parts.iter().map(|p|json!({"role":p.role,"title":p.title,"example":p.example})).collect::<Vec<_>>()
+    })).collect())
+}
+
+fn unsupported(h: &Header) -> Result<()> {
+    if h.starts("conditioner.embedders.1.") || h.starts("text_encoder_2.") {
+        return Err("SDXLは未対応です。SD 1.5の単体モデルかAnima本体を選んでください。");
+    }
+    if h.starts("double_blocks.")
+        || h.starts("model.diffusion_model.double_blocks.")
+        || h.starts("single_transformer_blocks.")
+    {
+        return Err("FLUXは未対応です。対応する画像モデルを選んでください。");
+    }
+    if h.names()
+        .any(|k| k.contains(".lora_") || k.contains(".lora.") || k.starts_with("lora_"))
+    {
+        return Err("LoRAファイルです。「LoRA」から追加してください。");
+    }
+    Ok(())
+}
+fn identify(h: &Header) -> Option<(&'static Format, &'static Part)> {
+    FORMATS
+        .iter()
+        .find_map(|f| f.parts.iter().find(|p| (p.matches)(h)).map(|p| (f, p)))
+}
+
+pub fn probe(raw: &[u8], length: Option<u64>) -> Result<Value> {
+    let h = Header::parse(raw, length)?;
+    unsupported(&h)?;
+    if let Some((f, p)) = identify(&h) {
+        (p.validate)(&h)?;
+        Ok(json!({"format":f.id,"role":p.role,"size":h.size}))
+    } else {
+        Ok(json!({"format":"","role":"","size":h.size}))
+    }
+}
+
+fn suffix(role: &str) -> String {
+    if role == "base" {
+        ".model".into()
+    } else {
+        format!(".model.{role}")
+    }
+}
+pub fn paths(dir: &Path, model: &Value) -> Result<Vec<PathBuf>> {
+    let name = s(model, "id");
+    Ok(format(id(model))?
+        .parts
+        .iter()
+        .map(|p| dir.join(format!("{name}{}", suffix(p.role))))
+        .collect())
+}
+pub fn accepts_lora(model: &Value) -> bool {
+    model["type"] != "image" || format(id(model)).is_ok_and(|f| f.lora)
+}
+
+// Validate both when installing and before writing a new generation request.
+// Unrecognized headers may be assigned a format manually, but still have to
+// satisfy all of its structural checks.
+pub fn check(dir: &Path, model: &Value) -> Result<()> {
+    let f = format(id(model))?;
+    let mut total = 0u64;
+    for (p, path) in f.parts.iter().zip(paths(dir, model)?) {
+        if !path.is_file() {
+            return Err(p.missing);
+        }
+        let h = Header::read(&path)?;
+        unsupported(&h)?;
+        if let Some((found, part)) = identify(&h) {
+            if found.id != f.id || part.role != p.role {
+                return Err("画像の方式またはファイルの役割が一致しません。本体・エンコーダ・VAEを確認してください。");
+            }
+        }
+        (p.validate)(&h)?;
+        if let Some(saved) = model["files"][p.role]["size"].as_u64() {
+            if saved != h.size {
+                return Err("登録時とファイルサイズが変わっています。再登録してください。");
+            }
+        }
+        total = total
+            .checked_add(h.size)
+            .ok_or("モデルサイズが大きすぎます。")?;
+    }
+    if model["size"] != total {
+        return Err("画像モデルの合計サイズが登録情報と一致しません。");
+    }
+    Ok(())
+}
+
+pub fn register(model: &mut Value, a: &Value) -> Result<()> {
+    let f = format(id(a))?;
+    model["imageFormat"] = json!(f.id);
+    if a.get("files").is_none() && f.id == "sd15" {
+        return Ok(());
+    }
+    let files = a["files"]
+        .as_object()
+        .ok_or("画像モデルに必要なファイルが未選択です。")?;
+    let mut total = 0_u64;
+    for p in f.parts {
+        let file = files.get(p.role).ok_or(p.missing)?;
+        let size = file["size"].as_u64().filter(|&n| n > 0).ok_or(p.missing)?;
+        if s(file, "fileName").is_empty() {
+            return Err(p.missing);
+        }
+        total = total
+            .checked_add(size)
+            .ok_or("モデルサイズが大きすぎます。")?;
+        model["files"][p.role] = json!({"fileName":file["fileName"],"size":size});
+    }
+    if total != model["size"] || files.len() != f.parts.len() {
+        return Err("ファイルの構成と合計サイズを確認してください。");
+    }
+    Ok(())
+}
+
+pub fn apply_settings(model: &Value, settings: &mut Value) -> Result<()> {
+    if !format(id(model))?.clip {
+        settings["clipSkip"] = json!(0);
+    }
+    Ok(())
+}
+pub fn bind(job: &mut Value, model: &Value) -> Result<()> {
+    let f = format(id(model))?;
+    if !f.lora && job["loras"].as_array().is_some_and(|a| !a.is_empty()) {
+        return Err("この画像生成方式にはSD 1.5用のLoRAを適用できません。");
+    }
+    job["imageFormat"] = json!(f.name);
+    job["imageInputs"] = Value::Array(
+        f.parts
+            .iter()
+            .map(|p| {
+                json!({
+                    "option":p.option,"suffix":suffix(p.role),"title":p.title
+                })
+            })
+            .collect(),
+    );
+    Ok(())
+}

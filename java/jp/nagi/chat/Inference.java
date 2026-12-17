@@ -12,7 +12,7 @@ import org.json.*;
 public final class Inference extends Service {
     private native int chat(String path, byte[][] turns, int budget,
         String[] paths, float[] weights);
-    private native byte[] image(String path, byte[] prompt, byte[] negative, int width,
+    private native byte[] image(String[] bindings, byte[] prompt, byte[] negative, int width,
         int height, int steps, int seed, int clipSkip, float cfg, byte[] sampler, byte[] schedule,
         String[] paths, float[] weights);
     private final ByteArrayOutputStream answer = new ByteArrayOutputStream();
@@ -136,7 +136,21 @@ public final class Inference extends Service {
                 System.loadLibrary("nagi_sd");
                 JSONObject options = job.getJSONObject("imageSettings");
                 int width = options.getInt("width"), height = options.getInt("height");
-                byte[] pixels = image(file.getPath(), messages[0],
+                JSONArray parts = job.getJSONArray("imageInputs");
+                String[] bindings = new String[parts.length() * 2];
+                for (int i = 0; i < parts.length(); i++) {
+                    JSONObject part = parts.getJSONObject(i);
+                    String suffix = part.getString("suffix");
+                    if (!suffix.matches("\\.model(\\.[a-z]+)?")) throw new IOException();
+                    File component = new File(getFilesDir(), job.getString("model") + suffix);
+                    if (!component.isFile()) {
+                        notifyUi(5, part.getString("title") + "が見つかりません。モデルを再登録してください。");
+                        return;
+                    }
+                    bindings[2*i] = part.getString("option");
+                    bindings[2*i+1] = component.getPath();
+                }
+                byte[] pixels = image(bindings, messages[0],
                     options.getString("negative").getBytes(StandardCharsets.UTF_8), width, height,
                     options.getInt("steps"), options.getInt("seed"), options.getInt("clipSkip"),
                     (float) options.getDouble("cfg"),
@@ -145,7 +159,7 @@ public final class Inference extends Service {
                 if (pixels == null || pixels.length != width * height * 3) {
                     notifyUi(
                         5, paths.length > 0 ? "LoRAと画像モデルの組み合わせを確認してください。LoRAをオフにして再試行できます。"
-                        : "画像を生成できません。SD 1.5の単体モデルを確認し、画像サイズを小さくしてお試しください。");
+                        : job.optString("imageFormat") + "で画像を生成できません。ファイルの組み合わせと空きメモリをご確認ください。");
                     return;
                 }
                 int[] colors = new int[width * height];

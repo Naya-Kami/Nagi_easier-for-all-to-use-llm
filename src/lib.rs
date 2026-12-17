@@ -1,5 +1,7 @@
+pub mod image_formats;
 mod lora;
 mod picture;
+mod tensors;
 use serde_json::{json, Value};
 use std::{fs, path::Path};
 
@@ -73,6 +75,7 @@ fn view(state: &Value) -> Value {
         .ok()
         .map(|i| &state["chats"][i]);
     json!({"models":models,"loras":state["loras"],"active":state["active"],"chat":chat,"budget":state["budget"],
+           "imageFormats":image_formats::catalog(),
            "resolution":state["resolution"],"imageSettings":state["imageSettings"],"shortcuts":shortcuts(state)})
 }
 fn job(model: &Value, chat: &Value, st: &Value) -> Value {
@@ -265,6 +268,9 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
             if let Some(original) = a["fileName"].as_str() {
                 model["fileName"] = json!(original);
             }
+            if model["type"] == "image" {
+                image_formats::register(&mut model, a)?;
+            }
             if a["preferred"] == true {
                 edit(st, "models").insert(0, model);
             } else {
@@ -301,11 +307,17 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
             }
             if m["type"] == "image" {
                 e["imageSettings"] = picture::snapshot(&st["imageSettings"], id)?;
+                e["imageFormat"] = json!(image_formats::id(&m));
+                image_formats::apply_settings(&m, &mut e["imageSettings"])?;
             }
             edit(&mut chat, "entries").push(e);
             st["current"] = chat["id"].clone();
             edit(st, "chats").insert(0, chat);
-            return Ok(json!({"job":job(&m,&st["chats"][0],st),"view":view(st)}));
+            let mut request = job(&m, &st["chats"][0], st);
+            if m["type"] == "image" {
+                image_formats::bind(&mut request, &m)?;
+            }
+            return Ok(json!({"job":request,"view":view(st)}));
         }
         "finish" => {
             let last = edit(st, "chats")
@@ -369,9 +381,12 @@ fn atomic(path: &Path, value: &Value) -> Result<()> {
         .and_then(|_| fs::rename(tmp, path))
         .map_err(|_| IO)
 }
-fn model_files(dir: &Path, id: &str) -> Result<Vec<std::path::PathBuf>> {
+fn model_files(dir: &Path, model: &Value) -> Result<Vec<std::path::PathBuf>> {
+    let id = s(model, "id");
     if id == "qwen" {
         Ok(vec![dir.join("qwen.tmp"), dir.join("qwen.model")])
+    } else if safe_id(id) && model["type"] == "image" {
+        image_formats::paths(dir, model)
     } else if safe_id(id) {
         Ok(vec![dir.join(format!("{id}.model"))])
     } else {
@@ -383,7 +398,7 @@ fn storage(dir: &Path, st: &Value, a: &Value) -> Result<Value> {
     let mut models = st["models"].clone();
     let mut bytes = 0;
     for m in models.as_array_mut().unwrap() {
-        let files = model_files(dir, s(m, "id"))?;
+        let files = model_files(dir, m)?;
         let used = files
             .iter()
             .filter_map(|p| fs::metadata(p).ok())
@@ -488,7 +503,23 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
             }
         }
     }
+    let deleting = if matches!(op, "forget" | "disableBuiltin") {
+        model_files(dir, &st["models"][pos(&st, "models", id)?])?
+    } else {
+        vec![]
+    };
+    // Real Android jobs cannot opt out. Host UI tests run with stand-in weights.
+    let verify = cfg!(target_os = "android") || a["verifyFiles"] == true;
+    if verify && op == "send" {
+        let m = &st["models"][pos(&st, "models", s(&st, "active"))?];
+        if m["type"] == "image" {
+            image_formats::check(dir, m)?;
+        }
+    }
     let value = apply(&mut st, &a)?;
+    if verify && op == "register" && a["type"] == "image" {
+        image_formats::check(dir, &st["models"][pos(&st, "models", id)?])?;
+    }
     if op == "load" {
         return Ok(value);
     }
@@ -516,7 +547,7 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
         let paths = if op == "forgetLora" {
             vec![dir.join(format!("{id}.lora"))]
         } else {
-            model_files(dir, id)?
+            deleting
         };
         for path in paths {
             if let Err(err) = fs::remove_file(path) {

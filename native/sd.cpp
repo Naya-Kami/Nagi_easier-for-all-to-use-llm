@@ -22,7 +22,7 @@ static string utf8(JNIEnv* env, jbyteArray input) {
     return out;
 }
 extern "C" JNIEXPORT jbyteArray JNICALL Java_jp_nagi_chat_Inference_image(
-        JNIEnv* env, jobject me, jstring path, jbyteArray text, jbyteArray negative,
+        JNIEnv* env, jobject me, jobjectArray bindings, jbyteArray text, jbyteArray negative,
         jint width, jint height, jint steps, jint seed, jint clipSkip, jfloat cfg,
         jbyteArray sampler, jbyteArray schedule, jobjectArray paths, jfloatArray weights) {
     try {
@@ -32,11 +32,21 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_jp_nagi_chat_Inference_image(
         NagiPicture picture{width, height, steps, seed, clipSkip, cfg, utf8(env, sampler),
                             utf8(env, schedule), utf8(env, text), utf8(env, negative)};
         if (!readAdapters(env, paths, weights, picture.adapters)) return nullptr;
-        auto name = env->GetStringUTFChars(path, nullptr);
-        if (!name) return nullptr;
-        bool ready = picture.configure(model.get(), gen.get(), name);
-        env->ReleaseStringUTFChars(path, name);
-        if (!ready) return nullptr;
+        if (!bindings) return nullptr;
+        const auto count = env->GetArrayLength(bindings);
+        if (count < 2 || count % 2 || count > 32) return nullptr;
+        NagiImageInputs inputs;
+        for (int i = 0; i < count; ++i) {
+            auto item = (jstring)env->GetObjectArrayElement(bindings, i);
+            if (!item) return nullptr;
+            auto raw = env->GetStringUTFChars(item, nullptr);
+            if (!raw) return nullptr;
+            if (i % 2) inputs.back().second = raw;
+            else inputs.emplace_back(raw, "");
+            env->ReleaseStringUTFChars(item, raw);
+            env->DeleteLocalRef(item);
+        }
+        if (!picture.configure(model.get(), gen.get(), inputs)) return nullptr;
         sd_ctx_t* raw = nullptr;
         if (sd_ctx_create(model.get(), &raw) != SD_STATUS_OK || !raw) return nullptr;
         unique_ptr<sd_ctx_t, decltype(&sd_ctx_free)> ctx(raw, sd_ctx_free);

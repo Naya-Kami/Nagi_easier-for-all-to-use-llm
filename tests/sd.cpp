@@ -21,8 +21,18 @@ int main(int argc, char** argv) {
             p.clipSkip = 2;
             p.width = 1024;
             p.adapters={{"a.safetensors",0.8f},{"b.safetensors",1.25f},{"c.safetensors",.05f}};
-            require(p.configure(model.get(), gen.get(), "model.safetensors"), "SD 1.5 generation options");
+            require(p.configure(model.get(), gen.get(), {{"model_path","model.safetensors"}}), "SD 1.5 generation options");
         }
+    }
+    {
+        Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
+        p.adapters.clear();
+        p.clipSkip = 0;
+        require(!p.configure(model.get(),gen.get(),{}),"missing image input");
+        require(!p.configure(model.get(),gen.get(),{{"unknown_path","x"}}),"unknown option");
+        require(p.configure(model.get(),gen.get(),{{"diffusion_model_path","anima.model"},
+            {"llm_path","anima.encoder"},{"vae_path","anima.vae"}}),"Anima three-file options");
+        std::puts("Anima split diffusion/encoder/VAE bindings OK");
     }
     for (int n = 256; n <= 1024; n++) {
         require(NagiPicture::aligned(n)%64==0 && NagiPicture::aligned(n)>=n &&
@@ -49,11 +59,17 @@ int main(int argc, char** argv) {
     std::puts("SD 1.5 options, 769 dimensions, exact RGB crop OK");
     if (argc >= 2) {
         p = {333, 257, 4, 123, 2, 6.5f, "dpm++2m", "karras", "blue origami crane", "text"};
-        if(argc>5) p.adapters.emplace_back(argv[5], argc>6?std::atof(argv[6]):.8f);
+        NagiImageInputs inputs{{"model_path",argv[1]}};
+        if(argc == 8 && std::string(argv[5]) == "--anima") {
+            inputs = {{"diffusion_model_path",argv[1]}, {"llm_path",argv[6]}, {"vae_path",argv[7]}};
+            p.clipSkip = 0;
+            p.sampler = p.schedule = "auto";
+            p.cfg = 4.0f;
+        } else if(argc>5) p.adapters.emplace_back(argv[5], argc>6?std::atof(argv[6]):.8f);
         if(argc>2) p.width=std::atoi(argv[2]);
         if(argc>3) p.height=std::atoi(argv[3]);
         Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
-        require(p.configure(model.get(),gen.get(),argv[1]),"configure");
+        require(p.configure(model.get(),gen.get(),inputs),"configure");
         sd_ctx_t* ctx=nullptr;
         require(sd_ctx_create(model.get(),&ctx)==SD_STATUS_OK && ctx,"create");
         sd_result_t* result=nullptr;

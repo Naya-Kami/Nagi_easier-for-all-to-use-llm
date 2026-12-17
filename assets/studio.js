@@ -513,6 +513,21 @@ function messageModelName(entry) {
   const model = state.models.find((m) => m.id === entry.modelId);
   return model ? model.name : entry.name;
 }
+function originalNames(model) {
+  const format = model.type === 'image' && imageFormat(model.imageFormat);
+  if (format && model.files) {
+    return format.parts
+      .map((part) => {
+        const file = model.files[part.role];
+        return '<p class="hint originalName"><b>' + esc(part.title) + '</b>　' +
+          (file ? esc(file.fileName) + ' · ' + modelSpace(file.size) : '未登録') + '</p>';
+      })
+      .join('');
+  }
+  return model.fileName
+    ? '<p class="hint originalName">元ファイル　' + esc(model.fileName) + '</p>'
+    : '';
+}
 function renameModel(id) {
   const m = storageInfo.models.find((v) => v.id === id);
   if (!m) return;
@@ -523,7 +538,7 @@ function renameModel(id) {
       '<input id="modelLabel" autocomplete="off" value="' + esc(m.name) + '">' +
       '<div class="transferError" role="alert" id="labelError" hidden></div>' +
       '<p class="hint">元のファイルと会話の履歴はそのまま残ります。</p>' +
-      (m.fileName ? '<p class="hint originalName">元ファイル　' + esc(m.fileName) + '</p>' : '') +
+      originalNames(m) +
       button('saveModelName', 'check', '変更を保存', id, 'primary') +
       button('storage', '', 'キャンセル', '', 'line') + '</div>',
     false,
@@ -563,6 +578,9 @@ function modelSpace(n) {
   return n < 1000000 ? '1 MB未満' : size(n);
 }
 function storageItem(m) {
+  const warning = m.fileProblems && m.fileProblems.length
+    ? '<small class="fileIssue">' + esc(m.fileProblems.join('・')) + 'が不足または不完全です。再登録してください。</small>'
+    : '';
   const caption = isBundled(m)
     ? '内蔵 · ' + (m.used ? '展開済み ' + modelSpace(m.used) : '未展開')
     : (m.type === 'image' ? imageLabel(m) : 'GGUF') +
@@ -576,7 +594,7 @@ function storageItem(m) {
     '</strong><small>' +
     (m.id === state.active ? '<b>選択中</b>' : '') +
     caption +
-    '</small><button class="modelRename" data-act="renameModel" data-id="' +
+    '</small>' + warning + '<button class="modelRename" data-act="renameModel" data-id="' +
     esc(m.id) + '" aria-label="' + esc(m.name) + 'の表示名を変更">' +
     icon('pen') + '表示名を変更</button></span><button class="erase" data-act="forget" data-id="' +
     esc(m.id) +
@@ -642,7 +660,9 @@ function confirmForget(id) {
     ? '一覧から外し、展開済みのデータを削除します。APK内の本体は残るので、あとから「戻す」で再登録できます。'
     : m.downloaded ? '端末内のモデルを削除します。もう一度使うには、再ダウンロードが必要です。'
     : m.builtin ? '旧版から引き継いだモデルを削除します。この版には内蔵されていないため、戻すにはGGUFファイルが必要です。'
-    : 'アプリにコピーしたモデルを削除します。使うには元ファイルの再登録が必要です。';
+    : m.files && Object.keys(m.files).length > 1
+      ? 'アプリ内の' + Object.keys(m.files).length + 'ファイルをまとめて削除します。再利用にはセットの再登録が必要です。'
+      : 'アプリにコピーしたモデルを削除します。使うには元ファイルの再登録が必要です。';
   sheet(
     'forget',
     'モデルを削除しますか？',

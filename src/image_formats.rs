@@ -273,6 +273,12 @@ fn suffix(role: &str) -> String {
         format!(".model.{role}")
     }
 }
+pub(crate) fn is_model_suffix(name: &str) -> bool {
+    FORMATS
+        .iter()
+        .flat_map(|f| f.parts)
+        .any(|p| suffix(p.role).strip_prefix('.') == Some(name))
+}
 pub fn paths(dir: &Path, model: &Value) -> Result<Vec<PathBuf>> {
     let name = s(model, "id");
     Ok(format(id(model))?
@@ -280,6 +286,25 @@ pub fn paths(dir: &Path, model: &Value) -> Result<Vec<PathBuf>> {
         .iter()
         .map(|p| dir.join(format!("{name}{}", suffix(p.role))))
         .collect())
+}
+
+// The storage sheet needs only metadata, never the multi-GB payloads.
+pub(crate) fn inventory(dir: &Path, model: &Value) -> Result<(u64, Vec<&'static str>)> {
+    let mut used = 0u64;
+    let mut problems = Vec::new();
+    for (p, path) in format(id(model))?.parts.iter().zip(paths(dir, model)?) {
+        let size = path
+            .metadata()
+            .ok()
+            .filter(|m| m.is_file())
+            .map(|m| m.len());
+        let expected = model["files"][p.role]["size"].as_u64();
+        if size.is_none() || (expected.is_some() && size != expected) {
+            problems.push(p.title);
+        }
+        used = used.saturating_add(size.unwrap_or_default());
+    }
+    Ok((used, problems))
 }
 pub fn accepts_lora(model: &Value) -> bool {
     model["type"] != "image" || format(id(model)).is_ok_and(|f| f.lora)

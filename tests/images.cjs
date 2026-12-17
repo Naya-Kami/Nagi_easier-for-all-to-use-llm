@@ -163,6 +163,10 @@ async function run() {
     await page.waitForSelector('.diskName strong');
     assert.match(await page.textContent('.diskRow'), /Anima/);
     await click('renameModel', recorded.id);
+    const names = await page.locator('.originalName').allTextContents();
+    assert.equal(names.length, 3);
+    assert.match(names[1], /qwen_3_06b_base/);
+    assert.match(names[2], /qwen_image_vae/);
     await page.fill('#modelLabel', '晴れの日の絵');
     await click('saveModelName');
     await page.reload();

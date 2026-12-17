@@ -577,6 +577,10 @@
 .originalName {
   overflow-wrap: anywhere;
 }
+.diskName .fileIssue {
+  color: var(--red);
+  line-height: 1.5;
+}
 .erase,
 .adapterHead button:last-child {
   color: var(--red);

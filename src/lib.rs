@@ -1,5 +1,6 @@
 pub mod image_formats;
 mod lora;
+mod model_delete;
 mod picture;
 mod tensors;
 use serde_json::{json, Value};
@@ -398,13 +399,18 @@ fn storage(dir: &Path, st: &Value, a: &Value) -> Result<Value> {
     let mut models = st["models"].clone();
     let mut bytes = 0;
     for m in models.as_array_mut().unwrap() {
-        let files = model_files(dir, m)?;
-        let used = files
-            .iter()
-            .filter_map(|p| fs::metadata(p).ok())
-            .filter(|f| f.is_file())
-            .map(|f| f.len())
-            .sum::<u64>();
+        let used = if m["type"] == "image" {
+            let (size, problems) = image_formats::inventory(dir, m)?;
+            m["fileProblems"] = json!(problems);
+            size
+        } else {
+            model_files(dir, m)?
+                .iter()
+                .filter_map(|p| fs::metadata(p).ok())
+                .filter(|f| f.is_file())
+                .map(|f| f.len())
+                .sum::<u64>()
+        };
         m["used"] = json!(used);
         bytes += used;
     }
@@ -452,6 +458,7 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
     {
         return Err("保存データを読み込めません。");
     }
+    model_delete::recover(dir, &st)?;
     if a["fourB"] == true
         && fs::metadata(dir.join("qwen.model")).map(|f| f.len()).ok() != Some(396705472)
         && pos(&st, "models", "qwen").is_ok()
@@ -552,14 +559,18 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
         } else {
             deleting
         };
-        for path in paths {
-            if let Err(err) = fs::remove_file(path) {
-                if err.kind() != std::io::ErrorKind::NotFound {
-                    return Err("モデルのファイルを削除できませんでした。");
+        if paths.len() > 1 && safe_id(id) {
+            model_delete::commit(dir, &paths, &st)?;
+        } else {
+            for path in paths {
+                if let Err(err) = fs::remove_file(path) {
+                    if err.kind() != std::io::ErrorKind::NotFound {
+                        return Err("モデルのファイルを削除できませんでした。");
+                    }
                 }
             }
+            fs::rename(tmp, &file).map_err(|_| IO)?;
         }
-        fs::rename(tmp, &file).map_err(|_| IO)?;
     } else {
         atomic(&file, &st)?;
     }

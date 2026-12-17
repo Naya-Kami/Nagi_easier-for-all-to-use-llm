@@ -252,10 +252,32 @@ fn anima_install_generate_persist_validate_and_delete() {
     let m = request(json!({"op":"storage"})).unwrap();
     assert_eq!(m["models"][0]["name"], "水彩");
     assert_eq!(m["models"][0]["files"], files);
+    assert_eq!(m["models"][0]["fileProblems"], json!([]));
     assert_eq!(m["used"], total);
+    // A failure at the last component must not delete the first two.
+    let staging = dir.0.join(".pending-model-delete");
+    let forget = json!({"op":"forget","id":ID});
+    fs::remove_file(&vae).unwrap();
+    fs::create_dir(&vae).unwrap();
+    assert!(request(forget.clone()).is_err());
+    assert!(base.is_file() && encoder.is_file() && !staging.exists());
+    assert_eq!(request(json!({"op":"load"})).unwrap()["active"], ID);
+    fs::remove_dir(&vae).unwrap();
+    fake(&vae, "vae");
+    // Process death between moving files and replacing the old index.
+    fs::create_dir(&staging).unwrap();
+    fs::rename(&base, staging.join(base.file_name().unwrap())).unwrap();
+    fs::rename(&encoder, staging.join(encoder.file_name().unwrap())).unwrap();
+    assert_eq!(request(json!({"op":"storage"})).unwrap()["used"], total);
+    assert!(base.is_file() && encoder.is_file() && !staging.exists());
     let send = json!({"op":"send","id":E,"text":"a crane"});
     let backup = dir.0.join("backup");
     fs::rename(&encoder, &backup).unwrap();
+    let storage = request(json!({"op":"storage"})).unwrap();
+    assert_eq!(
+        storage["models"][0]["fileProblems"],
+        json!(["テキストエンコーダ"])
+    );
     assert!(request(send.clone()).unwrap_err().contains("エンコーダ"));
     assert!(request(json!({"op":"load"})).unwrap()["chat"].is_null());
     fs::rename(backup, &encoder).unwrap();
@@ -269,12 +291,16 @@ fn anima_install_generate_persist_validate_and_delete() {
     assert_eq!(msg["job"]["imageSettings"]["clipSkip"], 0);
     assert_eq!(msg["job"]["imageFormat"], "Anima");
     assert!(request(json!({"op":"setLoras","id":ID,"loras":[{"id":E,"weight":1.0}]})).is_err());
-    request(json!({"op":"forget","id":ID})).unwrap();
+    request(forget).unwrap();
     assert!(!base.exists() && !encoder.exists() && !vae.exists());
+    // Process death after replacing the index, before final unlink.
+    fs::create_dir(&staging).unwrap();
+    fs::write(staging.join(encoder.file_name().unwrap()), b"pending").unwrap();
     assert_eq!(
         request(json!({"op":"load"})).unwrap()["chat"]["entries"][0]["modelId"],
         ID
     );
+    assert!(!encoder.exists() && !staging.exists());
 }
 
 #[test]

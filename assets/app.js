@@ -460,7 +460,7 @@ function registration(kind) {
       '">画像生成</button></div><p class="hint">' +
       (art
         ? 'SD 1.5の単体チェックポイント（.safetensors）を選択してください。分割モデルは対象外です。画像生成にはメモリと時間が必要です。'
-        : '会話用の単体GGUFファイルを選択してください。軽量な量子化モデル（Q4）がおすすめです。') +
+        : 'Qwen・Gemma・Llama・Mistralなどの会話用GGUF（単体）を選択してください。InstructのQ4がおすすめです。動作はモデルの形式と端末のメモリに依存します。') +
       '</p>' +
       button('pick', 'folder', 'ファイルを選択', '', 'line') +
       '<div id="filename" class="hint"></div><label for="name">表示名</label><input id="name" maxlength="60" placeholder="モデルの名前"><p class="hint">信頼できるファイルのみ選んでください。アプリ内にコピーするため、ファイルと同じ容量の空きが必要です。</p><button class="primary" id="install" data-act="install">登録して使う</button>' +
@@ -716,10 +716,39 @@ function startModel(m) {
     '</button>'
   );
 }
+function fourSetup() {
+  sheet('setup', 'Qwen3.5 4B',
+    '<div class="scroll stack"><p>初回に会話モデルを保存します。以降はオフラインで使えます。</p>' +
+    '<div class="restoreBox"><div><strong>Q4_K_M · 約2.7 GB</strong><p>配布元　Hugging Face / Unsloth</p></div></div>' +
+    '<p class="hint">Wi-Fiと空き容量3 GB以上を推奨します。メモリが少ない端末では小型モデルをお試しください。取得中はこの画面を開いたままにしてください。</p>' +
+    '<button class="primary" data-act="getFour">ダウンロードして使う</button>' +
+    button('addChat','folder','手元のGGUFを登録','','line') + '</div>');
+}
+window.downloadProgress = (done,total) => {
+  if ($('downloadBytes')) $('downloadBytes').textContent = size(done) + (total > 0 ? ' / ' + size(total) : '');
+  if ($('downloadBar') && total > 0) $('downloadBar').value = done / total;
+};
+async function getFour() {
+  sheet('downloading', 'Qwen3.5 4B',
+    '<div class="scroll stack"><strong id="downloadBytes" aria-live="polite">接続中…</strong>' +
+    '<progress style="width:100%;accent-color:#007c70" id="downloadBar" max="1"></progress>' +
+    '<p class="hint">中止すると取得中のファイルは削除されます。</p>' +
+    button('stopDownload','close','取得を中止','','line') + '</div>');
+  locked = true;
+  try {
+    const v = await call('download4B');
+    locked = false;
+    enterChat(v, false);
+  } catch (e) {
+    fourSetup();
+    throw e;
+  } finally { locked = false; }
+}
 function startCategory(kind) {
   const chat = kind === 'chat',
     models = state.models.filter((m) => m.type === kind);
   const title = chat ? 'チャット' : '画像生成';
+  const setup = chat && Native.setup4B && Native.setup4B() && !models.some(m => m.preferred);
   const content = models.length
     ? models.map(startModel).join('')
     : '<button data-act="' +
@@ -740,6 +769,9 @@ function startCategory(kind) {
       ? '<button class="pictureLink" data-act="picture">' + icon('settings') + '画質・サイズ</button>'
       : '') +
     '</h3><div class="modelGroup">' +
+    (setup ? '<button data-act="four" class="startModel">' + glyph('chat') +
+      '<span class="modelText"><strong>Qwen3.5 4B</strong><small>初回セットアップ · 約2.7 GB</small></span>' +
+      icon('next') + '</button>' : '') +
     content +
     '</div></section>'
   );
@@ -978,7 +1010,14 @@ async function switchChat(id) {
   enterChat(v, true);
 }
 async function action(act, id) {
+  if (locked && mode === 'downloading' && (act === 'stopDownload' || act === 'close')) {
+    Native.cancelDownload();
+    $('downloadBytes').textContent = '中止しています…';
+    return;
+  }
   if (locked || !state || submitting) return;
+  if (act === 'four') return fourSetup();
+  if (act === 'getFour') return getFour();
   if (
     busy &&
     [

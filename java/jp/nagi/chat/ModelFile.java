@@ -44,6 +44,12 @@ final class ModelFile {
                 in.readFully(bytes);
                 // GGUF string metadata is little-endian and length-prefixed.
                 String data = new String(bytes, StandardCharsets.ISO_8859_1);
+                if (!lora && (data.contains(field("general.architecture","clip"))
+                    || data.contains(field("general.type","projector"))))
+                    return "画像認識用の補助ファイルです。会話モデル本体を選んでください。";
+                if (!lora && data.contains("split.count\u0002\u0000\u0000\u0000")
+                    && !data.contains("split.count\u0002\u0000\u0000\u0000\u0001\u0000"))
+                    return "分割GGUFです。結合済みの単体ファイルを選んでください。";
                 adapter = data.contains(field("general.type","adapter"))
                     && data.contains(field("adapter.type","lora"));
             }
@@ -52,6 +58,16 @@ final class ModelFile {
         if (adapter) return "LoRAファイルです。「LoRA」から追加してください。";
         return image ? "SD 1.5用LoRAの .safetensors を選んでください。"
                      : "チャット用のLoRAアダプター（.gguf）を選んでください。";
+    }
+    static boolean isFourB(File file) throws IOException {
+        try (RandomAccessFile input = new RandomAccessFile(file, "r")) {
+            byte[] bytes = new byte[(int)Math.min(input.length(), 1024*1024)];
+            input.readFully(bytes);
+            String data = new String(bytes, StandardCharsets.ISO_8859_1);
+            return data.contains(field("general.architecture","qwen35"))
+                && (data.contains(field("general.size_label","4B"))
+                    || data.contains("qwen35.embedding_length\004\000\000\000\000\012\000\000"));
+        }
     }
     private static String field(String name, String value) {
         byte[] bytes = ByteBuffer.allocate(20+name.length()+value.length()).order(ByteOrder.LITTLE_ENDIAN)

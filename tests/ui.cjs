@@ -30,8 +30,14 @@ async function main() {
       console.error(err);
       errors.push(err);
     });
+    const four = !!process.env.FOURB;
     await page.exposeFunction('bridge', async (n, raw) => {
       const obj = JSON.parse(raw);
+      if (four) obj.fourB = true;
+      if (obj.op === 'download4B') {
+        await page.evaluate(() => window.downloadProgress(123456789,2700000000));
+        Object.assign(obj,{op:'register',name:'Qwen3.5 4B',preferred:true,type:'chat',size:2700000000,newChat:true});
+      }
       if (['register', 'send'].includes(obj.op)) {
         obj.id = randomUUID();
         obj.time = Date.now();
@@ -57,7 +63,7 @@ async function main() {
         await page.evaluate((raw) => window.done(raw), JSON.stringify(r));
       }
     });
-    await page.addInitScript(() => (window.Native = { perform: (n, raw) => window.bridge(n, raw) }));
+    await page.addInitScript(f => (window.Native = {setup4B: () => f, perform: (n, raw) => window.bridge(n, raw) }),four);
     await page.route('https://nagi.invalid/**', (route) =>
       route.fulfill({ path: path.resolve('assets', path.basename(route.request().url())) }),
     );
@@ -71,6 +77,27 @@ async function main() {
         .locator('button[data-act="' + act + '"]:visible')
         .first()
         .click();
+    if (four) {
+      for (const [width,height] of [[320,568],[844,390],[390,844]]) {
+        await page.setViewportSize({width,height});
+        await page.waitForSelector('[data-act="four"]');
+        await shot('four-'+width);
+        await click('four');
+        await shot('setup-'+width);
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await click('close');
+      }
+      await click('four');
+      await click('getFour');
+      await page.waitForSelector('#app:not([hidden])');
+      assert.equal(await page.textContent('#model'),'Qwen3.5 4B');
+      await page.reload();
+      await page.waitForSelector('[data-act="begin"]');
+      assert.equal(await page.locator('[data-act="four"]').count(),0);
+      assert.deepEqual(errors,[]);
+      console.log('4B setup UI OK');
+      return;
+    }
     await page.waitForSelector('[data-act="begin"]');
     const screens = [
       [390, 844],

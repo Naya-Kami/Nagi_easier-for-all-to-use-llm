@@ -507,7 +507,7 @@ function modelSpace(n) {
   return n < 1000000 ? '1 MB未満' : size(n);
 }
 function storageItem(m) {
-  const caption = m.builtin
+  const caption = m.builtin && !(Native.setup4B && Native.setup4B())
     ? '内蔵 · ' + (m.used ? '展開済み ' + modelSpace(m.used) : '未展開')
     : (m.type === 'image' ? 'SD 1.5' : 'GGUF') +
       ' · ' +
@@ -577,7 +577,7 @@ function confirmForget(id) {
   const m = storageInfo.models.find((v) => v.id === id);
   if (!m) return;
   const freed = m.used ? '約' + modelSpace(m.used) + 'の空きが増えます。' : '';
-  const note = m.builtin
+  const note = m.builtin && !(Native.setup4B && Native.setup4B())
     ? '一覧から外し、展開済みのデータを削除します。APK内の本体は残るので、あとから「戻す」で再登録できます。'
     : 'アプリにコピーしたモデルを削除します。使うには元ファイルの再登録が必要です。';
   sheet(

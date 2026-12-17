@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export PATH="$BUILD_TOOLS:$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
-for name in Nagi Nagi-Lite; do
+for name in ${EDITIONS:-Nagi Nagi-Lite}; do
  apk="build/$name.apk"
  apksigner verify --min-sdk-version 28 --verbose "$apk"
  zipalign -c -P 16 4 "$apk"
@@ -10,7 +10,11 @@ for name in Nagi Nagi-Lite; do
  for asset in assets/{index.html,app.js,studio.js,lora.js,style.css,studio.css,nagi.webp,licenses.txt}; do
   unzip -p "$apk" "$asset" | cmp "$asset" -
  done
- if aapt dump permissions "$apk" | grep -q 'uses-permission'; then echo "Unexpected permission"; exit 1; fi
+ abis="arm64-v8a x86_64 armeabi-v7a x86"
+ if [[ $name == Nagi-4B ]]; then
+  abis="arm64-v8a x86_64"
+  test "$(aapt dump permissions "$apk" | grep 'uses-permission')" = "uses-permission: name='android.permission.INTERNET'"
+ elif aapt dump permissions "$apk" | grep -q 'uses-permission'; then echo "Unexpected permission"; exit 1; fi
  if [[ $name == Nagi ]]; then
   test "$(unzip -p "$apk" assets/qwen.gguf|sha256sum|cut -d' ' -f1)" = ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a
  else
@@ -21,7 +25,7 @@ for name in Nagi Nagi-Lite; do
  work=$(mktemp -d build/check-XXXXXX)
  trap 'rm -rf -- "$work"' EXIT
  unzip -q "$apk" 'lib/*' -d "$work"
- for abi in arm64-v8a x86_64 armeabi-v7a x86; do
+ for abi in $abis; do
   path="$work/lib/$abi"
   llvm-nm -D "$path/libnagi.so" | grep ' T Java_jp_nagi_chat_Main_core$'
   llvm-nm -D "$path/libnagi_llama.so" | grep ' T Java_jp_nagi_chat_Inference_chat$'

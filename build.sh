@@ -9,7 +9,12 @@ trap 'rm -rf -- "$out"' EXIT
 mkdir -p "$out"/{classes,dex,lib}
 name=Nagi
 manifest=AndroidManifest.xml
-if [[ ${LITE:-0} == 1 ]]; then
+if [[ ${FOURB:-0} == 1 ]]; then
+ name=Nagi-4B
+ ABIS="arm64-v8a x86_64"
+ manifest="$out/AndroidManifest.xml"
+ sed 's/1\.2\.0/1.3.0/;s/versionCode="3"/versionCode="4"/; /<uses-sdk/i\ <uses-permission android:name="android.permission.INTERNET"/>' AndroidManifest.xml > "$manifest"
+elif [[ ${LITE:-0} == 1 ]]; then
  name=Nagi-Lite
  manifest="$out/AndroidManifest.xml"
  sed 's/package="jp.nagi.chat"/package="jp.nagi.chat.lite"/;s/android:label="Nagi"/android:label="Nagi Lite"/;s/android:name="\.Main"/android:name="jp.nagi.chat.Main"/;s/android:name="\.Inference"/android:name="jp.nagi.chat.Inference"/' AndroidManifest.xml > "$manifest"

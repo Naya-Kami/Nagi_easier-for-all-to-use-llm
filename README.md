@@ -1,11 +1,12 @@
 # Nagi-easier-for-all-to-use
 
-**Nagi 1.2.0 for Android**
+**Nagi 1.3.0 for Android**
 
-Android 9（API 28）以上を対象にしたオフラインのチャット・画像生成アプリです。インターネット権限、API キー、外部サーバーは使用しません。写真や端末全体へのアクセス許可も不要です。
+Android 9（API 28）以上を対象にしたオフラインのチャット・画像生成アプリです。4B版は初回モデル取得用にインターネット権限を持ちます。会話と画像生成は端末上で実行し、入力や履歴を送信しません。写真や端末全体へのアクセス許可も不要です。
 
 ## インストールと使い方
 
+- **Nagi-4B.apk** は64ビット版（arm64-v8a / x86_64）です。通常版に上書きできます。最初の候補は Qwen3.5 4B です。モデルは同梱せず「ダウンロードして使う」を選ぶと [Unsloth](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) から Q4_K_M を取得します。空き容量は約3 GB以上を確保してください。ダウンロードを中止すると次回は最初から取得します。GGUFを自分で登録する場合は通信不要です。旧通常版から更新すると、展開済みの0.6Bは残ります。削除後の再登録には元ファイルが必要です。
 - **Nagi.apk** は会話用の Qwen3 0.6B Q4_K_M を同梱しています。初回送信時に約397 MBをアプリ領域へ展開します。インストール時の一時ファイルを含め、1.5 GB以上の空きを推奨します。
 - **Nagi-Lite.apk** はモデルなしの別アプリです。初回は「チャットモデルを登録」または「画像モデルを登録」から端末内のファイルを選びます。通常版とは履歴や設定を共有しません。
 - **1.0 / 1.1 から更新する場合**は、同じ版の署名済み APK を上書きインストールしてください。旧版の履歴、お気に入り、追加モデル、返答の長さと画像サイズを引き継ぎます。アンインストールすると履歴が消えます。
@@ -19,7 +20,7 @@ Android 9（API 28）以上を対象にしたオフラインのチャット・�
 - チャット右上の作成ボタンや Android の戻る操作でメニューに戻れます。アプリの実行中、直前の会話に戻ると入力途中の文章とスクロール位置を引き継ぎます。新規会話の下書きはモデルごとにメモリ内だけで保持し、アプリの終了時に破棄します。
 
 ## モデルと生成
-- 追加できる会話モデルは llama.cpp b6500 対応の単体 GGUF v2/v3 です。Instruct/Chat 用の軽い量子化モデルから試してください。モデルによって会話テンプレートの対応状況が異なります。32ビット環境では特に小さいモデルが必要です。
+- 追加できる会話モデルは llama.cpp v1.2.0 対応の単体 GGUF v2/v3 です。Instruct/Chat 用の軽い量子化モデルから試してください。モデルによって会話テンプレートの対応状況が異なります。Qwen3.5、Gemma 4、Llama、Mistral 等のテキスト生成を対象とし、機種のメモリや量子化形式によっては読み込めません。分割GGUFは事前に結合してください。画像認識用プロジェクター、HFのモデルディレクトリ、ONNX、MLXには対応していません。
 - 画像生成は64ビット端末のみです。どちらの APK にも画像用の重みは含みません。上部のモデル名 →「登録」→「画像生成」で Stable Diffusion 1.5 の単体チェックポイント（.safetensors、UNet・CLIP・VAE 一式）を選びます。LoRAはベースモデルの登録後に重ねて使用します。分割ファイルは対象外です。英語の指示を推奨します。CPUで処理するため端末によっては数分以上かかり、メモリが足りない場合は失敗します。
 - OSのファイル選択画面で選んだモデルはアプリ内にコピーします。信頼できる配布元のファイルだけを使い、利用許諾を確認してください。登録時にヘッダーを検査し、実際の推論互換性は初回生成時に判明します。
 - 上部のモデル名から切り替え、下部の入力欄に指示を入れて ↑ で送信します。入力例はタップ後に編集できます。送信中の ■ で停止します。左下の設定で返答の上限と画像サイズを指定できます。
@@ -93,9 +94,11 @@ export STOREPASS
 keytool -genkeypair -alias nagi -keystore "$KEYSTORE" -storepass:env STOREPASS -keypass:env STOREPASS -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Nagi Android"
 ./build.sh
 LITE=1 ./build.sh
+FOURB=1 ./build.sh
+EDITIONS=Nagi-4B tests/verify-apk.sh
 ```
 
-生成先は build/Nagi.apk と build/Nagi-Lite.apk です。軽量版のみの場合は fetch-model.sh と通常版のビルドを省けます。依存ソース、モデルは SHA-256 を照合します。モデルの原典は [Unsloth Qwen3 0.6B GGUF](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/tree/50968a4468ef4233ed78cd7c3de230dd1d61a56b) です。取得用スクリプトは同一ファイルの TriPilot 分割配布を使用します。
+4B版だけ作る場合は ABIS="arm64-v8a x86_64" ./engines.sh の後、モデル取得を省略して署名を設定し FOURB=1 ./build.sh を実行します。生成先は build/Nagi-4B.apk です。軽量版のみの場合は fetch-model.sh と通常版のビルドを省けます。依存ソース、モデルは SHA-256 を照合します。モデルの原典は [Unsloth Qwen3 0.6B GGUF](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/tree/50968a4468ef4233ed78cd7c3de230dd1d61a56b) です。取得用スクリプトは同一ファイルの TriPilot 分割配布を使用します。
 
 ## 検証
 
@@ -104,6 +107,7 @@ cargo test --locked
 cargo build --example bridge --locked
 npm install --no-save --package-lock=false playwright
 CHROMIUM=/usr/bin/chromium node tests/ui.cjs
+FOURB=1 CHROMIUM=/usr/bin/chromium node tests/ui.cjs
 CHROMIUM=/usr/bin/chromium node tests/studio.cjs
 ./tests/verify-apk.sh
 ABIS=host ./engines.sh
@@ -119,7 +123,8 @@ LoRAを含むエンジンの動作を調べる場合は、Python 3 と NumPy で
 ```bash
 python3 tests/adapters.py build/fixtures
 python3 tests/sd_fixture.py build/fixtures/shape.model
-javac -d build/check-java java/jp/nagi/chat/ModelFile.java tests/ModelFileCheck.java
+javac -d build/check-java java/jp/nagi/chat/{ModelFile,QwenDownload}.java tests/{ModelFileCheck,DownloadCheck}.java
+java -cp build/check-java jp.nagi.chat.DownloadCheck
 java -cp build/check-java jp.nagi.chat.ModelFileCheck build/fixtures "$QWEN"
 NAGI_TEST_LORA=build/fixtures/qwen-test.gguf build/host/llama/nagi_llama "$QWEN" '「ありがとう」を英語で一言だけ答えて'
 build/host/sd/nagi_sd build/fixtures/shape.model 333 257 build/fixtures/off.rgb

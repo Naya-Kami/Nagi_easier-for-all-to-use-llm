@@ -17,7 +17,7 @@ static int generate(const string& file, const vector<string>& turns, int budget,
     llama_backend_init();
     auto mp = llama_model_default_params();
     mp.n_gpu_layers = 0;
-    mp.use_mmap = true;
+    mp.load_mode = LLAMA_LOAD_MODE_MMAP;
     unique_ptr<llama_model, decltype(&llama_model_free)> model(
         llama_model_load_from_file(file.c_str(), mp), llama_model_free);
     if (!model) return 1;
@@ -53,10 +53,21 @@ static int generate(const string& file, const vector<string>& turns, int budget,
             }
             return n;
         };
-        int len = format(tmpl);
-        if (len < 0) len = format("chatml");
-        if (len < 0) return 1;
-        string prompt(buf.data(), len);
+        string prompt;
+        if (strcmp(arch.c_str(), "gemma4") == 0) {
+            // Gemma 4 IT uses different turn boundaries from Gemma 1–3.
+            // The tokenizer adds BOS. Disable the optional thought channel.
+            for (size_t i = first; i < turns.size(); ++i) {
+                prompt += i % 2 ? "<|turn>model\n" : "<|turn>user\n";
+                prompt += turns[i] + "<turn|>\n";
+            }
+            prompt += "<|turn>model\n<|channel>thought\n<channel|>";
+        } else {
+            int len = format(tmpl);
+            if (len < 0) len = format("chatml");
+            if (len < 0) return 1;
+            prompt.assign(buf.data(), len);
+        }
         if (qwen3) prompt += "<think>\n\n</think>\n\n";
         // Limit work on very long inputs before running the vocabulary regexes.
         if (prompt.size() > 16384) {
@@ -78,10 +89,15 @@ static int generate(const string& file, const vector<string>& turns, int budget,
     if (!ctx) return 3;
     // Adapter lifetime belongs to the model. A failed attachment must never
     // silently fall through to an unadapted reply.
+    vector<llama_adapter_lora*> loaded;
+    vector<float> scales;
     for (const auto& a : adapters) {
         auto* lora = llama_adapter_lora_init(model.get(), a.first.c_str());
-        if (!lora || llama_set_adapter_lora(ctx.get(), lora, a.second) != 0) return 5;
+        if (!lora) return 5;
+        loaded.push_back(lora);
+        scales.push_back(a.second);
     }
+    if (!loaded.empty() && llama_set_adapters_lora(ctx.get(), loaded.data(), loaded.size(), scales.data()) != 0) return 5;
     if (progress) progress(0, tokens.size());
     for (size_t i = 0; i < tokens.size(); i += cp.n_batch) {
         auto b = llama_batch_get_one(tokens.data() + i, min<size_t>(cp.n_batch, tokens.size() - i));
@@ -90,7 +106,7 @@ static int generate(const string& file, const vector<string>& turns, int budget,
     }
     unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(
         llama_sampler_chain_init(llama_sampler_chain_default_params()), llama_sampler_free);
-    llama_sampler_chain_add(sampler.get(), llama_sampler_init_penalties(64, 1.08f, 0, 0));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, 1.08f, 0, 0));
     llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_k(20));
     llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_p(0.8f, 1));
     llama_sampler_chain_add(sampler.get(), llama_sampler_init_temp(0.35f));

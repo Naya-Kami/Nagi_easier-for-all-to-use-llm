@@ -440,3 +440,27 @@ fn failed_file_delete_keeps_the_registration() {
     assert!(execute(&a.0, json!({"op":"forget","id":id(31)})).is_err());
     assert_eq!(a.run(json!({"op":"load"}))["active"], id(31));
 }
+
+#[test]
+fn four_b_upgrade_and_selection() {
+    let a = app();
+    let fresh = a.run(json!({"op":"menu","fourB":true}));
+    assert_eq!(fresh["models"], json!([]));
+    a.send(1, "残す会話");
+    a.finish(1, "返答");
+    let upgraded = a.run(json!({"op":"menu","fourB":true}));
+    assert_eq!(upgraded["models"], json!([]));
+    assert_eq!(upgraded["shortcuts"]["last"]["id"], id(1));
+    let v=a.run(json!({"op":"register","fourB":true,"preferred":true,"name":"Qwen3.5 4B","id":id(2),"type":"chat","size":2700000000u64,"newChat":true}));
+    assert_eq!(v["active"], id(2));
+    assert_eq!(v["models"][0]["preferred"], true);
+    assert_eq!(
+        a.run(json!({"op":"storage","fourB":true}))["canRestore"],
+        false
+    );
+    a.run(json!({"op":"forget","id":id(2),"fourB":true}));
+    assert_eq!(
+        a.run(json!({"op":"menu","fourB":true}))["models"],
+        json!([])
+    );
+}

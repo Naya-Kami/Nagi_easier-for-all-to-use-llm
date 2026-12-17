@@ -1,4 +1,6 @@
 Nagi — Third-party notices
+Qwen3.5-4B • Unsloth Q4_K_M • Apache-2.0
+https://huggingface.co/unsloth/Qwen3.5-4B-GGUF
 Qwen3-0.6B • Unsloth Q4_K_M • Apache-2.0
 https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/resolve/50968a4468ef4233ed78cd7c3de230dd1d61a56b/Qwen3-0.6B-Q4_K_M.gguf
 
@@ -219,7 +221,7 @@ llama
 ------------------------------
 MIT License
 
-Copyright (c) 2023-2024 The ggml authors
+Copyright (c) 2023-2026 The ggml authors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

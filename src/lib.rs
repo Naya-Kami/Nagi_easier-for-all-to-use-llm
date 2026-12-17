@@ -183,7 +183,7 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
             }
         }
         "restoreBuiltin" => {
-            if a["lite"] == true || pos(st, "models", "qwen").is_ok() {
+            if a["lite"] == true || a["fourB"] == true || pos(st, "models", "qwen").is_ok() {
                 return Err("内蔵モデルを戻せません。");
             }
             edit(st, "models").insert(0, builtin());
@@ -228,7 +228,12 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
             if !matches!(s(a, "type"), "chat" | "image") {
                 return Err("種類を選んでください。");
             }
-            edit(st, "models").push(json!({"id":id,"name":name,"type":a["type"],"size":a["size"]}));
+            let model = json!({"id":id,"name":name,"type":a["type"],"size":a["size"],"preferred":a["preferred"]==true});
+            if a["preferred"] == true {
+                edit(st, "models").insert(0, model);
+            } else {
+                edit(st, "models").push(model);
+            }
             st["active"] = json!(id);
             if a["newChat"] == true {
                 st["current"] = json!("");
@@ -368,7 +373,7 @@ fn storage(dir: &Path, st: &Value, a: &Value) -> Result<Value> {
     }
     Ok(
         json!({"models":models,"active":st["active"],"used":bytes,"loras":loras,"loraBytes":lora_bytes,
-         "free":a["free"],"canRestore":a["lite"]!=true && pos(st,"models","qwen").is_err()}),
+         "free":a["free"],"canRestore":a["lite"]!=true && a["fourB"]!=true && pos(st,"models","qwen").is_err()}),
     )
 }
 
@@ -376,11 +381,19 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
     let file = dir.join("nagi.json");
     let mut st = match fs::read(&file) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "保存データを読み込めません。")?,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => initial(a["lite"] == true),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            initial(a["lite"] == true || a["fourB"] == true)
+        }
         Err(_) => return Err(IO),
     };
     let op = s(&a, "op");
     let id = s(&a, "id");
+    if a["fourB"] == true
+        && fs::metadata(dir.join("qwen.model")).map(|f| f.len()).ok() != Some(396705472)
+        && pos(&st, "models", "qwen").is_ok()
+    {
+        apply(&mut st, &json!({"op":"disableBuiltin","id":"qwen"}))?;
+    }
     if st["loras"].is_null() {
         st["loras"] = json!([]);
     }

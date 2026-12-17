@@ -31,6 +31,7 @@ public final class Main extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        disk.execute(() -> new File(getFilesDir(), "qwen35.part").delete());
         FrameLayout root = new FrameLayout(this);
         web = new WebView(this);
         root.addView(web);
@@ -98,6 +99,7 @@ public final class Main extends Activity {
     }
     private String call(JSONObject obj) {
         try {
+            obj.put("fourB", fourB());
             obj.put("lite", getPackageName().endsWith(".lite"));
             if ("storage".equals(obj.optString("op")))
                 obj.put("free", getFilesDir().getUsableSpace());
@@ -117,11 +119,19 @@ public final class Main extends Activity {
     protected void onDestroy() {
         if (session != null)
             session.cancel();
+        stopped = true;
         web.removeJavascriptInterface("Native");
         web.destroy();
         super.onDestroy();
     }
+    private boolean fourB() {
+        return checkSelfPermission("android.permission.INTERNET") == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+    private volatile boolean stopped;
     public final class Bridge {
+        @JavascriptInterface public boolean setup4B() { return fourB(); }
+        @JavascriptInterface public void cancelDownload() { stopped = true; }
+
         @JavascriptInterface
         public boolean images() {
             return android.os.Process.is64Bit();
@@ -136,6 +146,11 @@ public final class Main extends Activity {
             JSONObject a = new JSONObject(raw);
             String op = a.getString("op");
             switch (op) {
+                case "download4B":
+                    if (!fourB() || session != null) { error(n, "現在は取得できません。"); return; }
+                    stopped = false;
+                    disk.execute(() -> download4B(n));
+                    return;
                 case "copy":
                     ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
                         .setPrimaryClip(ClipData.newPlainText("Nagi", a.getString("text")));
@@ -291,6 +306,28 @@ public final class Main extends Activity {
         }
         return size;
     }
+    private void download4B(long n) {
+        String id = UUID.randomUUID().toString();
+        File target = new File(getFilesDir(), id + ".model");
+        File part = new File(getFilesDir(), "qwen35.part");
+        boolean keep = false;
+        try {
+            QwenDownload.fetch(part, () -> stopped, (done,total) ->
+                js("window.downloadProgress(" + done + "," + total + ")"));
+            if (stopped || !part.renameTo(target)) throw new IOException();
+            String state = call(new JSONObject().put("op","register").put("id",id)
+                .put("name","Qwen3.5 4B").put("type","chat").put("size",target.length())
+                .put("preferred",true).put("newChat",true));
+            keep = !new JSONObject(state).has("failure");
+            respond(n,state);
+        } catch (Exception e) {
+            error(n, stopped ? "取得を中止しました" : e instanceof QwenDownload.Problem ?
+                e.getMessage() : "取得できませんでした。通信環境を確認するか、GGUFを登録してください。");
+        } finally {
+            if (!keep) target.delete();
+            part.delete();
+        }
+    }
     private void importModel(long n, JSONObject a, Uri uri, String name) {
         boolean image = "image".equals(a.optString("type"));
         boolean lora = "registerLora".equals(a.optString("op"));
@@ -330,6 +367,7 @@ public final class Main extends Activity {
                 error(n, reason);
                 return;
             }
+            a.put("preferred", !image && !lora && ModelFile.isFourB(f));
             String state = call(a.put("id", id).put("size", size));
             keep = !new JSONObject(state).has("failure");
             respond(n, state);

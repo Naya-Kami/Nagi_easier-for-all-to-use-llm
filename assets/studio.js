@@ -322,7 +322,7 @@ function refreshStudio() {
         : 'normal';
   const info = $('effort');
   info.className = grade;
-  info.querySelector('span').textContent = {
+  const tips = {
     invalid: '幅と高さを256〜1,024の整数にしてください。',
     high: '負荷が高めです。メモリ不足のときは512 px以下でお試しください。',
     medium: '生成に時間がかかります。小さくすると負荷が下がります。',
@@ -330,7 +330,11 @@ function refreshStudio() {
       load <= 600
         ? '端末への負荷を抑えた設定です。'
         : 'サイズやステップ数に応じて生成時間が延びます。',
-  }[grade];
+  };
+  if (Math.min(o.width, o.height) < 384 || o.steps < 8) {
+    tips.normal = '形が崩れるときは384 × 384 px・「標準」をお試しください。';
+  }
+  info.querySelector('span').textContent = tips[grade];
 }
 function tune(open, scroll) {
   $('fineTune').hidden = !open;

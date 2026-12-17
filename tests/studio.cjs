@@ -160,6 +160,9 @@ async function main() {
     await wait('settings');
     await shot('Image-Settings');
     await layouts('settings');
+    await page.selectOption('#pixelPreset', '256x256');
+    assert.match(await page.textContent('#effort'), /384 × 384 px.*標準/);
+    await page.selectOption('#pixelPreset', '384x384');
     await click('quality', 28);
     await click('ratio', 3);
     assert.equal(await page.inputValue('#pixelPreset'), '288x512');

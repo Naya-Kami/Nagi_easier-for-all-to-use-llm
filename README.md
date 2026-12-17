@@ -1,15 +1,15 @@
 # Nagi-easier-for-all-to-use
 
-**Nagi 1.3.0 for Android**
+**Nagi 1.4.0 for Android**
 
 Android 9（API 28）以上を対象にしたオフラインのチャット・画像生成アプリです。4B版は初回モデル取得用にインターネット権限を持ちます。会話と画像生成は端末上で実行し、入力や履歴を送信しません。写真や端末全体へのアクセス許可も不要です。
 
 ## インストールと使い方
 
-- **Nagi-4B.apk** は64ビット版（arm64-v8a / x86_64）です。通常版に上書きできます。最初の候補は Qwen3.5 4B です。モデルは同梱せず「ダウンロードして使う」を選ぶと [Unsloth](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) から Q4_K_M を取得します。空き容量は約3 GB以上を確保してください。ダウンロードを中止すると次回は最初から取得します。GGUFを自分で登録する場合は通信不要です。旧通常版から更新すると、展開済みの0.6Bは残ります。削除後の再登録には元ファイルが必要です。
-- **Nagi.apk** は会話用の Qwen3 0.6B Q4_K_M を同梱しています。初回送信時に約397 MBをアプリ領域へ展開します。インストール時の一時ファイルを含め、1.5 GB以上の空きを推奨します。
-- **Nagi-Lite.apk** はモデルなしの別アプリです。初回は「チャットモデルを登録」または「画像モデルを登録」から端末内のファイルを選びます。通常版とは履歴や設定を共有しません。
-- **1.0 / 1.1 から更新する場合**は、同じ版の署名済み APK を上書きインストールしてください。旧版の履歴、お気に入り、追加モデル、返答の長さと画像サイズを引き継ぎます。アンインストールすると履歴が消えます。
+- **Nagi-4B.apk**（`jp.nagi.chat`）は arm64-v8a と x86_64 に対応します。最初の候補は Qwen3.5 4B です。「ダウンロードして使う」で [Unsloth の Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) を取得できます。空きを約 3 GB 以上確保してください。中断時は再開でき、モデル管理で一時データも削除できます。自分の GGUF を選べば通信は不要です。
+- **Nagi-Lite.apk**（`jp.nagi.chat.lite`）は別アプリです。ネットワーク権限を持ちません。手元のファイルを登録して使います。32 ビットの armeabi-v7a と x86 ではチャットのみ利用できます。通常版と履歴・設定を共有しません。
+- 今回の検証用 APK はどちらもモデルの重みを同梱しません。旧通常版から 4B 版へ更新すると展開済みの Qwen3 0.6B は残ります。削除した後は元の GGUF から再登録してください。
+- 更新には同じパッケージ名・同じ署名で、インストール済み以上のバージョンコードが必要です。別の鍵で署名した APK は上書きできません。アンインストールすると履歴やアプリ内データが消えるので注意してください。
 
 ## メニューとお気に入り
 
@@ -21,12 +21,38 @@ Android 9（API 28）以上を対象にしたオフラインのチャット・�
 
 ## モデルと生成
 - 追加できる会話モデルは llama.cpp v1.2.0 対応の単体 GGUF v2/v3 です。Instruct/Chat 用の軽い量子化モデルから試してください。モデルによって会話テンプレートの対応状況が異なります。Qwen3.5、Gemma 4、Llama、Mistral 等のテキスト生成を対象とし、機種のメモリや量子化形式によっては読み込めません。分割GGUFは事前に結合してください。画像認識用プロジェクター、HFのモデルディレクトリ、ONNX、MLXには対応していません。
-- 画像生成は64ビット端末のみです。どちらの APK にも画像用の重みは含みません。上部のモデル名 →「登録」→「画像生成」で Stable Diffusion 1.5 の単体チェックポイント（.safetensors、UNet・CLIP・VAE 一式）を選びます。LoRAはベースモデルの登録後に重ねて使用します。分割ファイルは対象外です。英語の指示を推奨します。CPUで処理するため端末によっては数分以上かかり、メモリが足りない場合は失敗します。
+- 画像生成は SD 1.5 と Anima の登録欄を用意しています。下の「画像モデルの登録」で方式ごとの必要ファイルを確認してください。
+
 - OSのファイル選択画面で選んだモデルはアプリ内にコピーします。信頼できる配布元のファイルだけを使い、利用許諾を確認してください。登録時にヘッダーを検査し、実際の推論互換性は初回生成時に判明します。
 - 上部のモデル名から切り替え、下部の入力欄に指示を入れて ↑ で送信します。入力例はタップ後に編集できます。送信中の ■ で停止します。左下の設定で返答の上限と画像サイズを指定できます。
 - チャットでは直近の同一モデルの発言のみを扱います。最大16往復分（今回の入力を含む）、合計最大2,048トークンです。画像は毎回の指示のみを使います。
 - 履歴は端末内のアプリ専用領域に保存し、自動バックアップは無効です。追加モデルの削除では元ファイルや過去の会話は消えません。履歴を削除すると関連画像も削除します。アンインストールでアプリ内のデータは失われます。残す画像は「画像を保存」からPNGで書き出してください。クリップボードや外部保存先は端末の設定に従います。
-- 内蔵モデルは軽量で、日本語の表記揺れや事実誤認が起こります。重要な内容は必ず確認してください。
+- モデルは誤った内容を出力することがあります。重要な情報は必ず確認してください。
+
+## 画像モデルの登録
+
+画像生成は 64 ビットの Android で実行します。重みは利用条件を確認した上で端末に用意してください。
+
+| 方式 | 登録欄 | 選ぶファイル |
+| --- | --- | --- |
+| SD 1.5 | 単体モデル | UNet・CLIP・VAE を含む SD 1.5 の通常の `.safetensors` 1個。例 `v1-5-pruned-emaonly.safetensors` |
+| Anima | Anima 本体 | `anima-aesthetic-v1.1.safetensors` |
+| Anima | テキストエンコーダ | `qwen_3_06b_base.safetensors` |
+| Anima | VAE | `qwen_image_vae.safetensors` |
+
+1. 起動画面の「画像モデルを登録」か、「＋ 登録」→「画像生成」を開きます。
+2. 「モデル本体」を押して端末のファイルを選びます。Safetensors のヘッダーを読み、テンソル名と形状から方式を判定します。自動判定できない場合は方式を選んで再確認できます。手動選択でも検証は省略されません。
+3. Anima は [配布元の split_files](https://huggingface.co/circlestone-labs/Anima/tree/main/split_files) の `diffusion_models`、`text_encoders`、`vae` から各1個を選びます。画像用 Qwen3 は Anima の部品です。チャット用の GGUF とは別に用意してください。
+4. 表示名と合計容量を確認し「登録して使う」を押します。アプリ内のコピー用に、元ファイルとは別に合計サイズと 64 MB 以上の空きが必要です。指定の Anima 3個は合計約 5.63 GB です。画像保存用の空きも確保してください。
+5. 生成設定を開き、画質とサイズを選んで「設定を保存」します。入力欄に英語などで絵の内容を入力し、↑ を押します。まずは 256 × 256 px の「下書き」で動作を確認できます。CPU で推論するため、端末のメモリや設定によって生成できない場合があります。
+
+- ファイルの役割違い、足りない部品、ヘッダーの破損、重みの範囲・サイズ不整合は日本語で案内します。生成前にもアプリ内のファイルを再検査します。全要素の内容や配布元の真正性までは判定できません。
+- SDXL、FLUX、SD 2 系、修復用モデル、LoRA 単体での生成は未対応です。Anima では SD 1.5 用の LoRA と CLIP スキップは使用しません。
+- 対応範囲と未検証のモデルは下の「検証結果」を参照してください。
+
+## モデルの表示名を変える
+
+起動画面の「モデル管理」→ 対象の「表示名を変更」→ 名前を入力 →「変更を保存」を選びます。チャットと画像のどちらも再登録は不要です。空欄や重複した名前は使えません。アプリ内の表示名だけが変わり、元ファイル名、内部 ID、保存先、現在の選択、履歴、お気に入りは維持されます。
 
 ## 画像の画質とサイズ
 
@@ -41,10 +67,10 @@ Android 9（API 28）以上を対象にしたオフラインのチャット・�
 | 除外したい要素 | ネガティブプロンプトを600文字まで指定 |
 | サンプラー | 自動、Euler a、Euler、DPM++ 2M、DPM++ 2M SDE、Heun |
 | スケジューラー | 自動、Discrete、Karras、Exponential |
-| CLIPスキップ | 自動、1、2 |
+| CLIPスキップ | SD 1.5 のみ。自動、1、2 |
 
 - 最初は 384 × 384 px、16ステップ、CFG 7 が目安です。画質は描き込む工程数を変えます。PNGはどの画質でも可逆圧縮です。ステップ数を増やしても絵の良さが必ず上がるわけではありません。
-- SD 1.5の内部サイズは各辺を64の倍数に切り上げます。端数がある場合、中央を切り出して指定サイズで保存します。大きな画像では省メモリ用にVAEのタイル処理を使います。サイズやステップ数を増やすほど処理が重くなります。メモリ不足の場合はまず384 px程度まで小さくしてください。
+- 生成時の内部サイズは各辺を64の倍数に切り上げます。端数がある場合、中央を切り出して指定サイズで保存します。大きな画像では省メモリ用にVAEのタイル処理を使います。サイズやステップ数を増やすほど処理が重くなります。メモリ不足の場合はまず384 px程度まで小さくしてください。
 - 「設定を保存」で確定します。「初期値に戻す」は表示中のタブの値だけを初期化します。保存前に閉じると変更は破棄されます。LoRAの選択と強さは別途その場で保存します。
 - 1.2以降で生成した画像を開くと、実際に使ったシード、サイズ、ステップ数、LoRAと強さなどを確認できます。「この設定を使う」で画像設定を呼び出し、保存時に画像入力欄が空なら文章も戻します。ベースモデルとLoRAは現在の選択が維持されます。同じ設定でも端末やモデルによって結果が異なる場合があります。
 
@@ -62,7 +88,7 @@ Android 9（API 28）以上を対象にしたオフラインのチャット・�
 
 - 「モデル管理」に、端末の空き容量とアプリが保管しているモデルの容量を表示します。LoRAは別集計で、APK本体・履歴・生成画像は含みません。
 - モデルの「削除」ではアプリ内のコピーとそのモデルの設定を削除します。元ファイルや会話、お気に入り、生成済み画像、LoRAの登録は残ります。LoRAの削除は全モデルへの適用を解除します。履歴の生成条件は保持します。
-- 通常版の内蔵Qwenは展開データを消して一覧から外せます。署名済みAPK内の本体は残ります。「戻す」で再登録でき、次回使用時に再び約397 MBを展開します。軽量版にはこの操作はありません。
+- Anima の 3 ファイルは 1 モデルとして管理します。削除の途中で終了した場合は次回起動時に登録状態に合わせて復旧します。
 
 ## 構成
 
@@ -74,6 +100,12 @@ Android 9（API 28）以上を対象にしたオフラインのチャット・�
 | assets/ | 同梱 HTML / CSS / JavaScript とイラスト、ライセンス。外部ページの読み込みは無効 |
 | tests/ | Rust の永続化テストと Playwright によるサイズ・操作テスト |
 
+### 画像生成方式を追加する場合
+
+`src/image_formats.rs` の `FORMATS` に方式 ID、表示名、必要な部品、識別・検証関数、エンジンへの割り当て、LoRA/CLIP の可否を登録します。登録画面、容量計算、保存・削除、生成ジョブが同じ定義を使います。旧単体モデルは方式情報がない場合に限り SD 1.5 として扱います。
+
+`src/tensors.rs` は Safetensors の構造を検査し、`ImageImport.java` は端末の選択結果を部品ごとに管理します。`Inference.java` と `native/image_options.h` は `stable-diffusion.cpp`（`master-1254-25168e5`）の C API へ渡します。新しい入力や別エンジンが要る場合は、ネイティブ側の許可リストと処理も追加します。登録・生成に成功するまで `verified` は false のままにしてください。判定のみの SDXL、FLUX は生成候補に含みません。
+
 ## Linux x86-64 でのビルド
 
 JDK 21、Android Platform 35、Build Tools 35、NDK r27c、Rust 1.87、CMake 3.31、Ninja、zip、curl、GNU tar、bash を利用します。署名用鍵は配布物に含めません。以下の例では各自の鍵を生成します。同じパッケージを上書き更新するには前回と同じ署名鍵が必要です。
@@ -83,22 +115,19 @@ export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
 export BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
 export ENGINES="$PWD/build/engines-src"
-export QWEN="$PWD/build/qwen.gguf"
 rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
 ./fetch-engines.sh
 ./engines.sh
-./fetch-model.sh
 export KEYSTORE="$PWD/build/nagi.jks"
 read -rs -p "Keystore password " STOREPASS
 export STOREPASS
-keytool -genkeypair -alias nagi -keystore "$KEYSTORE" -storepass:env STOREPASS -keypass:env STOREPASS -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Nagi Android"
-./build.sh
-LITE=1 ./build.sh
+test -f "$KEYSTORE" || keytool -genkeypair -alias nagi -keystore "$KEYSTORE" -storepass:env STOREPASS -keypass:env STOREPASS -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Nagi Android"
 FOURB=1 ./build.sh
-EDITIONS=Nagi-4B tests/verify-apk.sh
+LITE=1 ./build.sh
+EDITIONS="Nagi-4B Nagi-Lite" tests/verify-apk.sh
 ```
 
-4B版だけ作る場合は ABIS="arm64-v8a x86_64" ./engines.sh の後、モデル取得を省略して署名を設定し FOURB=1 ./build.sh を実行します。生成先は build/Nagi-4B.apk です。軽量版のみの場合は fetch-model.sh と通常版のビルドを省けます。依存ソース、モデルは SHA-256 を照合します。モデルの原典は [Unsloth Qwen3 0.6B GGUF](https://huggingface.co/unsloth/Qwen3-0.6B-GGUF/tree/50968a4468ef4233ed78cd7c3de230dd1d61a56b) です。取得用スクリプトは同一ファイルの TriPilot 分割配布を使用します。
+生成先は `build/Nagi-4B.apk` と `build/Nagi-Lite.apk` です。4B 版だけ必要なら `ABIS="arm64-v8a x86_64" ./engines.sh` でビルドし、Lite 版のビルドを省いて `EDITIONS=Nagi-4B` で検証できます。新しい鍵を作るのは初回だけです。アップデートには既存の鍵を使用してください。
 
 ## 検証
 
@@ -109,9 +138,12 @@ npm install --no-save --package-lock=false playwright
 CHROMIUM=/usr/bin/chromium node tests/ui.cjs
 FOURB=1 CHROMIUM=/usr/bin/chromium node tests/ui.cjs
 CHROMIUM=/usr/bin/chromium node tests/studio.cjs
+CHROMIUM=/usr/bin/chromium node tests/transfers.cjs
+CHROMIUM=/usr/bin/chromium node tests/images.cjs
 ./tests/verify-apk.sh
 ABIS=host ./engines.sh
 build/host/sd/nagi_sd
+export QWEN=/path/to/chat-model.gguf
 build/host/llama/nagi_llama "$QWEN" '「ありがとう」を英語で何と言いますか？'
 ```
 
@@ -123,7 +155,8 @@ LoRAを含むエンジンの動作を調べる場合は、Python 3 と NumPy で
 ```bash
 python3 tests/adapters.py build/fixtures
 python3 tests/sd_fixture.py build/fixtures/shape.model
-javac -d build/check-java java/jp/nagi/chat/{ModelFile,QwenDownload}.java tests/{ModelFileCheck,DownloadCheck}.java
+javac -d build/check-java java/jp/nagi/chat/{ModelFile,QwenDownload,Transfer,GgufHeader,ImageHeader}.java tests/{ModelFileCheck,DownloadCheck,ImageHeaderCheck}.java
+java -cp build/check-java jp.nagi.chat.ImageHeaderCheck
 java -cp build/check-java jp.nagi.chat.DownloadCheck
 java -cp build/check-java jp.nagi.chat.ModelFileCheck build/fixtures "$QWEN"
 NAGI_TEST_LORA=build/fixtures/qwen-test.gguf build/host/llama/nagi_llama "$QWEN" '「ありがとう」を英語で一言だけ答えて'
@@ -131,6 +164,26 @@ build/host/sd/nagi_sd build/fixtures/shape.model 333 257 build/fixtures/off.rgb
 build/host/sd/nagi_sd build/fixtures/shape.model 333 257 build/fixtures/on.rgb build/fixtures/sd-test.safetensors 0.8
 sha256sum build/fixtures/*.rgb
 ```
+
+### 実モデルを使った確認
+
+手元の重みを指定すると通常はスキップする外部モデルの検査を実行できます。Anima の3個は同一ディレクトリに置きます。別の Anima 本体で試す場合は `NAGI_ANIMA_MODEL` に拡張子を含むファイル名を指定します。Linux 用の推論コマンドと Android の操作テストは別の検証です。Android は [実機と同じシステムのファイル選択を使う手順](tests/android/README.md) を参照してください。
+
+```bash
+export NAGI_SD15=/path/to/v1-5-pruned-emaonly.safetensors
+export NAGI_ANIMA_DIR=/path/to/anima
+export NAGI_ANIMA_MODEL=anima-aesthetic-v1.1.safetensors
+cargo test --locked --test formats external_checkpoints -- --ignored
+build/host/sd/nagi_sd "$NAGI_SD15" 256 256 build/sd15.rgb
+build/host/sd/nagi_sd "$NAGI_ANIMA_DIR/$NAGI_ANIMA_MODEL" 256 256 build/anima.rgb \
+  --anima "$NAGI_ANIMA_DIR/qwen_3_06b_base.safetensors" "$NAGI_ANIMA_DIR/qwen_image_vae.safetensors"
+```
+
+## 検証結果
+
+- Rust の通常テスト 24 件、Clippy、Java のヘッダー検査・ダウンロード再開、Chromium の登録・改名・再読み込みと画面サイズのテストに合格。モデルの構成違い、欠落、破損、分割モデルの削除と復旧を含みます。
+- Linux x86_64 で SD 1.5 の実モデルから 256 × 256 px の画像を生成しました。Android 9 x86_64 エミュレーターでは旧版から更新し、SD 1.5 の FP16 版を登録しました。
+- Anima の Aesthetic v1.1 本体と物理端末は未検証です。ファイル名の例は動作保証を意味しません。
 
 ## 権利表示
 

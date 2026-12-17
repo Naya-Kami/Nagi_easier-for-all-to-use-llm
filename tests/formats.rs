@@ -203,7 +203,10 @@ fn unknown_unsupported_and_damaged() {
         r#"{"__metadata__":{"fake":"llm_adapter.blocks.0.cross_attn.q_proj.weight"}}"#,
         r#"{"a":{"dtype":"F16","shape":[2],"data_offsets":[0,3]}}"#,
         r#"{"a":{"dtype":"F16","shape":[2],"data_offsets":[1,5]}}"#,
-        r#"{"a":{"dtype":"F16","shape":[2],"data_offsets":[0,4]},"b":{"dtype":"U8","shape":[4],"data_offsets":[0,4]}}"#,
+        r#"{"a":{"dtype":"F16","shape":[2],"data_offsets":[0,4]},"b":{"dtype":"I8","shape":[4],"data_offsets":[0,4]}}"#,
+        r#"{"a":{"dtype":"F16","shape":[2],"data_offsets":[0,4]},"a":{"dtype":"F16","shape":[2],"data_offsets":[0,4]}}"#,
+        r#"{"a":{"dtype":"F16","dtype":"F32","shape":[1],"data_offsets":[0,4]}}"#,
+        r#"{"a":{"dtype":"F16","shape":[2],"data_offsets":[0,4]}}{}"#,
         r#"{"a":{"dtype":"F32","shape":[1234500,1234500,1234500,1234500],"data_offsets":[0,1]}}"#,
     ] {
         assert!(image_formats::probe(h.as_bytes(), None).is_err());

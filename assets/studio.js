@@ -382,7 +382,7 @@ function previewImage(id) {
       '<div class="photoSpecs"><strong>' +
       esc(summaryText(o)) +
       '</strong><dl>' +
-      meta('モデル', entry.name) +
+      meta('モデル', messageModelName(entry)) +
       meta('シード', o.seed) +
       meta('CFG', o.cfg) +
       meta('サンプラー', samplers[o.sampler]) +
@@ -487,6 +487,12 @@ async function studioAction(act, id) {
     case 'storage':
       await showStorage();
       break;
+    case 'renameModel':
+      renameModel(id);
+      break;
+    case 'saveModelName':
+      await saveModelName(id);
+      break;
     case 'forget':
       confirmForget(id);
       break;
@@ -502,6 +508,55 @@ async function studioAction(act, id) {
 }
 
 let storageInfo;
+function messageModelName(entry) {
+  const model = state.models.find((m) => m.id === entry.modelId);
+  return model ? model.name : entry.name;
+}
+function renameModel(id) {
+  const m = storageInfo.models.find((v) => v.id === id);
+  if (!m) return;
+  sheet(
+    'renameModel',
+    '表示名を変更',
+    '<div class="scroll stack"><label for="modelLabel">新しい表示名</label>' +
+      '<input id="modelLabel" autocomplete="off" value="' + esc(m.name) + '">' +
+      '<div class="transferError" role="alert" id="labelError" hidden></div>' +
+      '<p class="hint">元のファイルと会話の履歴はそのまま残ります。</p>' +
+      (m.fileName ? '<p class="hint originalName">元ファイル　' + esc(m.fileName) + '</p>' : '') +
+      button('saveModelName', 'check', '変更を保存', id, 'primary') +
+      button('storage', '', 'キャンセル', '', 'line') + '</div>',
+    false,
+    'storage',
+  );
+  const field = $('modelLabel');
+  field.oninput = () => ($('labelError').hidden = true);
+  field.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+      e.preventDefault();
+      action('saveModelName', id).catch(report);
+    }
+  };
+  field.focus();
+  field.select();
+}
+async function saveModelName(id) {
+  const field = $('modelLabel');
+  locked = true;
+  try {
+    const result = await call('renameModel', { id, name: field.value.trim() });
+    state.models = result.models;
+  } catch (e) {
+    $('labelError').textContent = e.message;
+    $('labelError').hidden = false;
+    field.focus();
+    return;
+  } finally {
+    locked = false;
+  }
+  draw(state, false);
+  await showStorage();
+  toast('表示名を変更しました');
+}
 function modelSpace(n) {
   if (!n) return '0 MB';
   return n < 1000000 ? '1 MB未満' : size(n);
@@ -520,7 +575,9 @@ function storageItem(m) {
     '</strong><small>' +
     (m.id === state.active ? '<b>選択中</b>' : '') +
     caption +
-    '</small></span><button class="erase" data-act="forget" data-id="' +
+    '</small><button class="modelRename" data-act="renameModel" data-id="' +
+    esc(m.id) + '" aria-label="' + esc(m.name) + 'の表示名を変更">' +
+    icon('pen') + '表示名を変更</button></span><button class="erase" data-act="forget" data-id="' +
     esc(m.id) +
     '" aria-label="' +
     esc(m.name) +

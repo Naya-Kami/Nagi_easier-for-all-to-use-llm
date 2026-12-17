@@ -51,6 +51,7 @@ async function main() {
       }
       if (a.op === 'register' || a.op === 'registerLora') {
         a.size = pick.size;
+        a.fileName = pick.file;
         sparse(a.id + (a.op === 'register' ? '.model' : '.lora'), a.size);
       }
       if (a.op === 'storage') a.free = 18650000000;
@@ -310,6 +311,28 @@ async function main() {
     await wait('storage');
     await shot('Storage');
     await layouts('storage');
+    await click('renameModel',base);
+    await wait('renameModel');
+    await shot('Rename');
+    assert.match(await page.textContent('.originalName'),/SD 1\.5\.safetensors/);
+    await page.fill('#modelLabel', 'Qwen3 0.6B');
+    await click('saveModelName');
+    await page.waitForSelector('#labelError:visible');
+    await page.fill('#modelLabel','私の水彩 <SD>');
+    await click('saveModelName');
+    await wait('storage');
+    await click('renameModel','qwen');
+    await page.fill('#modelLabel','雑談用');
+    await page.press('#modelLabel','Enter');
+    await wait('storage');
+    await page.reload();
+    await page.waitForSelector('button[data-act=begin]');
+    await click('storage');
+    await wait('storage');
+    const labels = await page.locator('.diskRow .diskName strong').allTextContents();
+    assert(labels.includes('私の水彩 <SD>') && labels.includes('雑談用'));
+    assert.equal((await dispatch({op:'load'})).active,base);
+    await shot('Renamed');
     await click('lora');
     await wait('lora');
     await shot('Library');

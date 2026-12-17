@@ -562,6 +562,21 @@
   margin-right: 6px;
   font-size: 11px;
 }
+.modelRename {
+  font-size: 13px;
+  color: var(--jade);
+  min-height: 44px;
+  margin: 0 0 -7px;
+  padding: 0 6px 0 0;
+}
+.modelRename svg {
+  width: 16px;
+  height: 16px;
+  margin-right: 5px;
+}
+.originalName {
+  overflow-wrap: anywhere;
+}
 .erase,
 .adapterHead button:last-child {
   color: var(--red);

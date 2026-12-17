@@ -20,6 +20,22 @@ fn pos(v: &Value, k: &str, id: &str) -> Result<usize> {
         .position(|a| s(a, "id") == id)
         .ok_or("対象が見つかりません。")
 }
+fn model_name_taken(st: &Value, a: &Value, candidate: &str, except: &str) -> bool {
+    let name = candidate.to_lowercase();
+    list(st, "models")
+        .iter()
+        .any(|m| s(m, "id") != except && s(m, "name").to_lowercase() == name)
+        || (except != "qwen"
+            && a["lite"] != true
+            && a["fourB"] != true
+            && name == s(&builtin(), "name").to_lowercase())
+}
+fn checked_name(name: &str) -> Result<()> {
+    if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
+        return Err("表示名は改行を含まない1〜60文字で入力してください。");
+    }
+    Ok(())
+}
 fn builtin() -> Value {
     json!({"id":"qwen","name":"Qwen3 0.6B","type":"chat","size":396705472,"builtin":true})
 }
@@ -214,18 +230,21 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
             }
             st["imageSettings"] = options;
         }
+        "renameModel" => {
+            let index = pos(st, "models", id)?;
+            checked_name(name)?;
+            if model_name_taken(st, a, name, id) {
+                return Err("同じ表示名のモデルがあります。");
+            }
+            st["models"][index]["name"] = json!(name);
+            return Ok(json!({"models":st["models"]}));
+        }
         "register" => {
             if !safe_id(id) || pos(st, "models", id).is_ok() {
                 return Err("登録できませんでした。");
             }
-            if name.is_empty() || name.chars().count() > 60 {
-                return Err("表示名は1〜60文字で入力してください。");
-            }
-            let taken = |candidate: &str| {
-                list(st, "models")
-                    .iter()
-                    .any(|m| s(m, "name").eq_ignore_ascii_case(candidate))
-            };
+            checked_name(name)?;
+            let taken = |candidate: &str| model_name_taken(st, a, candidate, "");
             let mut name = name.to_owned();
             if a["downloaded"] == true && a["fourB"] == true {
                 if list(st, "models").iter().any(|m| m["downloaded"] == true) {
@@ -236,17 +255,16 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
                     name = format!("Qwen3.5 4B ({index})");
                     index += 1;
                 }
-            } else if taken(&name)
-                || (a["lite"] != true
-                    && a["fourB"] != true
-                    && name.eq_ignore_ascii_case(s(&builtin(), "name")))
-            {
+            } else if taken(&name) {
                 return Err("同じ表示名のモデルがあります。");
             }
             if !matches!(s(a, "type"), "chat" | "image") {
                 return Err("種類を選んでください。");
             }
-            let model = json!({"id":id,"name":name,"type":a["type"],"size":a["size"],"preferred":a["preferred"]==true,"downloaded":a["downloaded"]==true});
+            let mut model = json!({"id":id,"name":name,"type":a["type"],"size":a["size"],"preferred":a["preferred"]==true,"downloaded":a["downloaded"]==true});
+            if let Some(original) = a["fileName"].as_str() {
+                model["fileName"] = json!(original);
+            }
             if a["preferred"] == true {
                 edit(st, "models").insert(0, model);
             } else {
@@ -441,7 +459,7 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
         result["setup"] = a["setup"].clone();
         return Ok(result);
     }
-    if op == "favorite" {
+    if matches!(op, "favorite" | "renameModel") {
         let value = apply(&mut st, &a)?;
         atomic(&file, &st)?;
         return Ok(value);

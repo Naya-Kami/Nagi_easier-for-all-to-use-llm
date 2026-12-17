@@ -36,6 +36,48 @@ impl App {
     }
 }
 #[test]
+fn rename_keeps_model_storage_selection_and_conversation() {
+    let a = app();
+    for (key, kind, original) in [
+        (32, "chat", "first.gguf"),
+        (33, "image", "second.safetensors"),
+    ] {
+        let model = id(key);
+        a.run(
+            json!({"op":"register","type":kind,"id":model,"name":original,
+            "size":3,"fileName":original,"newChat":true}),
+        );
+        let path = a.0.join(format!("{model}.model"));
+        fs::write(&path, b"123").unwrap();
+        a.send(key + 10, "test");
+        a.finish(key + 10, "ok");
+        let saved = a.run(json!({"op":"load"}));
+        for invalid in [" ", "A\nB", "qWEN3 0.6B", &"あ".repeat(61)] {
+            assert!(execute(&a.0, json!({"op":"renameModel","id":model,"name":invalid})).is_err());
+        }
+        let name = format!("{kind}用 🕊");
+        a.run(json!({"op":"renameModel","id":model,"name":format!(" {name} ")}));
+        let loaded = a.run(json!({"op":"load"}));
+        assert_eq!(loaded["active"], model);
+        assert_eq!(loaded["chat"], saved["chat"]);
+        let m = loaded["models"].as_array().unwrap().last().unwrap();
+        assert_eq!(m["id"], model);
+        assert_eq!(m["name"], name);
+        assert_eq!(m["fileName"], original);
+        assert_eq!(fs::read(&path).unwrap(), b"123");
+        assert_eq!(a.run(json!({"op":"open","id":id(key+10)}))["active"], model);
+    }
+    a.run(json!({"op":"renameModel","id":"qwen","name":"短い会話"}));
+    let menu = a.run(json!({"op":"menu"}));
+    assert_eq!(menu["models"][0]["name"], "短い会話");
+    assert_eq!(menu["active"], id(33));
+    assert!(execute(
+        &a.0,
+        json!({"op":"renameModel","id":id(32),"name":"IMAGE用 🕊"})
+    )
+    .is_err());
+}
+#[test]
 fn multi_turn_restart_and_failure() {
     let a = app();
     let input = "京都から出発🌸";

@@ -225,7 +225,7 @@ function entry(e) {
     '</div><article class="assistant"><div class="author"><i>' +
     icon(e.type === 'image' ? 'image' : 'star') +
     '</i>' +
-    esc(e.name) +
+    esc(messageModelName(e)) +
     (e.loras && e.loras.length
       ? '<span class="replyLora">LoRA ' + e.loras.length + '件</span>'
       : '') +
@@ -394,7 +394,7 @@ window.back = () => {
   if (locked) return true;
   if (mode === 'discard') { Promise.resolve(returnFromDiscard()).catch(report); return true; }
   if (['rename', 'remove', 'options'].indexOf(mode) >= 0) historyPanel(true);
-  else if (mode === 'forget') showStorage().catch(report);
+  else if (mode === 'forget' || mode === 'renameModel') showStorage().catch(report);
   else if (loraScreen()) backLora();
   else if (mode === 'storage' && panel.querySelector('[data-act="registered"]')) models();
   else if (mode === 'register' && !inMenu() && state.models.length) models();

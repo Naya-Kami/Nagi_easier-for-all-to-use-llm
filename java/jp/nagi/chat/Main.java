@@ -259,6 +259,7 @@ public final class Main extends Activity {
                 case "select":
                     break;
                 case "forget":
+                case "renameModel":
                 case "setLoras":
                 case "forgetLora":
                 case "disableBuiltin":
@@ -407,6 +408,7 @@ public final class Main extends Activity {
             }
             task.check();
             boolean preferred = ModelFile.inspect(stage, image, lora);
+            a.put("fileName", download ? "Qwen3.5-4B-Q4_K_M.gguf" : name);
             if (download && !preferred) throw new Transfer.Problem("Qwen3.5 4B を確認できませんでした。");
             task.check();
             if (!stage.renameTo(target)) throw new IOException();

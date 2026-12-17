@@ -34,7 +34,7 @@ const FORMATS: &[Format] = &[
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
-        verified: false,
+        verified: true,
         parts: &[Part {
             role: "base",
             title: "単体モデル",

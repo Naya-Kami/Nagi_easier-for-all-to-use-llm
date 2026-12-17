@@ -84,6 +84,13 @@ async function run() {
     const feedback = () => page.textContent('#fileFeedback');
     await page.goto('https://nagi.invalid/index.html');
     await click('addImage');
+    const method = (id) => page.locator('#imageFiles [data-act=chooseFormat][data-id="' + id + '"]');
+    assert.match(await method('sd15').textContent(), /1ファイル.*対応済み/);
+    for (const f of await page.evaluate(() => state.imageFormats)) {
+      const label = await method(f.id).textContent();
+      assert.equal(label.includes('対応済み'), f.verified);
+      assert.equal(label.includes('試験中'), !f.verified);
+    }
     await shot('Automatic');
     pick = { failure: 'Safetensorsのヘッダーが破損しています。' };
     await click('pick', 'base');

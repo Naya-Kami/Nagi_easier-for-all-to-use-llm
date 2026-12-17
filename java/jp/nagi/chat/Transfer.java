@@ -17,6 +17,7 @@ final class Transfer {
     private volatile boolean stopped;
     private volatile Closeable current;
     private final Progress progress;
+    private long batchOffset, batchSize;
 
     Transfer(Progress progress) { this.progress = progress; }
 
@@ -45,7 +46,11 @@ final class Transfer {
     }
     void update(long done, long total, boolean verifying) throws IOException {
         check();
-        progress.update(done, total, verifying);
+        progress.update(batchOffset + done, batchSize > 0 ? batchSize : total, verifying);
+    }
+    void batch(long offset, long total) {
+        batchOffset = offset;
+        batchSize = total;
     }
     long copy(InputStream in, File dest, long offset, long total) throws IOException {
         if (in == null || offset < 0 || (offset > 0 && dest.length() != offset)

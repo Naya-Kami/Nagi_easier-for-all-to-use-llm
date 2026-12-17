@@ -56,7 +56,8 @@ async function main() {
       }
       if (a.op === 'storage') a.free = 18650000000;
       const response =
-        a.op === 'pick' ? pick : a.op === 'export' || a.op === 'haptic' ? {} : await dispatch(a);
+        a.op === 'pick' ? (a.slot ? { ...pick, token: randomUUID(), probe:{format:'sd15', role:'base'} } : pick)
+        : a.op === 'export' || a.op === 'haptic' ? {} : await dispatch(a);
       if (a.op === 'send') job = response.job;
       await page.evaluate(([n, v]) => window.receive(n, v), [n, JSON.stringify(response)]);
       if (a.op === 'send') {

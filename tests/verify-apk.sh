@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export PATH="$BUILD_TOOLS:$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
-for name in ${EDITIONS:-Nagi Nagi-Lite}; do
+for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
  apk="build/$name.apk"
  apksigner verify --min-sdk-version 28 --verbose "$apk"
  zipalign -c -P 16 4 "$apk"
  unzip -tq "$apk"
  aapt dump badging "$apk" | grep -E '^(package|sdkVersion|targetSdkVersion|native-code|launchable-activity)'
- for asset in assets/{index.html,app.js,transfers.js,studio.js,lora.js,style.css,studio.css,nagi.webp,licenses.txt}; do
+ for asset in assets/{index.html,app.js,images.js,transfers.js,studio.js,lora.js,style.css,studio.css,images.css,nagi.webp,licenses.txt}; do
   unzip -p "$apk" "$asset" | cmp "$asset" -
  done
  abis="arm64-v8a x86_64 armeabi-v7a x86"
@@ -18,8 +18,8 @@ for name in ${EDITIONS:-Nagi Nagi-Lite}; do
  if [[ $name == Nagi ]]; then
   test "$(unzip -p "$apk" assets/qwen.gguf|sha256sum|cut -d' ' -f1)" = ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a
  else
-  if unzip -Z1 "$apk" | grep -Fx 'assets/qwen.gguf'; then
-    echo "Unexpected bundled model in Lite"; exit 1
+  if unzip -Z1 "$apk" | grep -Ei '\.(gguf|safetensors|model|ckpt|lora)$'; then
+    echo "Unexpected bundled model"; exit 1
   fi
  fi
  work=$(mktemp -d build/check-XXXXXX)
@@ -28,6 +28,7 @@ for name in ${EDITIONS:-Nagi Nagi-Lite}; do
  for abi in $abis; do
   path="$work/lib/$abi"
   llvm-nm -D "$path/libnagi.so" | grep ' T Java_jp_nagi_chat_Main_core$'
+  llvm-nm -D "$path/libnagi.so" | grep ' T Java_jp_nagi_chat_Main_probeImage$'
   llvm-nm -D "$path/libnagi_llama.so" | grep ' T Java_jp_nagi_chat_Inference_chat$'
   if [[ $abi == arm64-v8a || $abi == x86_64 ]]; then
    llvm-nm -D "$path/libnagi_sd.so" | grep ' T Java_jp_nagi_chat_Inference_image$'

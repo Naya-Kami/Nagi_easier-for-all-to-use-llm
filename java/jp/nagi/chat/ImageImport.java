@@ -1,0 +1,136 @@
+package jp.nagi.chat;
+
+import android.content.ContentResolver;
+import android.net.Uri;
+import java.io.*;
+import java.util.*;
+import org.json.*;
+
+// All operations run on the same disk executor as the index. Only short-lived
+// selection tokens cross the WebView bridge, never arbitrary filesystem paths.
+final class ImageImport {
+    interface Core { String call(JSONObject request); }
+    private final File dir;
+    private final ContentResolver resolver;
+    private final Core core;
+    private final Map<String, Selection> chosen = new HashMap<>();
+
+    private static final class Selection {
+        final Uri uri;
+        final String token = UUID.randomUUID().toString();
+        final String name, format, role;
+        final long size;
+
+        Selection(Uri uri, String name, JSONObject probe) throws JSONException {
+            this.uri = uri;
+            this.name = name;
+            size = probe.getLong("size");
+            format = probe.getString("format");
+            role = probe.getString("role");
+        }
+    }
+
+    ImageImport(File dir, ContentResolver resolver, Core core) {
+        this.dir = dir;
+        this.resolver = resolver;
+        this.core = core;
+    }
+
+    void select(String slot, Uri uri, String name, long length, JSONObject result) throws Exception {
+        if (!slot.matches("[a-z]{1,16}")) throw new IOException();
+        byte[] header;
+        try (InputStream in = resolver.openInputStream(uri)) {
+            header = ImageHeader.read(in, length);
+        }
+        JSONObject probe = new JSONObject(Main.probeImage(header, length));
+        if (probe.has("failure")) throw new Transfer.Problem(probe.getString("failure"));
+        Selection item = new Selection(uri, name, probe);
+        result.put("size", item.size).put("probe", probe).put("token", item.token);
+        chosen.put(slot, item);
+    }
+
+    String install(Transfer task, JSONObject request, String id) throws Exception {
+        JSONArray catalog = new JSONArray(core.call(new JSONObject().put("op", "imageCatalog")));
+        String kind = request.getString("imageFormat");
+        JSONArray parts = null;
+        for (int i = 0; i < catalog.length(); i++) {
+            JSONObject f = catalog.getJSONObject(i);
+            if (kind.equals(f.getString("id"))) parts = f.getJSONArray("parts");
+        }
+        if (parts == null) throw new Transfer.Problem("画像の方式を選んでください。");
+        JSONObject meta = new JSONObject();
+        JSONObject tokens = request.optJSONObject("tokens");
+        long total = 0;
+        List<File> targets = new ArrayList<>();
+        for (int i = 0; i < parts.length(); i++) {
+            JSONObject part = parts.getJSONObject(i);
+            String slot = part.getString("role");
+            Selection item = chosen.get(slot);
+            if (item == null || tokens == null || !item.token.equals(tokens.optString(slot)))
+                throw new Transfer.Problem(part.getString("title") + "を選択してください。");
+            if (!item.format.isEmpty() && (!item.format.equals(kind) || !item.role.equals(slot)))
+                throw new Transfer.Problem(part.getString("title") + "のファイルが一致しません。");
+            meta.put(slot, new JSONObject().put("fileName", item.name).put("size", item.size));
+            total = Math.addExact(total, item.size);
+            targets.add(new File(dir, id + part.getString("suffix")));
+        }
+        Transfer.checkSpace(dir.getUsableSpace(), total);
+        long copied = 0;
+        // The index is committed only after every role has been copied and the
+        // on-disk headers have passed Rust validation. A marker lets us recover
+        // from process death even between the final rename and index commit.
+        File marker = new File(dir, id + ".adding");
+        if (!marker.createNewFile()) throw new IOException();
+        boolean keep = false;
+        try {
+            for (int i = 0; i < parts.length(); i++) {
+                task.check();
+                String slot = parts.getJSONObject(i).getString("role");
+                Selection item = chosen.get(slot);
+                task.batch(copied, total);
+                try (InputStream in = resolver.openInputStream(item.uri)) {
+                    copied += task.copy(in, targets.get(i), 0, item.size);
+                }
+            }
+            task.check();
+            JSONObject data = new JSONObject().put("op","register").put("id",id).put("type","image")
+                .put("imageFormat",kind).put("files",meta).put("fileName",chosen.get("base").name)
+                .put("name",request.getString("name")).put("size",total)
+                .put("newChat",request.optBoolean("newChat"));
+            String state = core.call(data);
+            keep = !new JSONObject(state).has("failure");
+            if (keep) chosen.clear();
+            return state;
+        } finally {
+            boolean cleaned = true;
+            if (!keep) for (File f : targets) {
+                if (f.exists() && !f.delete()) cleaned = false;
+            }
+            if (cleaned) marker.delete();
+        }
+    }
+
+    void recover() {
+        File[] markers = dir.listFiles((d,name) -> name.matches("[a-f0-9-]{36}\\.adding"));
+        if (markers == null || markers.length == 0) return;
+        try {
+            JSONArray models = new JSONObject(core.call(new JSONObject().put("op","storage")))
+                .getJSONArray("models");
+            Set<String> saved = new HashSet<>();
+            for (int i=0; i<models.length(); i++) saved.add(models.getJSONObject(i).getString("id"));
+            for (File marker : markers) {
+                String id = marker.getName().substring(0,36);
+                if (!saved.contains(id)) {
+                    File[] files = dir.listFiles((d,name) -> name.matches(id + "\\.model(\\.[a-z]+)?"));
+                    if (files == null) continue;
+                    boolean ok = true;
+                    for (File f : files) if (!f.delete()) ok = false;
+                    if (!ok) continue;
+                }
+                marker.delete();
+            }
+        } catch (JSONException ignored) {
+            // Never remove files if the registration index itself is unreadable.
+        }
+    }
+}

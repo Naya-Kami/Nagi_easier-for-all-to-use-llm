@@ -20,6 +20,7 @@ public final class Main extends Activity {
         System.loadLibrary("nagi");
     }
     private static native String core(String path, String json);
+    static native String probeImage(byte[] header, long length);
     private static final ExecutorService disk = Executors.newSingleThreadExecutor();
     private static final String HOME = "https://nagi.invalid/";
     private WebView web;
@@ -27,6 +28,8 @@ public final class Main extends Activity {
     private String fileName;
     private long fileSize = -1;
     private long pickId;
+    private String imageSlot = "";
+    private ImageImport imageImport;
     private String exportId;
     private Session session;
     private volatile Transfer transfer;
@@ -37,7 +40,9 @@ public final class Main extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        imageImport = new ImageImport(getFilesDir(), getContentResolver(), this::call);
         disk.execute(() -> {
+            imageImport.recover();
             File legacy = new File(getFilesDir(), "qwen35.part");
             if (BuildInfo.FOUR_B && legacy.isFile() && !partial().exists()) legacy.renameTo(partial());
             // Process death during a manual import must not strand a large model.
@@ -204,6 +209,7 @@ public final class Main extends Activity {
                     return;
                 case "pick":
                     pickId = n;
+                    imageSlot = a.optString("slot");
                     startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                                                .addCategory(Intent.CATEGORY_OPENABLE)
                                                .setType("*/*"),
@@ -317,6 +323,7 @@ public final class Main extends Activity {
         }
         if (code == 41) {
             choice = null;
+            String slot = imageSlot;
             disk.execute(() -> {
                 try (Cursor c = getContentResolver().query(uri,
                         new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE},
@@ -327,16 +334,20 @@ public final class Main extends Activity {
                     String name = c.getString(nameIndex);
                     if (name == null) throw new IOException();
                     long size = sizeIndex < 0 || c.isNull(sizeIndex) ? -1 : c.getLong(sizeIndex);
-                    String resultData = new JSONObject().put("file", name).put("size", size)
-                        .put("free", getFilesDir().getUsableSpace()).put("reserve", Transfer.RESERVE).toString();
+                    JSONObject item = new JSONObject().put("file", name).put("size", size)
+                        .put("free", getFilesDir().getUsableSpace()).put("reserve", Transfer.RESERVE);
+                    if (!slot.isEmpty()) imageImport.select(slot, uri, name, size, item);
+                    String resultData = item.toString();
                     runOnUiThread(() -> {
-                        choice = uri;
+                        choice = slot.isEmpty() ? uri : null;
                         fileName = name;
                         fileSize = size;
                         respond(n, resultData);
                     });
+                } catch (Transfer.Problem e) {
+                    error(n, e.getMessage());
                 } catch (Exception e) {
-                    error(n, "ファイル情報が取得できません。");
+                    error(n, "ファイル情報が取得できません。端末内のファイルを確認してください。");
                 }
             });
         } else if (code == 42) {
@@ -390,6 +401,7 @@ public final class Main extends Activity {
             throw new Transfer.Problem("画像生成には64ビット端末が必要です。");
         String ext = image ? ".safetensors" : ".gguf";
         String id = UUID.randomUUID().toString();
+        if (image && !lora && !download) return imageImport.install(task, a, id);
         File stage = download ? partial() : new File(getFilesDir(), id + ".importing");
         File target = new File(getFilesDir(), id + (lora ? ".lora" : ".model"));
         boolean keep = false;

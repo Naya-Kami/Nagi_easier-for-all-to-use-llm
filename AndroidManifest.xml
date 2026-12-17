@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="jp.nagi.chat" android:versionName="1.3.1" android:versionCode="5">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="jp.nagi.chat" android:versionName="1.4.0" android:versionCode="6">
  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
  <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="Nagi" android:icon="@drawable/icon" android:theme="@style/Nagi" android:supportsRtl="true">
   <service android:name=".Inference" android:exported="false" android:process=":inference"/>

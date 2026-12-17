@@ -9,7 +9,7 @@ trap 'rm -rf -- "$out"' EXIT
 mkdir -p "$out"/{classes,dex,lib}
 name=Nagi
 manifest=AndroidManifest.xml
-if [[ ${FOURB:-0} == 1 ]]; then
+if [[ ${FOURB:-0} == 1 || ( ${LITE:-0} != 1 && ${BUNDLE_LEGACY_QWEN:-0} != 1 ) ]]; then
  name=Nagi-4B
  ABIS="arm64-v8a x86_64"
  manifest="$out/AndroidManifest.xml"

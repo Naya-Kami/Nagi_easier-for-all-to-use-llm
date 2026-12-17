@@ -193,7 +193,8 @@ pub fn id(model: &Value) -> &str {
 pub fn catalog() -> Value {
     Value::Array(FORMATS.iter().map(|f|json!({
         "id":f.id, "name":f.name, "verified":f.verified, "clip":f.clip, "lora":f.lora,
-        "parts":f.parts.iter().map(|p|json!({"role":p.role,"title":p.title,"example":p.example})).collect::<Vec<_>>()
+        "parts":f.parts.iter().map(|p|json!({"role":p.role,"title":p.title,"example":p.example,
+            "suffix":suffix(p.role)})).collect::<Vec<_>>()
     })).collect())
 }
 

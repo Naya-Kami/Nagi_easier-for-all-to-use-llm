@@ -116,11 +116,12 @@ function settings(kind, entry) {
     })
     .join('');
   const canDraw = !Native.images || Native.images();
+  const format = inMenu() ? null : activeFormat();
   const note = !canDraw
     ? '画像生成には64ビット端末が必要です。'
     : state.models.some((m) => m.type === 'image')
       ? ''
-      : 'SD 1.5の画像モデルを登録すると、この設定で生成できます。';
+      : '画像モデルを登録すると、この設定で生成できます。';
   sheet(
     'settings',
     '生成設定',
@@ -149,7 +150,7 @@ function settings(kind, entry) {
           <p class="hint">各辺256〜1,024 px。64の倍数以外は中央を切り出して保存します。</p>
         </div>
         <div id="effort" role="status"><i></i><span></span></div>
-        ${loraLink('image')}
+        ${format && !format.lora ? '<p class="hint">' + esc(format.name) + 'ではSD 1.5用LoRAは使えません。</p>' : loraLink('image')}
         <button id="moreTuning" data-act="tuning" aria-expanded="false" aria-controls="fineTune">
           <span><b>詳細設定</b><small id="tuneInfo"></small></span>${icon('down')}
         </button>
@@ -173,7 +174,7 @@ function settings(kind, entry) {
           <select id="sampler">${optionLabels(samplers)}</select>
           <div class="methodLine">
             <label>スケジューラー<select id="schedule">${optionLabels(schedules)}</select></label>
-            <label>CLIPスキップ<select id="clipSkip">${optionLabels(clipSkips)}</select></label>
+            <label ${format && !format.clip ? 'hidden' : ''}>CLIPスキップ<select id="clipSkip">${optionLabels(clipSkips)}</select></label>
           </div>
           <p class="hint">モデルに推奨値があれば合わせてください。迷ったら自動のままで使えます。</p>
         </div>
@@ -564,7 +565,7 @@ function modelSpace(n) {
 function storageItem(m) {
   const caption = isBundled(m)
     ? '内蔵 · ' + (m.used ? '展開済み ' + modelSpace(m.used) : '未展開')
-    : (m.type === 'image' ? 'SD 1.5' : 'GGUF') +
+    : (m.type === 'image' ? imageLabel(m) : 'GGUF') +
       ' · ' +
       (m.used ? modelSpace(m.used) : 'ファイルなし');
   return (

@@ -430,6 +430,9 @@ fn storage(dir: &Path, st: &Value, a: &Value) -> Result<Value> {
 }
 
 pub fn execute(dir: &Path, a: Value) -> Result<Value> {
+    if a["op"] == "imageCatalog" {
+        return Ok(image_formats::catalog());
+    }
     let file = dir.join("nagi.json");
     let mut st = match fs::read(&file) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "保存データを読み込めません。")?,
@@ -564,6 +567,27 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
         let _ = fs::remove_file(f);
     }
     Ok(value)
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_jp_nagi_chat_Main_probeImage(
+    env: jni::JNIEnv,
+    _: jni::objects::JClass,
+    data: jni::objects::JByteArray,
+    length: jni::sys::jlong,
+) -> jni::sys::jstring {
+    let result = std::panic::catch_unwind(|| {
+        let header = env
+            .convert_byte_array(&data)
+            .map_err(|_| "ヘッダーを読み込めません。")?;
+        image_formats::probe(&header, u64::try_from(length).ok())
+    })
+    .unwrap_or(Err("ファイルの種類を判定できません。"))
+    .unwrap_or_else(|e| json!({"failure":e}));
+    env.new_string(result.to_string())
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
 }
 
 #[cfg(target_os = "android")]

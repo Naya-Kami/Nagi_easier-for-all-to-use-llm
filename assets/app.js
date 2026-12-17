@@ -429,7 +429,7 @@ function modelRow(m) {
     esc(m.name) +
     '</strong><small>' +
     (isBundled(m) ? '内蔵 · ' : '') +
-    (m.type === 'chat' ? 'GGUF' : 'SD 1.5') +
+    (m.type === 'chat' ? 'GGUF' : imageLabel(m)) +
     ' · ' +
     size(m.size) +
     '</small></span></button>' +
@@ -492,16 +492,17 @@ function registration(kind) {
       (!art ? 'active' : '') +
       '">チャット</button><button data-act="addImage" class="' +
       (art ? 'active' : '') +
-      '">画像生成</button></div><p class="hint">' +
+      '">画像生成</button></div>' +
       (art
-        ? 'SD 1.5の単体チェックポイント（.safetensors）を選択してください。分割モデルは対象外です。画像生成にはメモリと時間が必要です。'
-        : 'Qwen・Gemma・Llama・Mistralなどの会話用GGUF（単体）を選択してください。InstructのQ4がおすすめです。動作はモデルの形式と端末のメモリに依存します。') +
-      '</p>' +
-      button('pick', 'folder', 'ファイルを選択', '', 'line') +
-      '<div id="filename" class="hint"></div><label for="name">表示名</label><input id="name" maxlength="60" placeholder="モデルの名前"><p class="hint">信頼できるファイルのみ選んでください。アプリ内にコピーするため、ファイルと同じ容量の空きが必要です。</p><button class="primary" id="install" data-act="install">登録して使う</button>' +
-      button('lora', 'layers', 'LoRAを追加・設定', type, 'line spaced') +
+        ? imageRegistration()
+        : '<p class="hint">Qwen・Gemma・Llama・Mistralなどの会話用GGUF（単体）を選択してください。InstructのQ4がおすすめです。動作はモデルの形式と端末のメモリに依存します。</p>' +
+          button('pick', 'folder', 'ファイルを選択', '', 'line') +
+          '<div id="filename" class="hint"></div>') +
+      '<label for="name">表示名</label><input id="name" maxlength="60" placeholder="モデルの名前"><p class="hint">信頼できるファイルのみ選んでください。アプリ内にコピーするため、ファイルと同じ容量の空きが必要です。</p><button class="primary" id="install" data-act="install">登録して使う</button>' +
+      '<div id="imageLora">' + button('lora', 'layers', 'LoRAを追加・設定', type, 'line spaced') + '</div>' +
       '</div>',
   );
+  if (art) renderFiles();
 }
 async function install() {
   const name = $('name').value.trim();
@@ -741,7 +742,7 @@ function favoriteIcon(on) {
   return '<i class="bookmark ' + (on ? 'marked' : '') + '">' + icon('favorite') + '</i>';
 }
 function startModel(m) {
-  const info = (m.type === 'image' ? 'SD 1.5' : 'GGUF') + ' · ' + size(m.size);
+  const info = (m.type === 'image' ? imageLabel(m) : 'GGUF') + ' · ' + size(m.size);
   return (
     '<button class="startModel" data-act="begin" data-id="' +
     m.id +
@@ -771,7 +772,7 @@ function startCategory(kind) {
       '<span class="modelText"><strong>' +
       (chat ? 'チャットモデルを登録' : '画像モデルを登録') +
       '</strong><small>' +
-      (chat ? 'GGUF ファイル' : 'SD 1.5 · .safetensors') +
+      (chat ? 'GGUF ファイル' : state.imageFormats.map(f=>esc(f.name)).join(' · ')) +
       '</small></span>' +
       icon('plus') +
       '</button>';
@@ -1104,9 +1105,14 @@ async function action(act, id) {
       registration('chat');
       break;
     case 'addImage':
+      if (type === 'image' && mode === 'register') break;
       registration('image');
       break;
+    case 'chooseFormat':
+      chooseFormat(id);
+      break;
     case 'pick': {
+      if (type === 'image') return pickImage(id);
       const item = await call('pick');
       if (item.cancelled || mode !== 'register') return;
       const issue = fileIssue(item,type);
@@ -1118,6 +1124,7 @@ async function action(act, id) {
       break;
     }
     case 'install':
+      if (type === 'image') return installImage();
       await install();
       break;
     case 'history':

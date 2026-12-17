@@ -15,7 +15,7 @@ function resetLoraNavigation() {
   loraOrigin = '';
 }
 function loraBase(kind, prefer) {
-  const choices = state.models.filter((m) => m.type === kind);
+  const choices = state.models.filter((m) => m.type === kind && canUseLora(m));
   return (
     choices.find((m) => m.id === prefer) || choices.find((m) => m.id === state.active) || choices[0]
   );
@@ -116,7 +116,7 @@ function renderLora(keepY) {
   const art = loraType === 'image',
     base = loraBase(loraType, targetId);
   targetId = base ? base.id : '';
-  const models = state.models.filter((m) => m.type === loraType);
+  const models = state.models.filter((m) => m.type === loraType && canUseLora(m));
   const items = state.loras.filter((m) => m.type === loraType);
   const count = base && base.loras ? base.loras.length : 0;
   const format = art ? 'SD 1.5用 · .safetensors' : 'チャット用 · .gguf';

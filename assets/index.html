@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Nagi</title>
+    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="studio.css" />
+  </head>
+  <body>
+    <div id="startPage">
+      <header class="brandbar">
+        <button data-act="history" aria-label="履歴を開く" data-icon="menu"></button>
+        <div class="wordmark">
+          <svg viewBox="0 0 76 55" aria-hidden="true">
+            <path fill="#67c2a9" d="M30 45 25 4 49 29Z" />
+            <path fill="#007c70" d="M30 46 67 0 47 45 40 52Z M0 28 12 21 31 39 30 46 11 26Z" />
+            <path fill="#169a8d" d="M40 52 48 39 76 35Z" /></svg
+          >Nagi
+        </div>
+        <button data-act="settings" aria-label="生成設定" data-icon="settings"></button>
+      </header>
+      <main id="startScroll">
+        <div class="startGrid">
+          <div class="intro">
+            <img src="nagi.webp" alt="" />
+            <h1 id="startTitle">モデルを選択</h1>
+            <p><em></em>すべての処理は端末内で完結します</p>
+          </div>
+          <div class="catalog">
+            <div class="modelNav">
+              <button id="menuManage" data-act="storage" aria-haspopup="dialog">モデル管理</button>
+              <button data-act="register" aria-haspopup="dialog"><i data-icon="plus"></i>登録</button>
+            </div>
+            <div id="categories"></div>
+          </div>
+          <div class="pinned">
+            <div id="lastChat"></div>
+            <div class="favoritesHeading">
+              <h2><i data-icon="favorite"></i>お気に入り<span id="savedCount"></span></h2>
+              <button id="allSaved" data-act="saved" hidden></button>
+            </div>
+            <div id="favorites"></div>
+          </div>
+        </div>
+      </main>
+    </div>
+    <div id="app" hidden>
+      <header>
+        <button data-act="history" aria-label="履歴を開く" data-icon="menu"></button>
+        <button id="picker" data-act="models" aria-haspopup="dialog">
+          <span><b id="model">Qwen3 0.6B</b><i data-icon="down"></i></span
+          ><small><em></em>端末内で実行</small>
+        </button>
+        <div id="chatButtons">
+          <button id="starChat" data-act="starChat" hidden></button
+          ><button
+            data-act="new"
+            aria-label="モデルを選んで新しいチャット"
+            data-icon="compose"
+          ></button>
+        </div>
+      </header>
+      <main id="main"></main>
+      <footer>
+        <button id="imageSummary" data-act="picture" hidden></button>
+        <div class="composer">
+          <button data-act="settings" data-icon="settings" aria-label="生成設定"></button>
+          <textarea
+            id="input"
+            rows="1"
+            maxlength="12000"
+            aria-label="メッセージ"
+            placeholder="メッセージを入力"
+          ></textarea>
+          <button id="send" data-act="send" data-icon="up" aria-label="送信"></button>
+        </div>
+        <div class="note">AIの回答には誤りが含まれることがあります</div>
+      </footer>
+    </div>
+    <div id="layer" hidden>
+      <div id="scrim" data-act="close"></div>
+      <section
+        id="panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="メニュー"
+        tabindex="-1"
+      ></section>
+    </div>
+    <div id="toast" role="status" hidden></div>
+    <script src="studio.js"></script>
+    <script src="lora.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

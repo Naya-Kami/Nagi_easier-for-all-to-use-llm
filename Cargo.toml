@@ -1,0 +1,12 @@
+[package]
+name = "nagi"
+version = "1.2.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde_json="1"
+[target.'cfg(target_os="android")'.dependencies]
+jni="0.21"

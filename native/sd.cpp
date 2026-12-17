@@ -1,0 +1,62 @@
+#include <jni.h>
+#include "image_options.h"
+
+using namespace std;
+struct Progress {
+    JavaVM* vm;
+    jobject receiver;
+    jmethodID method;
+};
+static void update(const sd_generation_progress_t* info, void* data) {
+    if (!info || !info->stage || strcmp(info->stage, "sampling") != 0) return;
+    auto p = static_cast<Progress*>(data);
+    JNIEnv* env = nullptr;
+    bool attach = p->vm->GetEnv((void**)&env, JNI_VERSION_1_6) != JNI_OK;
+    if (attach && p->vm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+    env->CallVoidMethod(p->receiver, p->method, (jint)info->completed, (jint)info->total);
+    if (attach) p->vm->DetachCurrentThread();
+}
+static string utf8(JNIEnv* env, jbyteArray input) {
+    string out(env->GetArrayLength(input), 0);
+    if (!out.empty()) env->GetByteArrayRegion(input, 0, out.size(), (jbyte*)out.data());
+    return out;
+}
+extern "C" JNIEXPORT jbyteArray JNICALL Java_jp_nagi_chat_Inference_image(
+        JNIEnv* env, jobject me, jstring path, jbyteArray text, jbyteArray negative,
+        jint width, jint height, jint steps, jint seed, jint clipSkip, jfloat cfg,
+        jbyteArray sampler, jbyteArray schedule, jobjectArray paths, jfloatArray weights) {
+    try {
+        sd_set_log_callback([](sd_log_level_t, const char*, void*) {}, nullptr, false);
+        using Option = unique_ptr<sd_opt_t, decltype(&sd_opt_free)>;
+        Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
+        NagiPicture picture{width, height, steps, seed, clipSkip, cfg, utf8(env, sampler),
+                            utf8(env, schedule), utf8(env, text), utf8(env, negative)};
+        if (!readAdapters(env, paths, weights, picture.adapters)) return nullptr;
+        auto name = env->GetStringUTFChars(path, nullptr);
+        if (!name) return nullptr;
+        bool ready = picture.configure(model.get(), gen.get(), name);
+        env->ReleaseStringUTFChars(path, name);
+        if (!ready) return nullptr;
+        sd_ctx_t* raw = nullptr;
+        if (sd_ctx_create(model.get(), &raw) != SD_STATUS_OK || !raw) return nullptr;
+        unique_ptr<sd_ctx_t, decltype(&sd_ctx_free)> ctx(raw, sd_ctx_free);
+        Progress p;
+        env->GetJavaVM(&p.vm);
+        p.method = env->GetMethodID(env->GetObjectClass(me), "progress", "(II)V");
+        p.receiver = env->NewGlobalRef(me);
+        sd_ctx_set_progress_callback(raw, update, &p, nullptr);
+        sd_result_t* output = nullptr;
+        auto status = sd_generate_image(raw, gen.get(), &output);
+        ctx.reset();
+        env->DeleteGlobalRef(p.receiver);
+        unique_ptr<sd_result_t, decltype(&sd_result_free)> result(output, sd_result_free);
+        if (status || !output || !sd_result_get_image_count(output)) return nullptr;
+        auto pixels = picture.pixels(sd_result_get_image(output, 0));
+        if (pixels.empty()) return nullptr;
+        auto bytes = env->NewByteArray(pixels.size());
+        if (bytes) env->SetByteArrayRegion(bytes, 0, pixels.size(), (const jbyte*)pixels.data());
+        return bytes;
+    } catch (...) {
+        return nullptr;
+    }
+}

@@ -1,0 +1,72 @@
+// Real SD library smoke test. Optional argument: a local SD 1.5 checkpoint.
+#include "image_options.h"
+#include <cstdio>
+#include <cstdlib>
+
+static void require(bool ok, const char* what) {
+    if (!ok) {
+        std::fprintf(stderr, "failed: %s (%s)\n", what, sd_get_last_error());
+        std::exit(1);
+    }
+}
+
+int main(int argc, char** argv) {
+    using Option = std::unique_ptr<sd_opt_t, decltype(&sd_opt_free)>;
+    NagiPicture p{512, 288, 4, 0, 0, 7.f, "auto", "auto", "watercolor blue origami crane", "blurry"};
+    for (const auto sampler : {"auto","euler","euler_a","dpm++2m","dpm++2m_sde","heun"}) {
+        for (const auto schedule : {"auto","discrete","karras","exponential"}) {
+            Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
+            p.sampler = sampler;
+            p.schedule = schedule;
+            p.clipSkip = 2;
+            p.width = 1024;
+            p.adapters={{"a.safetensors",0.8f},{"b.safetensors",1.25f},{"c.safetensors",.05f}};
+            require(p.configure(model.get(), gen.get(), "model.safetensors"), "SD 1.5 generation options");
+        }
+    }
+    for (int n = 256; n <= 1024; n++) {
+        require(NagiPicture::aligned(n)%64==0 && NagiPicture::aligned(n)>=n &&
+                NagiPicture::aligned(n)-n<64, "alignment");
+    }
+    const int64_t dims[] = {3,512,320};
+    std::vector<unsigned char> data(512*320*3);
+    for (size_t i=0; i<data.size(); i++) data[i]=(i*7+17)%251;
+    auto tensor = sd_tensor_create(SD_TENSOR_U8, 3, dims, data.data(), data.size());
+    require(tensor != nullptr,"U8 tensor");
+    for (auto size : {std::pair{512,288},std::pair{501,303},std::pair{512,320},std::pair{449,257}}) {
+        p.width = size.first;
+        p.height = size.second;
+        auto bytes = p.pixels(tensor);
+        require(bytes.size()==size_t(p.width*p.height*3),"RGB size");
+        for (int y=0; y<p.height; y++) {
+            int start = ((y+(320-p.height)/2)*512+(512-p.width)/2)*3;
+            require(!std::memcmp(&bytes[y*p.width*3],&data[start],p.width*3),"center crop");
+        }
+    }
+    p.width = 257;
+    require(p.pixels(tensor).empty(),"reject swapped shape");
+    sd_tensor_free(tensor);
+    std::puts("SD 1.5 options, 769 dimensions, exact RGB crop OK");
+    if (argc >= 2) {
+        p = {333, 257, 4, 123, 2, 6.5f, "dpm++2m", "karras", "blue origami crane", "text"};
+        if(argc>5) p.adapters.emplace_back(argv[5], argc>6?std::atof(argv[6]):.8f);
+        if(argc>2) p.width=std::atoi(argv[2]);
+        if(argc>3) p.height=std::atoi(argv[3]);
+        Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
+        require(p.configure(model.get(),gen.get(),argv[1]),"configure");
+        sd_ctx_t* ctx=nullptr;
+        require(sd_ctx_create(model.get(),&ctx)==SD_STATUS_OK && ctx,"create");
+        sd_result_t* result=nullptr;
+        require(sd_generate_image(ctx,gen.get(),&result)==SD_STATUS_OK && result,"generate");
+        sd_ctx_free(ctx);
+        auto out=p.pixels(sd_result_get_image(result,0));
+        require(out.size()==size_t(p.width*p.height*3),"output");
+        std::printf("output %d x %d, RGB %zu bytes\n",p.width,p.height,out.size());
+        if(argc>4) {
+            auto f=std::fopen(argv[4],"wb");
+            require(f && std::fwrite(out.data(),1,out.size(),f)==out.size(),"write pixels");
+            std::fclose(f);
+        }
+        sd_result_free(result);
+    }
+}

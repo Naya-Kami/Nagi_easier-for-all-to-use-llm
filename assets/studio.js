@@ -1,0 +1,612 @@
+'use strict';
+
+// The longest edge is kept when changing the ratio, if the shorter edge
+// can still fit. A typed dimension is never silently rounded on save.
+const ratios = [
+  [1, 1, '正方形', [256, 320, 384, 448, 512, 640, 768, 896, 1024]],
+  [3, 4, '縦長', [384, 448, 512, 640, 768, 896, 1024]],
+  [4, 3, '横長', [384, 448, 512, 640, 768, 896, 1024]],
+  [9, 16, '壁紙', [512, 640, 768, 896, 1024]],
+  [16, 9, 'ワイド', [512, 640, 768, 896, 1024]],
+];
+const qualities = [
+  [8, '下書き'],
+  [16, '標準'],
+  [28, '高画質'],
+];
+const samplers = {
+  auto: '自動',
+  euler_a: 'Euler a',
+  euler: 'Euler',
+  'dpm++2m': 'DPM++ 2M',
+  'dpm++2m_sde': 'DPM++ 2M SDE',
+  heun: 'Heun',
+};
+const schedules = {
+  auto: '自動',
+  discrete: 'Discrete',
+  karras: 'Karras',
+  exponential: 'Exponential',
+};
+const clipSkips = { 0: '自動', 1: '1', 2: '2' };
+const imageDefaults = {
+  width: 384,
+  height: 384,
+  steps: 16,
+  cfg: 7,
+  sampler: 'auto',
+  schedule: 'auto',
+  clipSkip: 0,
+  seed: null,
+  negative: '',
+};
+let reuseEntry = null;
+
+function summaryText(opts) {
+  const q = qualities.find((pair) => pair[0] === opts.steps);
+  return (
+    opts.width + ' × ' + opts.height + ' px　' + (q ? q[1] + ' · ' : '') + opts.steps + 'ステップ'
+  );
+}
+function updatePictureShortcut() {
+  const b = $('imageSummary');
+  b.hidden = !isImage();
+  $('app').classList.toggle('drawing', isImage());
+  if (!b.hidden) {
+    b.innerHTML =
+      icon('settings') + '<span>' + esc(summaryText(state.imageSettings)) + '</span>' + icon('next');
+    b.setAttribute('aria-label', '画像の設定を変更　' + summaryText(state.imageSettings));
+  }
+}
+function pressed(el, on) {
+  el.setAttribute('aria-pressed', String(on));
+}
+function settingsSection(image) {
+  $('imagePanel').hidden = !image;
+  $('chatPanel').hidden = image;
+  pressed($('tabImage'), image);
+  pressed($('tabChat'), !image);
+  $('settingsScroll').scrollTop = 0;
+}
+function optionLabels(items) {
+  return Object.keys(items)
+    .map((k) => '<option value="' + esc(k) + '">' + items[k] + '</option>')
+    .join('');
+}
+function settings(kind, entry) {
+  const picture = kind === 'image' || (kind !== 'chat' && (inMenu() || isImage()));
+  reuseEntry = entry || null;
+  const cover = entry
+    ? '<p class="callout">この画像の設定を読み込みました。シードを変えると、同じ文章で別の構図を試せます。</p>'
+    : '';
+  const quality = qualities
+    .map(
+      (q) =>
+        '<button data-act="quality" data-id="' +
+        q[0] +
+        '"><b>' +
+        q[1] +
+        '</b><small>' +
+        q[0] +
+        'ステップ</small></button>',
+    )
+    .join('');
+  const shapes = ratios
+    .map((r, i) => {
+      const unit = 23 / Math.max(r[0], r[1]);
+      return (
+        '<button data-act="ratio" data-id="' +
+        i +
+        '" aria-label="' +
+        r[2] +
+        ' ' +
+        r[0] +
+        ' 対 ' +
+        r[1] +
+        '"><i><span style="width:' +
+        r[0] * unit +
+        'px;height:' +
+        r[1] * unit +
+        'px"></span></i><small>' +
+        r[0] +
+        ' : ' +
+        r[1] +
+        '</small></button>'
+      );
+    })
+    .join('');
+  const canDraw = !Native.images || Native.images();
+  const note = !canDraw
+    ? '画像生成には64ビット端末が必要です。'
+    : state.models.some((m) => m.type === 'image')
+      ? ''
+      : 'SD 1.5の画像モデルを登録すると、この設定で生成できます。';
+  sheet(
+    'settings',
+    '生成設定',
+    `
+    <div class="studioTabs choices">
+      <button id="tabImage" data-act="tabImage">${icon('image')}画像生成</button>
+      <button id="tabChat" data-act="tabChat">${icon('chat')}チャット</button>
+    </div>
+    <div class="scroll" id="settingsScroll">
+      <div id="imagePanel">
+        ${cover}
+        <div class="settingTitle"><h3>画質</h3><span id="stepInfo"></span></div>
+        <div class="picks quality" role="group" aria-label="画質">${quality}</div>
+        <div class="settingTitle"><h3>画像サイズ</h3><span id="ratioInfo"></span></div>
+        <div class="picks ratios" role="group" aria-label="縦横比">${shapes}</div>
+        <div class="resolutionLine">
+          <select id="pixelPreset" aria-label="画像サイズを選択"></select>
+          <button id="editSize" data-act="editSize">${icon('pen')}数値入力</button>
+        </div>
+        <div id="manualSize" hidden>
+          <div class="numbers">
+            <label>幅（px）<input id="widthPx" type="text" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+            ${button('swap', 'swap', '幅と高さを入れ替え')}
+            <label>高さ（px）<input id="heightPx" type="text" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+          </div>
+          <p class="hint">各辺256〜1,024 px。64の倍数以外は中央を切り出して保存します。</p>
+        </div>
+        <div id="effort" role="status"><i></i><span></span></div>
+        ${loraLink('image')}
+        <button id="moreTuning" data-act="tuning" aria-expanded="false" aria-controls="fineTune">
+          <span><b>詳細設定</b><small id="tuneInfo"></small></span>${icon('down')}
+        </button>
+        <div id="fineTune" hidden>
+          <label for="steps">ステップ数<output id="stepsValue"></output></label>
+          <input id="steps" type="range" min="4" max="50" step="1">
+          <p class="hint">まずは16前後がおすすめです。増やすと時間がかかります。</p>
+          <label for="cfg">指示の強さ（CFG）<output id="cfgValue"></output></label>
+          <input id="cfg" type="range" min="1" max="15" step="0.5">
+          <p class="hint">大きくすると指示に近づきますが、色が強く出ることがあります。</p>
+          <label for="seed">シード</label>
+          <div class="seedLine">
+            <input id="seed" type="text" inputmode="numeric" maxlength="10" placeholder="毎回ランダム" autocomplete="off">
+            ${button('randomSeed', 'dice', 'ランダムな数値で固定')}
+            <button data-act="clearSeed">自動</button>
+          </div>
+          <p class="hint">空欄なら毎回変わります。同じ構図を試すときは0〜2,147,483,647の整数で固定します。</p>
+          <label for="negative">除外したい要素<small>ネガティブプロンプト</small></label>
+          <textarea id="negative" maxlength="600" rows="2" placeholder="例　blurry, watermark, text"></textarea>
+          <label for="sampler">サンプラー</label>
+          <select id="sampler">${optionLabels(samplers)}</select>
+          <div class="methodLine">
+            <label>スケジューラー<select id="schedule">${optionLabels(schedules)}</select></label>
+            <label>CLIPスキップ<select id="clipSkip">${optionLabels(clipSkips)}</select></label>
+          </div>
+          <p class="hint">モデルに推奨値があれば合わせてください。迷ったら自動のままで使えます。</p>
+        </div>
+        ${note ? '<p class="hint supportNote">' + note + '</p>' : ''}
+      </div>
+      <div id="chatPanel" hidden>
+        <label for="budget">返答の長さの上限</label>
+        <select id="budget">${options([256, 512, 1024], state.budget, ' トークン')}</select>
+        <p class="hint">入力と返答で合計2,048トークンまで。長い会話では、古い発言から生成対象を外します。</p>
+        ${loraLink('chat')}
+        ${button('licenses', '', 'Nagiについて・ライセンス', '', 'line spaced')}
+        <div id="about" hidden><h3>Nagi 1.2.0</h3><p class="hint">チャットと画像生成は端末内で行います。アプリを削除すると、履歴や追加モデルも削除されます。</p><p class="hint">© 2026 Naya-Kami. All rights reserved.</p>
+        <h3>オープンソースライセンス</h3><div id="license" class="body hint">読み込み中…</div></div>
+      </div>
+    </div>
+    <div id="settingsFoot"><button data-act="resetSettings">初期値に戻す</button>
+      <button class="primary" data-act="saveSettings">${icon('check')}設定を保存</button>
+    </div>`,
+  );
+  settingsSection(picture);
+  populateImage(entry ? entry.imageSettings : state.imageSettings);
+  $('pixelPreset').onchange = () => {
+    if ($('pixelPreset').value === 'custom') {
+      manualSize(true);
+      $('widthPx').focus();
+      return;
+    }
+    const dims = $('pixelPreset').value.split('x');
+    setDimensions(dims[0], dims[1]);
+  };
+  ['widthPx', 'heightPx', 'steps', 'cfg', 'seed', 'negative'].forEach(
+    (id) => ($(id).oninput = refreshStudio),
+  );
+  ['sampler', 'schedule', 'clipSkip'].forEach((id) => ($(id).onchange = refreshStudio));
+}
+function populateImage(opts) {
+  $('widthPx').value = opts.width;
+  $('heightPx').value = opts.height;
+  ['steps', 'cfg', 'sampler', 'schedule', 'negative', 'clipSkip'].forEach(
+    (id) => ($(id).value = opts[id]),
+  );
+  $('seed').value = opts.seed === null ? '' : opts.seed;
+  refreshStudio();
+  manualSize(
+    !ratios.some(
+      (r) =>
+        r[0] * opts.height === r[1] * opts.width && r[3].includes(Math.max(opts.width, opts.height)),
+    ),
+  );
+}
+function unicodeDigits(v) {
+  return v.trim().replace(/[０-９]/g, (n) => String.fromCharCode(n.charCodeAt(0) - 0xfee0));
+}
+function num(id) {
+  const s = unicodeDigits($(id).value);
+  return /^[0-9]+$/.test(s) ? Number(s) : -1;
+}
+function readStudio() {
+  return {
+    width: num('widthPx'),
+    height: num('heightPx'),
+    steps: +$('steps').value,
+    cfg: +$('cfg').value,
+    seed: $('seed').value.trim() === '' ? null : num('seed'),
+    negative: $('negative').value.trim(),
+    sampler: $('sampler').value,
+    schedule: $('schedule').value,
+    clipSkip: +$('clipSkip').value,
+  };
+}
+function dimensions(r, longest) {
+  const scale = longest / Math.max(r[0], r[1]);
+  return [r[0] * scale, r[1] * scale];
+}
+function setDimensions(w, h) {
+  $('widthPx').value = w;
+  $('heightPx').value = h;
+  refreshStudio();
+}
+function chooseRatio(i) {
+  const o = readStudio(),
+    longest = Math.max(o.width, o.height),
+    r = ratios[i];
+  const dim = dimensions(
+    r,
+    r[3].reduce((x, y) => (Math.abs(y - longest) < Math.abs(x - longest) ? y : x)),
+  );
+  setDimensions(dim[0], dim[1]);
+}
+function manualSize(open) {
+  $('manualSize').hidden = !open;
+  $('editSize').setAttribute('aria-expanded', String(open));
+  $('editSize').innerHTML = icon(open ? 'check' : 'pen') + (open ? '入力完了' : '数値入力');
+}
+function validDimension(n) {
+  return n >= 256 && n <= 1024;
+}
+function progressTrack(el) {
+  el.style.setProperty('--progress', ((+el.value - el.min) / (el.max - el.min)) * 100 + '%');
+}
+function refreshStudio() {
+  progressTrack($('steps'));
+  progressTrack($('cfg'));
+  const o = readStudio();
+  const valid = validDimension(o.width) && validDimension(o.height);
+  const aspect = valid ? ratios.find((r) => r[0] * o.height === r[1] * o.width) : null;
+  const q = qualities.find((pair) => pair[0] === o.steps);
+  panel
+    .querySelectorAll('[data-act="quality"]')
+    .forEach((el) => pressed(el, +el.dataset.id === o.steps));
+  panel
+    .querySelectorAll('[data-act="ratio"]')
+    .forEach((el) => pressed(el, ratios[el.dataset.id] === aspect));
+  $('stepInfo').textContent = q
+    ? { 8: '構図を手早く確認', 16: '速さと描き込みのバランス', 28: '時間をかけて描き込む' }[q[0]]
+    : 'カスタム · ' + o.steps + 'ステップ';
+  $('ratioInfo').textContent = aspect ? aspect[2] : 'カスタム';
+  const presets = aspect ? aspect[3].map((n) => dimensions(aspect, n)) : [];
+  if (!aspect && valid) presets.push([o.width, o.height]);
+  if (aspect && !aspect[3].includes(Math.max(o.width, o.height)))
+    presets.unshift([o.width, o.height]);
+  const preset = $('pixelPreset');
+  preset.innerHTML =
+    presets
+      .map((p) => '<option value="' + p.join('x') + '">' + p.join(' × ') + ' px</option>')
+      .join('') + '<option value="custom">サイズを指定</option>';
+  preset.value = valid ? o.width + 'x' + o.height : 'custom';
+  $('stepsValue').textContent = o.steps;
+  $('cfgValue').textContent = o.cfg.toFixed(1);
+  const changed = o.negative || o.sampler !== 'auto' || o.schedule !== 'auto' || o.clipSkip;
+  $('tuneInfo').textContent =
+    'CFG ' +
+    o.cfg +
+    '　' +
+    (o.seed === null ? 'シード自動' : 'シード固定') +
+    (changed ? '　調整あり' : '');
+  const area = Math.ceil(o.width / 64) * Math.ceil(o.height / 64);
+  const load = area * o.steps * (o.sampler === 'heun' ? 2 : 1);
+  const grade = !valid
+    ? 'invalid'
+    : area > 96 || load > 2400
+      ? 'high'
+      : area > 64 || load > 1200
+        ? 'medium'
+        : 'normal';
+  const info = $('effort');
+  info.className = grade;
+  info.querySelector('span').textContent = {
+    invalid: '幅と高さを256〜1,024の整数にしてください。',
+    high: '負荷が高めです。メモリ不足のときは512 px以下でお試しください。',
+    medium: '生成に時間がかかります。小さくすると負荷が下がります。',
+    normal:
+      load <= 600
+        ? '端末への負荷を抑えた設定です。'
+        : 'サイズやステップ数に応じて生成時間が延びます。',
+  }[grade];
+}
+function tune(open, scroll) {
+  $('fineTune').hidden = !open;
+  $('moreTuning').setAttribute('aria-expanded', String(open));
+  if (scroll) $('moreTuning').scrollIntoView({ block: open ? 'start' : 'nearest' });
+}
+function focusField(id) {
+  settingsSection(true);
+  if (id === 'seed') tune(true, false);
+  else manualSize(true);
+  $(id).focus();
+  $(id).scrollIntoView({ block: 'center' });
+}
+async function saveStudio() {
+  const o = readStudio();
+  if (!validDimension(o.width) || !validDimension(o.height)) {
+    focusField(!validDimension(o.width) ? 'widthPx' : 'heightPx');
+    toast('幅と高さは256〜1,024の整数で入力してください');
+    return;
+  }
+  if (o.seed !== null && (o.seed < 0 || o.seed > 2147483647)) {
+    focusField('seed');
+    toast('シードは0〜2,147,483,647の整数で入力してください');
+    return;
+  }
+  locked = true;
+  try {
+    const v = await call('settings', { budget: +$('budget').value, imageSettings: o });
+    const source = reuseEntry;
+    locked = false;
+    close();
+    draw(v, false);
+    if (source && isImage() && !input.value) {
+      input.value = source.text;
+      resize();
+      toast('設定とプロンプトを入力欄に戻しました');
+    } else toast('設定を保存しました');
+  } finally {
+    locked = false;
+  }
+}
+function previewImage(id) {
+  const entry = state.chat.entries.find((e) => e.id === id);
+  if (!entry || !entry.file) return;
+  const o = entry.imageSettings;
+  let details = '';
+  if (o) {
+    const meta = (key, value) => '<div><dt>' + key + '</dt><dd>' + esc(value) + '</dd></div>';
+    details =
+      '<div class="photoSpecs"><strong>' +
+      esc(summaryText(o)) +
+      '</strong><dl>' +
+      meta('モデル', entry.name) +
+      meta('シード', o.seed) +
+      meta('CFG', o.cfg) +
+      meta('サンプラー', samplers[o.sampler]) +
+      meta('スケジューラー', schedules[o.schedule]) +
+      meta('CLIPスキップ', clipSkips[o.clipSkip]) +
+      (entry.loras || []).map((a) => meta('LoRA', a.name + ' × ' + a.weight)).join('') +
+      (o.negative ? meta('除外', o.negative) : '') +
+      '</dl></div>' +
+      (entry.modelId === state.active &&
+      JSON.stringify(entry.loras || []) === JSON.stringify(active().loras || [])
+        ? ''
+        : '<p class="hint">モデルとLoRAは現在の選択を使います。</p>') +
+      button('reuseSettings', 'settings', 'この設定を使う', id, 'line');
+  }
+  sheet(
+    'preview',
+    '生成画像',
+    '<div class="scroll stack"><img class="preview" alt="生成画像" src="' +
+      esc(id) +
+      '.img">' +
+      button('export', 'save', 'PNGで保存', id, 'primary') +
+      details +
+      '</div>',
+  );
+}
+
+async function studioAction(act, id) {
+  switch (act) {
+    case 'settings':
+      settings();
+      break;
+    case 'picture':
+      settings('image');
+      break;
+    case 'tabImage':
+      settingsSection(true);
+      break;
+    case 'tabChat':
+      settingsSection(false);
+      break;
+    case 'quality':
+      $('steps').value = id;
+      refreshStudio();
+      break;
+    case 'ratio':
+      chooseRatio(+id);
+      break;
+    case 'editSize':
+      manualSize($('manualSize').hidden);
+      if (!$('manualSize').hidden) $('manualSize').scrollIntoView({ block: 'nearest' });
+      break;
+    case 'swap':
+      setDimensions($('heightPx').value, $('widthPx').value);
+      break;
+    case 'tuning':
+      tune($('fineTune').hidden, true);
+      break;
+    case 'randomSeed': {
+      const values = new Uint32Array(1);
+      window.crypto.getRandomValues(values);
+      $('seed').value = values[0] & 0x7fffffff;
+      refreshStudio();
+      break;
+    }
+    case 'clearSeed':
+      $('seed').value = '';
+      refreshStudio();
+      break;
+    case 'resetSettings':
+      if ($('imagePanel').hidden) $('budget').value = '512';
+      else {
+        populateImage(imageDefaults);
+        tune(false, false);
+        reuseEntry = null;
+        const callout = panel.querySelector('.callout');
+        if (callout) callout.hidden = true;
+      }
+      $('settingsScroll').scrollTop = 0;
+      toast('初期値に戻しました。保存すると反映されます');
+      break;
+    case 'saveSettings':
+      await saveStudio();
+      break;
+    case 'preview':
+      previewImage(id);
+      break;
+    case 'reuseSettings':
+      settings(
+        'image',
+        state.chat.entries.find((e) => e.id === id),
+      );
+      break;
+    case 'licenses': {
+      const about = $('about');
+      about.hidden = !about.hidden;
+      if (about.hidden) break;
+      about.scrollIntoView({ block: 'start' });
+      const text = await fetch('licenses.txt').then((r) => r.text());
+      if ($('license')) $('license').textContent = text;
+      break;
+    }
+    case 'storage':
+      await showStorage();
+      break;
+    case 'forget':
+      confirmForget(id);
+      break;
+    case 'eraseModel':
+      await adjustModels(id === 'qwen' ? 'disableBuiltin' : 'forget', id);
+      break;
+    case 'bringBack':
+      await adjustModels('restoreBuiltin', 'qwen');
+      break;
+    default:
+      await loraAction(act, id);
+  }
+}
+
+let storageInfo;
+function modelSpace(n) {
+  if (!n) return '0 MB';
+  return n < 1000000 ? '1 MB未満' : size(n);
+}
+function storageItem(m) {
+  const caption = m.builtin
+    ? '内蔵 · ' + (m.used ? '展開済み ' + modelSpace(m.used) : '未展開')
+    : (m.type === 'image' ? 'SD 1.5' : 'GGUF') +
+      ' · ' +
+      (m.used ? modelSpace(m.used) : 'ファイルなし');
+  return (
+    '<div class="diskRow">' +
+    glyph(m.type) +
+    '<span class="diskName"><strong>' +
+    esc(m.name) +
+    '</strong><small>' +
+    (m.id === state.active ? '<b>選択中</b>' : '') +
+    caption +
+    '</small></span><button class="erase" data-act="forget" data-id="' +
+    esc(m.id) +
+    '" aria-label="' +
+    esc(m.name) +
+    'を削除">' +
+    icon('trash') +
+    '<span>削除</span></button></div>'
+  );
+}
+async function showStorage() {
+  if (busy || locked) return;
+  locked = true;
+  try {
+    storageInfo = await call('storage');
+  } finally {
+    locked = false;
+  }
+  const s = storageInfo,
+    used = s.used;
+  const picture = s.models.filter((m) => m.type === 'image').reduce((sum, m) => sum + m.used, 0);
+  const models = s.models.map(storageItem).join('');
+  const restore = s.canRestore
+    ? '<div class="restoreBox"><div><strong>Qwen3 0.6B</strong><p>内蔵モデル · 初回使用時に397 MB展開</p></div>' +
+      button('bringBack', 'retry', '戻す', '', 'line') +
+      '</div>'
+    : '';
+  const free = typeof s.free === 'number' ? '<span>端末の空き ' + modelSpace(s.free) + '</span>' : '';
+  const bar = used
+    ? '<div class="spaceBar"><div style="width:' + ((used - picture) / used) * 100 + '%"></div></div>'
+    : '';
+  sheet(
+    'storage',
+    'モデル管理',
+    `
+    <div class="scroll diskScroll">
+    <div class="choices storageTabs"><button class="active" aria-pressed="true">${icon('layers')}モデル</button><button data-act="lora">LoRA（${s.loras.length}）</button></div>
+    <div class="diskCard">
+      <div>モデルの使用容量</div>
+      <div class="spaceValue"><strong>${modelSpace(used)}</strong>${free}</div>
+      ${bar}
+      <div class="spaceSplit"><span>チャット ${modelSpace(used - picture)}</span><span>画像生成 ${modelSpace(picture)}</span></div>
+    </div>
+    ${s.loraBytes ? '<button class="diskExtra" data-act="lora">LoRAの使用容量<span>' + modelSpace(s.loraBytes) + '</span>' + icon('next') + '</button>' : ''}
+    <h3>登録済み（${s.models.length}）</h3>
+    ${models || '<p class="hint">登録済みのモデルはありません。</p>'}
+    ${restore}
+    <p class="hint diskHelp">削除しても、元ファイル・会話・お気に入り・生成画像は残ります。${s.canRestore || s.models.some((m) => m.builtin) ? '容量にはAPK内の内蔵モデルを含みません。' : ''}</p>
+    ${button('register', 'plus', 'モデルを登録', '', 'primary')}
+    </div>`,
+    false,
+    mode === 'models' ? 'registered' : '',
+  );
+}
+function confirmForget(id) {
+  const m = storageInfo.models.find((v) => v.id === id);
+  if (!m) return;
+  const freed = m.used ? '約' + modelSpace(m.used) + 'の空きが増えます。' : '';
+  const note = m.builtin
+    ? '一覧から外し、展開済みのデータを削除します。APK内の本体は残るので、あとから「戻す」で再登録できます。'
+    : 'アプリにコピーしたモデルを削除します。使うには元ファイルの再登録が必要です。';
+  sheet(
+    'forget',
+    'モデルを削除しますか？',
+    '<div class="scroll stack"><div class="confirmName">' +
+      glyph(m.type) +
+      '<strong>' +
+      esc(m.name) +
+      '</strong></div><div class="hint">' +
+      note +
+      freed +
+      '</div><p class="hint">元ファイル・会話・お気に入り・生成画像・登録済みのLoRAは残ります。</p>' +
+      button('eraseModel', 'trash', '削除する', id, 'danger') +
+      button('cancel', '', 'キャンセル', '', 'line') +
+      '</div>',
+  );
+}
+async function adjustModels(op, id) {
+  locked = true;
+  let v;
+  try {
+    v = await call(op, { id });
+  } finally {
+    locked = false;
+  }
+  const restore = op === 'restoreBuiltin';
+  if (!restore) drafts.delete('new:' + id);
+  draw(v, false);
+  await showStorage();
+  toast(restore ? '内蔵モデルを戻しました' : 'モデルを削除しました');
+}

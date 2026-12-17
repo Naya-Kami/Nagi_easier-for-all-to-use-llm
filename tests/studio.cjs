@@ -1,0 +1,381 @@
+// WebView end-to-end tests with the real Rust bridge. SAF, generated pixels,
+// and file lengths are fixtures. The native engines are tested separately.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { spawn } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
+const dir = fs.mkdtempSync(path.join(process.env.CAPTURES || os.tmpdir(), 'nagi-studio-'));
+console.log(dir);
+const rust = spawn('./target/debug/examples/bridge', [dir]);
+const queue = [];
+require('node:readline')
+  .createInterface({ input: rust.stdout })
+  .on('line', (line) => queue.shift()(JSON.parse(line)));
+const dispatch = (cmd) =>
+  new Promise((resolve) => {
+    queue.push(resolve);
+    rust.stdin.write(JSON.stringify(cmd) + '\n');
+  });
+function sparse(file, size) {
+  const f = fs.openSync(path.join(dir, file), 'w');
+  fs.ftruncateSync(f, size);
+  fs.closeSync(f);
+}
+async function main() {
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROMIUM || '/usr/bin/chromium',
+    args: ['--no-sandbox'],
+  });
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      deviceScaleFactor: +process.env.ART_SCALE || 1,
+    });
+    page.setDefaultTimeout(5000);
+    let pick = {},
+      job;
+    const errors = [];
+    page.on('pageerror', (e) => {
+      console.error(e);
+      errors.push(e);
+    });
+    await page.exposeFunction('bridge', async (n, raw) => {
+      const a = JSON.parse(raw);
+      if (['register', 'registerLora', 'send'].includes(a.op)) {
+        a.id = randomUUID();
+        a.time = Date.now();
+      }
+      if (a.op === 'register' || a.op === 'registerLora') {
+        a.size = pick.size;
+        sparse(a.id + (a.op === 'register' ? '.model' : '.lora'), a.size);
+      }
+      if (a.op === 'storage') a.free = 18650000000;
+      const response =
+        a.op === 'pick' ? pick : a.op === 'export' || a.op === 'haptic' ? {} : await dispatch(a);
+      if (a.op === 'send') job = response.job;
+      await page.evaluate(([n, v]) => window.receive(n, v), [n, JSON.stringify(response)]);
+      if (a.op === 'send') {
+        const v = await dispatch({ op: 'finish', id: a.id, reply: 'テスト用の返答', status: 'done' });
+        await page.evaluate((raw) => window.done(raw), JSON.stringify(v));
+      }
+    });
+    await page.addInitScript(
+      () => (window.Native = { perform: (n, raw) => window.bridge(n, raw), images: () => true }),
+    );
+    await page.route('https://nagi.invalid/**', (route) => {
+      const file = path.basename(route.request().url());
+      return route.fulfill({
+        path: path.resolve(process.env.ASSET_DIR || 'assets', file.endsWith('.img') ? 'nagi.webp' : file),
+      });
+    });
+    const shot = async (name) => {
+      await page.waitForTimeout(270);
+      await page.evaluate(() => (document.querySelector('#toast').hidden = true));
+      await page.screenshot({ path: path.join(dir, name + '.png') });
+    };
+    const click = async (act, id) => {
+      const root = (await page.isVisible('#panel')) ? page.locator('#panel') : page;
+      await root
+        .locator(
+          'button[data-act="' +
+            act +
+            '"]' +
+            (id !== undefined ? '[data-id="' + id + '"]' : '') +
+            ':visible',
+        )
+        .first()
+        .click();
+    };
+    const wait = async (m) =>
+      page.waitForSelector('#panel[data-mode="' + m + '"]', { state: 'visible' });
+    const back = async () => page.evaluate(() => window.back());
+    const slider = async (selector, value) => {
+      await page
+        .locator(selector)
+        .first()
+        .evaluate((el, v) => {
+          el.value = v;
+          el.dispatchEvent(new Event('input', { bubbles: true }));
+          el.dispatchEvent(new Event('change', { bubbles: true }));
+        }, String(value));
+      await page.waitForFunction(() => !locked);
+    };
+    const tests = [
+      [390, 844],
+      [320, 568],
+      [360, 640],
+      [412, 915],
+      [768, 1024],
+      [1280, 720],
+      [844, 390],
+      [640, 320],
+      [568, 320],
+      [360, 282],
+      [280, 600],
+      [1024, 1366],
+      [320, 220],
+    ];
+    const layouts = async (kind) => {
+      for (const [width, height] of tests) {
+        await page.setViewportSize({ width, height });
+        const geom = await page.evaluate(() => {
+          const p = document.getElementById('panel'),
+            sc = p.querySelector('.scroll'),
+            foot = document.getElementById('settingsFoot');
+          const b = p.getBoundingClientRect(),
+            saved = foot ? foot.querySelector('.primary').getBoundingClientRect() : null;
+          return {
+            overflow: sc.scrollWidth - sc.clientWidth,
+            scrollHeight: sc.clientHeight,
+            bottom: b.bottom,
+            right: b.right,
+            top: b.top,
+            save: saved ? saved.bottom : 0,
+          };
+        });
+        assert(
+          geom.overflow <= 1 &&
+            geom.scrollHeight >= 32 &&
+            geom.bottom <= height + 1 &&
+            geom.right <= width + 1 &&
+            geom.top >= -1 &&
+            geom.save <= height + 1,
+          JSON.stringify({ kind, width, height, geom }),
+        );
+        if ([320, 768, 844, 280].includes(width) && height > 260) await shot(kind + '-' + width);
+      }
+      await page.setViewportSize({ width: 390, height: 844 });
+      console.log('layout ok', kind, tests.length);
+    };
+    await page.goto('https://nagi.invalid/index.html');
+    await page.waitForSelector('[data-act="begin"]');
+    await shot('Menu');
+    await click('picture');
+    await wait('settings');
+    await shot('Image-Settings');
+    await layouts('settings');
+    await click('quality', 28);
+    await click('ratio', 3);
+    assert.equal(await page.inputValue('#pixelPreset'), '288x512');
+    await page.selectOption('#pixelPreset', '576x1024');
+    await shot('Wallpaper');
+    assert.equal(await page.locator('#effort').getAttribute('class'), 'high');
+    await click('editSize');
+    await click('swap');
+    assert.equal(await page.inputValue('#widthPx'), '1024');
+    await page.fill('#widthPx', '1025');
+    await click('saveSettings');
+    await wait('settings');
+    assert.equal((await dispatch({ op: 'load' })).imageSettings.width, 384);
+    await page.fill('#widthPx', '６４９');
+    await page.fill('#heightPx', '416');
+    await click('tuning');
+    await slider('#steps', 21);
+    await slider('#cfg', 5.5);
+    await page.fill('#seed', '2147483648');
+    await click('saveSettings');
+    await wait('settings');
+    await click('randomSeed');
+    assert(+(await page.inputValue('#seed')) >= 0);
+    await click('clearSeed');
+    assert.equal(await page.inputValue('#seed'), '');
+    await page.fill('#seed', '12345678');
+    await page.fill('#negative', 'blurry, watermark, text');
+    await page.selectOption('#sampler', 'dpm++2m');
+    await page.selectOption('#schedule', 'karras');
+    await page.selectOption('#clipSkip', '2');
+    await page.locator('#moreTuning').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    await shot('Advanced');
+    await layouts('advanced');
+    await click('lora', 'image');
+    await wait('lora');
+    await shot('No-Base');
+    await back();
+    await wait('settings');
+    assert.equal(await page.inputValue('#widthPx'), '６４９');
+    assert.equal(await page.inputValue('#negative'), 'blurry, watermark, text');
+    await click('tabChat');
+    await page.selectOption('#budget', '1024');
+    await click('tabImage');
+    await click('saveSettings');
+    await page.locator('#panel').waitFor({ state: 'hidden' });
+    await page.reload();
+    await page.waitForSelector('[data-act="begin"]');
+    const saved = await dispatch({ op: 'load' });
+    assert.equal(saved.budget, 1024);
+    assert.deepEqual(saved.imageSettings, {
+      width: 649,
+      height: 416,
+      steps: 21,
+      cfg: 5.5,
+      seed: 12345678,
+      negative: 'blurry, watermark, text',
+      sampler: 'dpm++2m',
+      schedule: 'karras',
+      clipSkip: 2,
+    });
+    await click('picture');
+    assert(await page.isVisible('#manualSize'));
+    await shot('Custom');
+    await click('resetSettings');
+    await click('close');
+    assert.equal((await dispatch({ op: 'load' })).imageSettings.width, 649);
+    await click('addImage');
+    await wait('register');
+    await shot('Register');
+    pick = { file: 'SD 1.5.safetensors', size: 2132625894 };
+    await click('pick');
+    await page.waitForFunction(() => document.querySelector('#name').value === 'SD 1.5');
+    await click('install');
+    await page.waitForSelector('#imageSummary:visible');
+    const base = (await dispatch({ op: 'load' })).active;
+    await page.fill('#input', 'a watercolor of a quiet lake, soft light');
+    await click('picture');
+    await click('resetSettings');
+    await click('quality', 28);
+    await click('ratio', 1);
+    await page.selectOption('#pixelPreset', '384x512');
+    await click('lora', 'image');
+    await wait('lora');
+    pick = { file: 'watercolor.safetensors', size: 72005280 };
+    await click('pickLora');
+    await wait('loraImport');
+    await page.fill('#loraName', '水彩タッチ');
+    await slider('.weight', 0.7);
+    await shot('Add-LoRA');
+    await click('installLora');
+    await wait('lora');
+    await page.waitForSelector('.adapter.on');
+    await slider('.weight', 0.85);
+    assert.equal((await dispatch({ op: 'load' })).models[1].loras[0].weight, 0.85);
+    await click('toggleLora');
+    await page.waitForSelector('[role=switch][aria-checked=false]');
+    await click('toggleLora');
+    await page.waitForSelector('[role=switch][aria-checked=true]');
+    assert.equal(await page.inputValue('.weight'), '0.85');
+    await slider('.weight', 0.75);
+    for (const [file, size, v] of [
+      ['やわらかい光.safetensors', 36440123, 0.45],
+      ['鉛筆スケッチ.safetensors', 14700886, 0],
+    ]) {
+      pick = { file, size };
+      await click('pickLora');
+      await wait('loraImport');
+      if (v) await slider('.weight', v);
+      await click('installLora', v ? base : '');
+      await wait('lora');
+      await page.waitForFunction(() => !locked);
+    }
+    await shot('LoRA');
+    await layouts('lora');
+    await back();
+    await wait('settings');
+    assert.equal(await page.inputValue('#pixelPreset'), '384x512');
+    assert.equal(await page.inputValue('#steps'), '28');
+    await shot('Quality');
+    await click('saveSettings');
+    await page.waitForSelector('#imageSummary:visible');
+    assert.equal(await page.inputValue('#input'), 'a watercolor of a quiet lake, soft light');
+    await shot('Image-Chat');
+    await click('send');
+    await page.waitForSelector('button.output img');
+    assert.equal(job.loras.length, 2);
+    assert.equal(job.loras[0].weight, 0.75);
+    assert.equal(job.loras[1].weight, 0.45);
+    assert.equal(job.imageSettings.width, 384);
+    assert.equal(job.imageSettings.height, 512);
+    assert.equal(job.imageSettings.steps, 28);
+    assert(Number.isInteger(job.imageSettings.seed));
+    await click('preview');
+    await wait('preview');
+    await page.waitForSelector('.photoSpecs');
+    assert((await page.innerText('.photoSpecs')).includes('水彩タッチ'));
+    await click('reuseSettings');
+    await wait('settings');
+    assert.equal(+(await page.inputValue('#seed')), job.imageSettings.seed);
+    await click('saveSettings');
+    await page.locator('#panel').waitFor({ state: 'hidden' });
+    assert((await page.inputValue('#input')).startsWith('a watercolor'));
+    await click('starChat');
+    await page.waitForSelector('#starChat[aria-pressed=true]');
+    await click('new');
+    await page.waitForSelector('.shortcut');
+    sparse('qwen.model', 396705472);
+    await shot('Multiple');
+    await click('storage');
+    await wait('storage');
+    await shot('Storage');
+    await layouts('storage');
+    await click('lora');
+    await wait('lora');
+    await shot('Library');
+    await click('forgetLora');
+    await wait('forgetLora');
+    await shot('Delete-LoRA');
+    await click('cancel');
+    await wait('lora');
+    await click('forgetLora');
+    await click('eraseLora');
+    await wait('lora');
+    let st = await dispatch({ op: 'load' });
+    assert.equal(st.loras.length, 2);
+    assert.equal(st.models[1].loras.length, 1);
+    assert.equal(st.chat.entries[0].loras.length, 2);
+    await click('loraKind', 'chat');
+    pick = { file: 'Short-form.gguf', size: 12410000 };
+    await click('pickLora');
+    await wait('loraImport');
+    await click('installLora');
+    await wait('lora');
+    await page.waitForSelector('.adapter.on');
+    await shot('Chat-LoRA');
+    await click('backLora');
+    await wait('storage');
+    await click('forget', 'qwen');
+    await wait('forget');
+    await shot('Delete-Builtin');
+    await click('eraseModel');
+    await wait('storage');
+    assert(!fs.existsSync(path.join(dir, 'qwen.model')));
+    await shot('Restore');
+    await click('bringBack');
+    await page.waitForSelector('.diskRow [data-id="qwen"]');
+    await click('forget', base);
+    await wait('forget');
+    await shot('Delete-Model');
+    await click('cancel');
+    await wait('storage');
+    assert(fs.existsSync(path.join(dir, base + '.model')));
+    await click('forget', base);
+    await click('eraseModel');
+    await wait('storage');
+    assert(!fs.existsSync(path.join(dir, base + '.model')));
+    st = await dispatch({ op: 'load' });
+    assert.equal(st.models.length, 1);
+    assert.equal(st.active, 'qwen');
+    assert.equal(st.loras.length, 3);
+    assert.equal(st.shortcuts.count, 1);
+    assert.equal(st.chat.entries[0].imageSettings.seed, job.imageSettings.seed);
+    await click('close');
+    await click('open');
+    await page.waitForSelector('button.output');
+    await click('preview');
+    await wait('preview');
+    assert((await page.innerText('.photoSpecs')).includes('水彩タッチ'));
+    await click('close');
+    assert.deepEqual(errors, []);
+    console.log('studio tests passed');
+  } finally {
+    await browser.close();
+    rust.kill();
+  }
+}
+main().catch((e) => {
+  console.error(e);
+  rust.kill();
+  process.exit(1);
+});

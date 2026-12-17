@@ -1,0 +1,497 @@
+mod lora;
+mod picture;
+use serde_json::{json, Value};
+use std::{fs, path::Path};
+
+type Result<T> = std::result::Result<T, &'static str>;
+const IO: &str = "保存できませんでした。端末の空き容量をご確認ください。";
+fn s<'a>(v: &'a Value, k: &str) -> &'a str {
+    v[k].as_str().unwrap_or("").trim()
+}
+fn list<'a>(v: &'a Value, k: &str) -> &'a Vec<Value> {
+    v[k].as_array().unwrap()
+}
+fn edit<'a>(v: &'a mut Value, k: &str) -> &'a mut Vec<Value> {
+    v[k].as_array_mut().unwrap()
+}
+fn pos(v: &Value, k: &str, id: &str) -> Result<usize> {
+    list(v, k)
+        .iter()
+        .position(|a| s(a, "id") == id)
+        .ok_or("対象が見つかりません。")
+}
+fn builtin() -> Value {
+    json!({"id":"qwen","name":"Qwen3 0.6B","type":"chat","size":396705472,"builtin":true})
+}
+fn initial(lite: bool) -> Value {
+    if lite {
+        return json!({"models":[],"active":"","current":"","chats":[],"budget":512,"resolution":384});
+    }
+    json!({"models":[builtin()],"active":"qwen","current":"","chats":[],"budget":512,"resolution":384})
+}
+// Old indexes carry no favorite flag. They remain valid without migration.
+fn summary(chat: &Value) -> Value {
+    json!({"id":chat["id"],"name":chat["name"],"time":chat["time"],
+           "image":chat["image"]==true,"favorite":chat["favorite"]==true})
+}
+
+fn shortcuts(state: &Value) -> Value {
+    let chats = list(state, "chats");
+    let mut favorites = Vec::new();
+    let mut count = 0;
+    for chat in chats.iter().filter(|c| c["favorite"] == true) {
+        count += 1;
+        if favorites.len() < 3 {
+            favorites.push(summary(chat));
+        }
+    }
+    let last = chats
+        .iter()
+        .find(|c| c["id"] == state["current"])
+        .or_else(|| chats.first());
+    json!({"favorites":favorites,"count":count,"last":last.map(summary)})
+}
+fn view(state: &Value) -> Value {
+    let models = &state["models"];
+    let chat = pos(state, "chats", s(state, "current"))
+        .ok()
+        .map(|i| &state["chats"][i]);
+    json!({"models":models,"loras":state["loras"],"active":state["active"],"chat":chat,"budget":state["budget"],
+           "resolution":state["resolution"],"imageSettings":state["imageSettings"],"shortcuts":shortcuts(state)})
+}
+fn job(model: &Value, chat: &Value, st: &Value) -> Value {
+    let entries = list(chat, "entries");
+    let mut messages = vec![];
+    if model["type"] == "image" {
+        messages.push(entries.last().unwrap()["text"].clone());
+    } else {
+        let count = entries
+            .iter()
+            .rev()
+            .take_while(|e| e["modelId"] == model["id"])
+            .take(16)
+            .count();
+        for (i, e) in entries
+            .iter()
+            .rev()
+            .take(count)
+            .enumerate()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+        {
+            if i > 0 && e["error"] == true {
+                continue;
+            }
+            messages.push(e["text"].clone());
+            if let Some(a) = e["reply"].as_str() {
+                messages.push(json!(a));
+            }
+        }
+    }
+    json!({"model":model["id"],"loras":model["loras"].as_array().cloned().unwrap_or_default(),"turns":messages,"image":model["type"]=="image","budget":st["budget"],"imageSettings":entries.last().unwrap()["imageSettings"]})
+}
+fn safe_id(id: &str) -> bool {
+    id.len() == 36 && id.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
+}
+fn apply(st: &mut Value, a: &Value) -> Result<Value> {
+    let id = s(a, "id");
+    let op = s(a, "op");
+    let name = s(a, "name");
+    let now = a["time"].as_u64().unwrap_or(0);
+    match op {
+        "load" => {}
+        "registerLora" => lora::register(st, a)?,
+        "setLoras" => lora::assign(st, id, &a["loras"])?,
+        "forgetLora" => lora::forget(st, id)?,
+        "favorite" => {
+            let i = pos(st, "chats", id)?;
+            let favorite = a["value"]
+                .as_bool()
+                .ok_or("お気に入りの設定を確認してください。")?;
+            st["chats"][i]["favorite"] = json!(favorite);
+            return Ok(json!({"item":summary(&st["chats"][i]),"shortcuts":shortcuts(st)}));
+        }
+        "history" => {
+            let start = a["start"].as_u64().unwrap_or(0) as usize;
+            let q = s(a, "query").to_lowercase();
+            let mut rows: Vec<_> = list(st, "chats")
+                .iter()
+                .filter(|c| a["favoritesOnly"] != true || c["favorite"] == true)
+                .filter(|c| s(c, "name").to_lowercase().contains(&q))
+                .skip(start)
+                .take(21)
+                .map(summary)
+                .collect();
+            let more = rows.len() > 20;
+            rows.truncate(20);
+            return Ok(json!({"rows":rows,"more":more}));
+        }
+        "new" => st["current"] = json!(""),
+        "open" => {
+            let i = pos(st, "chats", id)?;
+            st["current"] = json!(id);
+            let mid = list(&st["chats"][i], "entries").last().unwrap()["modelId"].clone();
+            if pos(st, "models", mid.as_str().unwrap()).is_ok() {
+                st["active"] = mid
+            } else {
+                st["active"] = list(st, "models")
+                    .first()
+                    .map(|m| m["id"].clone())
+                    .unwrap_or(json!(""))
+            }
+        }
+        "remove" => {
+            let i = pos(st, "chats", id)?;
+            edit(st, "chats").remove(i);
+            if st["current"] == id {
+                st["current"] = json!("")
+            }
+        }
+        "rename" => {
+            if name.is_empty() || name.chars().count() > 80 {
+                return Err("名前は1〜80文字で入力してください。");
+            }
+            let i = pos(st, "chats", id)?;
+            st["chats"][i]["name"] = json!(name);
+        }
+        "select" => {
+            pos(st, "models", id)?;
+            st["active"] = json!(id);
+            if a["newChat"] == true {
+                st["current"] = json!("");
+            }
+        }
+        "forget" | "disableBuiltin" => {
+            let i = pos(st, "models", id)?;
+            if op == "disableBuiltin" {
+                if a["lite"] == true || id != "qwen" || st["models"][i]["builtin"] != true {
+                    return Err("内蔵モデルを確認してください。");
+                }
+            } else if !safe_id(id) || st["models"][i]["builtin"] == true {
+                return Err("このモデルは削除できません。");
+            }
+            let model = edit(st, "models").remove(i);
+            if st["active"] == id {
+                let remaining = list(st, "models");
+                st["active"] = remaining
+                    .iter()
+                    .find(|m| m["type"] == model["type"])
+                    .or_else(|| remaining.first())
+                    .map(|m| m["id"].clone())
+                    .unwrap_or(json!(""));
+            }
+        }
+        "restoreBuiltin" => {
+            if a["lite"] == true || pos(st, "models", "qwen").is_ok() {
+                return Err("内蔵モデルを戻せません。");
+            }
+            edit(st, "models").insert(0, builtin());
+            if s(st, "active").is_empty() {
+                st["active"] = json!("qwen")
+            }
+        }
+        "settings" => {
+            if !matches!(a["budget"].as_u64(), Some(256 | 512 | 1024)) {
+                return Err("設定値をご確認ください。");
+            }
+            let options = if a.get("imageSettings").is_some() {
+                picture::checked(&a["imageSettings"])?
+            } else if matches!(a["resolution"].as_u64(), Some(256 | 384 | 512)) {
+                picture::defaults(&a["resolution"])
+            } else {
+                return Err("画像設定をご確認ください。");
+            };
+            st["budget"] = a["budget"].clone();
+            // Retain a valid square fallback for earlier indexes and tools.
+            if options["width"] == options["height"]
+                && matches!(options["width"].as_u64(), Some(256 | 384 | 512))
+            {
+                st["resolution"] = options["width"].clone();
+            }
+            st["imageSettings"] = options;
+        }
+        "register" => {
+            if !safe_id(id) || pos(st, "models", id).is_ok() {
+                return Err("登録できませんでした。");
+            }
+            if name.is_empty() || name.chars().count() > 60 {
+                return Err("表示名は1〜60文字で入力してください。");
+            }
+            if (a["lite"] != true && name.eq_ignore_ascii_case(s(&builtin(), "name")))
+                || list(st, "models")
+                    .iter()
+                    .any(|m| s(m, "name").eq_ignore_ascii_case(name))
+            {
+                return Err("同じ表示名のモデルがあります。");
+            }
+            if !matches!(s(a, "type"), "chat" | "image") {
+                return Err("種類を選んでください。");
+            }
+            edit(st, "models").push(json!({"id":id,"name":name,"type":a["type"],"size":a["size"]}));
+            st["active"] = json!(id);
+            if a["newChat"] == true {
+                st["current"] = json!("");
+            }
+        }
+        "send" => {
+            let text = s(a, "text");
+            if text.is_empty() || text.chars().count() > 12000 {
+                return Err("メッセージは1〜12,000文字で入力してください。");
+            }
+            let m = st["models"][pos(st, "models", s(st, "active"))?].clone();
+            if m["type"] == "chat" && (text.len() > 16000 || text.chars().count() > 8192) {
+                return Err("入力が長すぎます。文章を分けて送信してください。");
+            }
+            let mut chat = match pos(st, "chats", s(st, "current")) {
+                Ok(i) => edit(st, "chats").remove(i),
+                Err(_) => {
+                    json!({"id":id,"name":text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(30).collect::<String>(),"entries":[]})
+                }
+            };
+            chat["time"] = json!(now);
+            chat["image"] = json!(m["type"] == "image");
+            if !safe_id(id) {
+                return Err("入力を確認してください。");
+            }
+            let mut e = json!({"id":id,"text":text,"modelId":m["id"],"name":m["name"],"type":m["type"],"error":true});
+            if m["loras"].is_array() {
+                e["loras"] = m["loras"].clone();
+            }
+            if m["type"] == "image" {
+                e["imageSettings"] = picture::snapshot(&st["imageSettings"], id)?;
+            }
+            edit(&mut chat, "entries").push(e);
+            st["current"] = chat["id"].clone();
+            edit(st, "chats").insert(0, chat);
+            return Ok(json!({"job":job(&m,&st["chats"][0],st),"view":view(st)}));
+        }
+        "finish" => {
+            let last = edit(st, "chats")
+                .iter_mut()
+                .find_map(|c| {
+                    c["entries"]
+                        .as_array_mut()?
+                        .last_mut()
+                        .filter(|e| e["id"] == id)
+                })
+                .ok_or("履歴が変更されました。")?;
+            if !safe_id(id) {
+                return Err("保存できませんでした。");
+            }
+            if let Some(message) = a["reason"].as_str() {
+                last["reason"] = json!(message);
+            } else {
+                if last["type"] == "image" {
+                    last["file"] = json!(id)
+                } else {
+                    last["reply"] = a["reply"].clone()
+                }
+                last["error"] = json!(false);
+                last["status"] = a["status"].clone();
+            }
+        }
+        _ => return Err("未対応の操作です。"),
+    }
+    Ok(view(st))
+}
+// The index contains titles and model settings. Only the active thread or
+// the one being deleted needs its message bodies read from storage.
+fn payload(dir: &Path, chat: &Value) -> Result<std::path::PathBuf> {
+    let key = s(chat, "id");
+    if !safe_id(key) {
+        return Err(IO);
+    }
+    Ok(dir.join(format!(
+        "{}-{}.json",
+        key,
+        chat["revision"].as_u64().unwrap_or_default()
+    )))
+}
+fn hydrate(dir: &Path, st: &mut Value, id: &str) -> Result<()> {
+    let index = pos(st, "chats", id)?;
+    let chat = &mut st["chats"][index];
+    if !chat["entries"].is_array() {
+        let bytes = fs::read(payload(dir, chat)?).map_err(|_| IO)?;
+        chat["entries"] = serde_json::from_slice(&bytes).map_err(|_| IO)?;
+    }
+    if list(chat, "entries").is_empty() {
+        return Err(IO);
+    }
+    Ok(())
+}
+fn atomic(path: &Path, value: &Value) -> Result<()> {
+    let tmp = path.with_extension("tmp");
+    let bytes = serde_json::to_vec(value).map_err(|_| IO)?;
+    fs::write(&tmp, bytes)
+        .and_then(|_| fs::rename(tmp, path))
+        .map_err(|_| IO)
+}
+fn model_files(dir: &Path, id: &str) -> Result<Vec<std::path::PathBuf>> {
+    if id == "qwen" {
+        Ok(vec![dir.join("qwen.tmp"), dir.join("qwen.model")])
+    } else if safe_id(id) {
+        Ok(vec![dir.join(format!("{id}.model"))])
+    } else {
+        Err("モデルの登録情報を確認してください。")
+    }
+}
+
+fn storage(dir: &Path, st: &Value, a: &Value) -> Result<Value> {
+    let mut models = st["models"].clone();
+    let mut bytes = 0;
+    for m in models.as_array_mut().unwrap() {
+        let files = model_files(dir, s(m, "id"))?;
+        let used = files
+            .iter()
+            .filter_map(|p| fs::metadata(p).ok())
+            .filter(|f| f.is_file())
+            .map(|f| f.len())
+            .sum::<u64>();
+        m["used"] = json!(used);
+        bytes += used;
+    }
+    let mut loras = st["loras"].clone();
+    let mut lora_bytes = 0u64;
+    for v in loras.as_array_mut().unwrap() {
+        let id = s(v, "id");
+        if !safe_id(id) {
+            return Err(IO);
+        }
+        let used = fs::metadata(dir.join(format!("{id}.lora")))
+            .ok()
+            .filter(|f| f.is_file())
+            .map(|f| f.len())
+            .unwrap_or(0);
+        v["used"] = json!(used);
+        lora_bytes += used;
+    }
+    Ok(
+        json!({"models":models,"active":st["active"],"used":bytes,"loras":loras,"loraBytes":lora_bytes,
+         "free":a["free"],"canRestore":a["lite"]!=true && pos(st,"models","qwen").is_err()}),
+    )
+}
+
+pub fn execute(dir: &Path, a: Value) -> Result<Value> {
+    let file = dir.join("nagi.json");
+    let mut st = match fs::read(&file) {
+        Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "保存データを読み込めません。")?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => initial(a["lite"] == true),
+        Err(_) => return Err(IO),
+    };
+    let op = s(&a, "op");
+    let id = s(&a, "id");
+    if st["loras"].is_null() {
+        st["loras"] = json!([]);
+    }
+    if !st["loras"].is_array() {
+        return Err(IO);
+    }
+    if st["imageSettings"].is_null() {
+        st["imageSettings"] = picture::defaults(&st["resolution"]);
+    }
+    if op == "storage" {
+        return storage(dir, &st, &a);
+    }
+    // The launch screen and favorites need only the small index.
+    if op == "menu" {
+        let mut result = view(&st);
+        result["chat"] = Value::Null;
+        return Ok(result);
+    }
+    if op == "favorite" {
+        let value = apply(&mut st, &a)?;
+        atomic(&file, &st)?;
+        return Ok(value);
+    }
+    if op == "history" {
+        return apply(&mut st, &a);
+    }
+    let current = s(&st, "current").to_string();
+    if op == "open" {
+        hydrate(dir, &mut st, id)?
+    } else if !current.is_empty()
+        && op != "new"
+        && !(matches!(op, "select" | "register") && a["newChat"] == true)
+    {
+        hydrate(dir, &mut st, &current)?
+    }
+    let mut removed = vec![];
+    if op == "remove" {
+        hydrate(dir, &mut st, id)?;
+        let chat = &st["chats"][pos(&st, "chats", id)?];
+        removed.push(payload(dir, chat)?);
+        for e in list(chat, "entries") {
+            let f = s(e, "file");
+            if safe_id(f) {
+                removed.push(dir.join(format!("{f}.img")));
+            }
+        }
+    }
+    let value = apply(&mut st, &a)?;
+    if op == "load" {
+        return Ok(value);
+    }
+    // Publish a fresh message file first. A failed index write leaves the
+    // previous revision intact and usable on restart.
+    for chat in edit(&mut st, "chats") {
+        let Some(entries) = chat.as_object_mut().unwrap().remove("entries") else {
+            continue;
+        };
+        if !matches!(op, "send" | "finish") && chat["revision"].is_number() {
+            continue;
+        }
+        let n = chat["revision"].as_u64().unwrap_or(0);
+        if n > 0 {
+            removed.push(payload(dir, chat)?)
+        }
+        chat["revision"] = json!(n + 1);
+        atomic(&payload(dir, chat)?, &entries)?;
+    }
+    if matches!(op, "forget" | "disableBuiltin" | "forgetLora") {
+        // Prepare the new index before freeing a possibly large model.
+        // If unlink is denied, keep the old registration so deletion is retryable.
+        let tmp = file.with_extension("tmp");
+        fs::write(&tmp, serde_json::to_vec(&st).map_err(|_| IO)?).map_err(|_| IO)?;
+        let paths = if op == "forgetLora" {
+            vec![dir.join(format!("{id}.lora"))]
+        } else {
+            model_files(dir, id)?
+        };
+        for path in paths {
+            if let Err(err) = fs::remove_file(path) {
+                if err.kind() != std::io::ErrorKind::NotFound {
+                    return Err("モデルのファイルを削除できませんでした。");
+                }
+            }
+        }
+        fs::rename(tmp, &file).map_err(|_| IO)?;
+    } else {
+        atomic(&file, &st)?;
+    }
+    for f in removed {
+        let _ = fs::remove_file(f);
+    }
+    Ok(value)
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_jp_nagi_chat_Main_core(
+    mut env: jni::JNIEnv,
+    _: jni::objects::JClass,
+    path: jni::objects::JString,
+    raw: jni::objects::JString,
+) -> jni::sys::jstring {
+    let path: String = env.get_string(&path).unwrap().into();
+    let raw: String = env.get_string(&raw).unwrap().into();
+    let result = std::panic::catch_unwind(|| {
+        execute(
+            Path::new(&path),
+            serde_json::from_str(&raw).unwrap_or_default(),
+        )
+    })
+    .unwrap_or(Err("処理に失敗しました。"))
+    .unwrap_or_else(|e| json!({"failure":e}));
+    env.new_string(result.to_string()).unwrap().into_raw()
+}

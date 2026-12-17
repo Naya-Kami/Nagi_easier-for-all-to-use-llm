@@ -19,6 +19,7 @@ final class ImageImport {
         final Uri uri;
         final String token = UUID.randomUUID().toString();
         final String name, format, role;
+        final JSONObject issues;
         final long size;
 
         Selection(Uri uri, String name, JSONObject probe) throws JSONException {
@@ -27,6 +28,7 @@ final class ImageImport {
             size = probe.getLong("size");
             format = probe.getString("format");
             role = probe.getString("role");
+            issues = probe.optJSONObject("issues");
         }
     }
 
@@ -70,6 +72,10 @@ final class ImageImport {
                 throw new Transfer.Problem(part.getString("title") + "を選択してください。");
             if (!item.format.isEmpty() && (!item.format.equals(kind) || !item.role.equals(slot)))
                 throw new Transfer.Problem(part.getString("title") + "のファイルが一致しません。");
+            if (item.issues != null && item.issues.has(kind))
+                throw new Transfer.Problem(item.issues.getString(kind));
+            if (item.format.isEmpty() && !"base".equals(slot))
+                throw new Transfer.Problem(part.getString("title") + "の構成を確認できません。");
             meta.put(slot, new JSONObject().put("fileName", item.name).put("size", item.size));
             total = Math.addExact(total, item.size);
             targets.add(new File(dir, id + part.getString("suffix")));
@@ -93,7 +99,7 @@ final class ImageImport {
                 } catch (Transfer.Problem e) {
                     throw e;
                 } catch (IOException e) {
-                    String title = parts.getJSONObject(i).getString("title");
+                    String title = parts.getJSONObject(i).getString("title") + "（" + item.name + "）";
                     if (e instanceof EOFException)
                         throw new Transfer.Problem(title + "が途中で切れています。ファイルを再取得してください。");
                     throw new Transfer.Problem(title + "のコピーに失敗しました。端末内のファイルと空き容量をご確認ください。");

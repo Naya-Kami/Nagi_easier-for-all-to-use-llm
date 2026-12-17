@@ -21,6 +21,45 @@ fn header(entries: &[(&str, &[u64])], filler: usize) -> (Vec<u8>, u64) {
     for (key, dims) in entries {
         tensor(key, dims);
     }
+    // Generate intermediate blocks as well as the first and last anchors.
+    match entries[0].0 {
+        SD if entries.len() > 1 => {
+            for i in 0..11 {
+                tensor(&format!("cond_stage_model.transformer.text_model.encoder.layers.{i}.layer_norm1.weight"), &[768]);
+                tensor(
+                    &format!("model.diffusion_model.output_blocks.{i}.0.in_layers.0.weight"),
+                    &[320],
+                );
+            }
+        }
+        "llm_adapter.blocks.0.cross_attn.q_proj.weight" => {
+            for i in 0..27 {
+                tensor(
+                    &format!("blocks.{i}.self_attn.q_proj.weight"),
+                    &[2048, 2048],
+                );
+            }
+            for i in 0..5 {
+                tensor(
+                    &format!("llm_adapter.blocks.{i}.cross_attn.k_proj.weight"),
+                    &[1024, 1024],
+                );
+            }
+        }
+        "model.embed_tokens.weight" if entries.len() > 1 => {
+            for i in 0..27 {
+                tensor(
+                    &format!("model.layers.{i}.self_attn.q_proj.weight"),
+                    &[2048, 1024],
+                );
+                tensor(
+                    &format!("model.layers.{i}.mlp.down_proj.weight"),
+                    &[1024, 3072],
+                );
+            }
+        }
+        _ => {}
+    }
     for i in 0..filler {
         tensor(&format!("extra.{i}.weight"), &[1]);
     }
@@ -53,6 +92,7 @@ fn fixture(which: &str) -> (Vec<u8>, u64) {
                 ),
                 ("first_stage_model.decoder.conv_in.weight", &[512, 4, 3, 3]),
                 ("first_stage_model.encoder.conv_in.weight", &[128, 3, 3, 3]),
+                ("first_stage_model.decoder.conv_out.weight", &[3, 128, 3, 3]),
             ],
             1000,
         ),
@@ -85,6 +125,7 @@ fn fixture(which: &str) -> (Vec<u8>, u64) {
             &[
                 ("decoder.conv1.weight", &[384, 16, 3, 3, 3]),
                 ("conv2.weight", &[16, 16, 1, 1, 1]),
+                ("decoder.head.2.weight", &[3, 96, 3, 3, 3]),
             ],
             150,
         ),
@@ -127,7 +168,34 @@ fn unknown_unsupported_and_damaged() {
             .contains(message));
     }
     let (h, _) = header(&[("other.weight", &[1])], 0);
-    assert_eq!(image_formats::probe(&h, None).unwrap()["format"], "");
+    let unknown = image_formats::probe(&h, None).unwrap();
+    assert_eq!(unknown["format"], "");
+    assert!(unknown["issues"]["anima"]
+        .as_str()
+        .unwrap()
+        .contains("Anima"));
+    assert!(unknown["issues"]["sd15"]
+        .as_str()
+        .unwrap()
+        .contains("SD 1.5"));
+    for (role, anchor) in [
+        (
+            "sd15",
+            "model.diffusion_model.output_blocks.6.0.in_layers.0.weight",
+        ),
+        ("base", "blocks.12.self_attn.q_proj.weight"),
+        ("encoder", "model.layers.16.mlp.down_proj.weight"),
+        ("vae", "decoder.head.2.weight"),
+    ] {
+        let (raw, _) = fixture(role);
+        let wrong = String::from_utf8(raw)
+            .unwrap()
+            .replace(anchor, "unrelated.weight");
+        assert!(
+            image_formats::probe(wrong.as_bytes(), None).is_err(),
+            "{role}"
+        );
+    }
     for h in [
         "GGUF",
         "not json",
@@ -236,11 +304,10 @@ fn external_checkpoints() {
     }
     if let Some(dir) = std::env::var_os("NAGI_ANIMA_DIR") {
         let dir = PathBuf::from(dir);
-        for (name, role) in [
-            ("anima-aesthetic-v1.1", "base"),
-            ("qwen_3_06b_base", "encoder"),
-            ("qwen_image_vae", "vae"),
-        ] {
+        let base = std::env::var("NAGI_ANIMA_MODEL")
+            .unwrap_or_else(|_| "anima-aesthetic-v1.1.safetensors".into());
+        cases.push((dir.join(base), "anima", "base"));
+        for (name, role) in [("qwen_3_06b_base", "encoder"), ("qwen_image_vae", "vae")] {
             cases.push((dir.join(format!("{name}.safetensors")), "anima", role));
         }
     }

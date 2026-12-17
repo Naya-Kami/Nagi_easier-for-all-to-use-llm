@@ -105,17 +105,22 @@ fn sd15(h: &Header) -> Result<()> {
     }
     if h.shape("cond_stage_model.transformer.text_model.embeddings.token_embedding.weight")
         != Some(&[49408, 768])
-        || !h.starts("cond_stage_model.transformer.text_model.encoder.layers.11.")
+        || !(0..12).all(|i| {
+            h.shape(&format!(
+                "cond_stage_model.transformer.text_model.encoder.layers.{i}.layer_norm1.weight"
+            )) == Some(&[768])
+        })
     {
         return Err("SD 1.5用のCLIPが不足しています。CLIPを含む単体ファイルを選んでください。");
     }
     if h.shape("first_stage_model.decoder.conv_in.weight") != Some(&[512, 4, 3, 3])
-        || !h.has("first_stage_model.encoder.conv_in.weight")
+        || h.shape("first_stage_model.encoder.conv_in.weight") != Some(&[128, 3, 3, 3])
+        || h.shape("first_stage_model.decoder.conv_out.weight") != Some(&[3, 128, 3, 3])
     {
         return Err("SD 1.5用のVAEが不足しています。VAEを含む単体ファイルを選んでください。");
     }
-    if !h.starts("model.diffusion_model.output_blocks.11.")
-        || !h.has("model.diffusion_model.out.2.weight")
+    if !(0..12).all(|i| h.starts(&format!("model.diffusion_model.output_blocks.{i}.")))
+        || h.shape("model.diffusion_model.out.2.weight") != Some(&[4, 320, 3, 3])
         || h.names().count() < 1000
     {
         return Err("SD 1.5の重みが不足しています。完全な単体ファイルを選んでください。");
@@ -139,12 +144,20 @@ fn anima(h: &Header) -> Result<()> {
         &[1024, 1024],
     ) || !has_shape(h, "x_embedder.proj.1.weight", &[2048, 68])
         || !has_shape(h, "final_layer.linear.weight", &[64, 2048])
-        || !has_shape(h, "blocks.27.self_attn.q_proj.weight", &[2048, 2048])
-        || !has_shape(
-            h,
-            "llm_adapter.blocks.5.cross_attn.k_proj.weight",
-            &[1024, 1024],
-        )
+        || !(0..28).all(|i| {
+            has_shape(
+                h,
+                &format!("blocks.{i}.self_attn.q_proj.weight"),
+                &[2048, 2048],
+            )
+        })
+        || !(0..6).all(|i| {
+            has_shape(
+                h,
+                &format!("llm_adapter.blocks.{i}.cross_attn.k_proj.weight"),
+                &[1024, 1024],
+            )
+        })
         || h.names().count() < 500
     {
         return Err(
@@ -156,8 +169,17 @@ fn anima(h: &Header) -> Result<()> {
 fn encoder(h: &Header) -> Result<()> {
     if !has_shape(h, "embed_tokens.weight", &[151936, 1024])
         || !has_shape(h, "layers.0.self_attn.q_norm.weight", &[128])
-        || !has_shape(h, "layers.27.self_attn.q_proj.weight", &[2048, 1024])
-        || !has_shape(h, "layers.27.mlp.down_proj.weight", &[1024, 3072])
+        || !(0..28).all(|i| {
+            has_shape(
+                h,
+                &format!("layers.{i}.self_attn.q_proj.weight"),
+                &[2048, 1024],
+            ) && has_shape(
+                h,
+                &format!("layers.{i}.mlp.down_proj.weight"),
+                &[1024, 3072],
+            )
+        })
         || h.names().count() < 300
     {
         return Err("Anima用のQwen3 0.6Bエンコーダではありません。qwen_3_06b_base.safetensors を選んでください。");
@@ -167,8 +189,10 @@ fn encoder(h: &Header) -> Result<()> {
 fn vae(h: &Header) -> Result<()> {
     if !(has_shape(h, "decoder.conv1.weight", &[384, 16, 3, 3, 3])
         && has_shape(h, "conv2.weight", &[16, 16, 1, 1, 1])
+        && has_shape(h, "decoder.head.2.weight", &[3, 96, 3, 3, 3])
         || has_shape(h, "decoder.conv_in.weight", &[384, 16, 3, 3, 3])
-            && has_shape(h, "post_quant_conv.weight", &[16, 16, 1, 1, 1]))
+            && has_shape(h, "post_quant_conv.weight", &[16, 16, 1, 1, 1])
+            && has_shape(h, "decoder.conv_out.weight", &[3, 96, 3, 3, 3]))
         || h.names().count() < 150
     {
         return Err(
@@ -228,7 +252,17 @@ pub fn probe(raw: &[u8], length: Option<u64>) -> Result<Value> {
         (p.validate)(&h)?;
         Ok(json!({"format":f.id,"role":p.role,"size":h.size}))
     } else {
-        Ok(json!({"format":"","role":"","size":h.size}))
+        // Manual selection never bypasses validation or requires a full copy
+        // merely to find out the file is incompatible.
+        let mut issues = json!({});
+        for f in FORMATS {
+            if let Some(base) = f.parts.iter().find(|p| p.role == "base") {
+                if let Err(issue) = (base.validate)(&h) {
+                    issues[f.id] = json!(issue);
+                }
+            }
+        }
+        Ok(json!({"format":"","role":"","size":h.size,"issues":issues}))
     }
 }
 

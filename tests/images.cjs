@@ -89,11 +89,19 @@ async function run() {
     await click('pick', 'base');
     assert.match(await feedback(), /破損/);
     pick = file('unknown.safetensors', '', '');
+    pick.probe.issues = {
+      anima: 'Anima本体の構成が一致しません。',
+      sd15: 'SD 1.5のUNetがありません。',
+    };
     await click('pick', 'base');
     assert.match(await page.textContent('#imageFiles'), /自動判定できません/);
     assert(await page.isDisabled('#install'));
     await click('chooseFormat', 'anima');
-    assert.match(await feedback(), /エンコーダ.*VAE/);
+    assert.match(await feedback(), /Anima本体の構成/);
+    assert(await page.isDisabled('#install'));
+    await click('chooseFormat', 'sd15');
+    assert.match(await feedback(), /UNet/);
+    assert(await page.isDisabled('#install'));
     await click('chooseFormat');
     pick = file('looks-like-sd15.bin', 'base', 'anima', 4182230656);
     await click('pick', 'base');

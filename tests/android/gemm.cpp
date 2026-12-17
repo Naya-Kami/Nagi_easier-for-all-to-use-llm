@@ -59,5 +59,7 @@ int main() {
             return 4;
         if (!check(prod, 16384, 8, 64, t))
             return 5;
+        if (!check(prod, 77, 1024, 40, t) || !check(prod, 40, 1024, 77, t))
+            return 6;
     }
 }

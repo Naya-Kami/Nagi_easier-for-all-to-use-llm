@@ -185,14 +185,41 @@ void main() {
         glReadPixels(0, 0, width, height, GL_RGBA, GL_FLOAT, out);
         return glGetError() == GL_NO_ERROR;
     }
+    // A short prompt can have an odd number of tokens (e.g. CLIP's 77).
+    // Pack the last partial RGBA texel with zeroes, then drop spare outputs.
+    static Matrix pad(Matrix m, int rows, int cols, std::vector<uint8_t> &storage) {
+        if (m.rows == rows && m.cols == cols)
+            return m;
+        const size_t width = m.type == Type::Float ? 4 : 2;
+        storage.resize(width * cols * rows);
+        for (int y = 0; y < m.rows; ++y)
+            std::memcpy(storage.data() + width * cols * y,
+                        static_cast<const uint8_t *>(m.data) + width * m.cols * y, width * m.cols);
+        return {storage.data(), m.type, rows, cols};
+    }
+
+    bool multiply(Matrix a, Matrix b, float *out) {
+        if (!out || !a.data || !b.data || a.cols <= 0 || a.cols != b.cols ||
+            a.cols > edge * 4 || a.rows <= 0 || b.rows <= 0 || context == EGL_NO_CONTEXT ||
+            eglGetCurrentContext() != context)
+            return false;
+        if (a.cols % 4 == 0 && a.rows % 4 == 0)
+            return aligned(a, b, out);
+        if (a.rows > 4096 || b.rows > 4096 || a.cols > 4096)
+            return false;
+        const int m = (a.rows + 3) & ~3, k = (a.cols + 3) & ~3;
+        std::vector<uint8_t> left, right;
+        std::vector<float> result(size_t(m) * b.rows);
+        if (!aligned(pad(a, m, k, left), pad(b, b.rows, k, right), result.data()))
+            return false;
+        for (int y = 0; y < b.rows; ++y)
+            std::memcpy(out + size_t(y) * a.rows, result.data() + size_t(y) * m, a.rows * sizeof(float));
+        return true;
+    }
     // Limit each transfer to 16 MiB. VAE convolutions can have 65,536 or
     // more rows. A tile covers a set of complete dot products, never partial
     // sums, so splitting a matrix does not change the arithmetic.
-    bool multiply(Matrix a, Matrix b, float *out) {
-        if (!out || !a.data || !b.data || a.cols <= 0 || a.cols != b.cols || a.cols % 4 ||
-            a.cols / 4 > edge || a.rows % 4 || a.rows <= 0 || b.rows <= 0 || context == EGL_NO_CONTEXT ||
-            eglGetCurrentContext() != context)
-            return false;
+    bool aligned(Matrix a, Matrix b, float *out) {
         constexpr int elements = 4 * 1024 * 1024;
         auto part = [](Matrix m, int first, int rows) {
             const auto stride = size_t(m.cols) * (m.type == Type::Float ? 4 : 2);

@@ -36,7 +36,8 @@ bool multiply(ggml_tensor *dst) {
         !ggml_is_contiguous(b) || !ggml_is_contiguous(dst))
         return false;
     const auto m = a->ne[1], n = b->ne[1], k = a->ne[0];
-    if (m <= 0 || n <= 0 || k <= 0 || m > 1048576 || n > 1048576 || k > 32768 || m % 4 || k % 4 ||
+    if (m <= 0 || n <= 0 || k <= 0 || m > 1048576 || n > 1048576 || k > 32768 ||
+        ((m % 4 || k % 4) && (m > 4096 || n > 4096 || k > 4096)) ||
         m * n * k < 65536 || k != b->ne[0] || m != dst->ne[0] || n != dst->ne[1])
         return false;
     for (int dim = 2; dim <= 3; dim++) {

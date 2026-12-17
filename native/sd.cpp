@@ -52,7 +52,14 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_jp_nagi_chat_Inference_image(
         if (!picture.configure(model.get(), gen.get(), inputs)) return nullptr;
 #ifdef NAGI_EMULATOR_GLES
         // One ggml worker keeps the GLES context on its owning thread.
-        if (nagiStartEmulatorGemm() && sd_opt_set_int(model.get(), "n_threads", 1)) return nullptr;
+        if (nagiStartEmulatorGemm()) {
+            if (sd_opt_set_int(model.get(), "n_threads", 1)) return nullptr;
+            // On a small canvas standard attention exposes both matrix
+            // products to GLES. Keep the engine's memory policy at larger sizes.
+            if (picture.aligned(width) * picture.aligned(height) <= 384 * 384 &&
+                (sd_opt_set_string(model.get(), "flash_attn_mode", "off") ||
+                 sd_opt_set_string(model.get(), "conv_direct_mode", "off"))) return nullptr;
+        }
 #endif
         sd_ctx_t* raw = nullptr;
         if (sd_ctx_create(model.get(), &raw) != SD_STATUS_OK || !raw) return nullptr;

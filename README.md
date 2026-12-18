@@ -36,7 +36,7 @@ Android 9（API 28）以上を対象にしたオフラインのチャット・�
 | 方式 | 登録欄 | 選ぶファイル |
 | --- | --- | --- |
 | SD 1.5 | 単体モデル | UNet・CLIP・VAE を含む SD 1.5 の通常の `.safetensors` 1個。例 `v1-5-pruned-emaonly.safetensors` |
-| Anima | Anima 本体 | `anima-aesthetic-v1.1.safetensors` |
+| Anima | Anima 本体 | `anima-base-v1.0.safetensors`（Android で確認済み）または `anima-aesthetic-v1.1.safetensors`（実ファイル未検証）のどちらか1個 |
 | Anima | テキストエンコーダ | `qwen_3_06b_base.safetensors` |
 | Anima | VAE | `qwen_image_vae.safetensors` |
 
@@ -106,7 +106,7 @@ Android 9（API 28）以上を対象にしたオフラインのチャット・�
 
 部品の先頭は `base` とし、各部品に 1～16 字の英小文字で異なる役割名を付けます。`cargo test --locked --test formats` で、登録欄、保存先、推論の入力が全方式で一致することを確認できます。SDXL や FLUX を追加するときは `unsupported` の該当判定を新しい方式の識別関数に移し、既存方式と見分けられるテストを追加します。
 
-`src/tensors.rs` は Safetensors の構造を検査し、`ImageImport.java` は端末の選択結果を部品ごとに管理します。`Inference.java` と `native/image_options.h` は `stable-diffusion.cpp`（`master-1254-25168e5`）の C API へ渡します。新しい入力や別エンジンが要る場合は、ネイティブ側の許可リストと処理も追加します。登録・生成に成功するまで `verified` は false のままにしてください。判定のみの SDXL、FLUX は生成候補に含みません。
+`src/tensors.rs` は Safetensors の構造を検査し、`ImageImport.java` は端末の選択結果を部品ごとに管理します。`Inference.java` と `native/image_options.h` は `stable-diffusion.cpp`（`master-1254-25168e5`）の C API へ渡します。新しい入力や別エンジンが要る場合は、ネイティブ側の許可リストと処理も追加します。登録・生成に成功するまで `verified_on` は `None` とし、成功した構成名だけを設定すると「対応済み」と表示されます。判定のみの SDXL、FLUX は生成候補に含みません。
 
 ## Linux x86-64 でのビルド
 
@@ -200,9 +200,10 @@ NAGI_AUTO=1 NAGI_PROMPT='a single bright red apple on a plain white background' 
 - Android での確認条件は `cat`、256 × 256 px、4ステップ、CFG 1、シード 717533817、自動サンプラーです。PNG は 133,689 バイトです。描写は抽象的で猫の形は不明瞭です。生成経路を調べるための最小設定で、画質の推奨設定ではありません。
 - 同じ FP16 の重み・シード・設定で Linux の CPU でも生成し、Android の PNG と比較しました。画素値の正規化 RMSE は 0.00128 でした。Linux で `a close up photo of a cute orange tabby cat`、384 × 384 px、16ステップ、CFG 7、シード 123 にすると猫の顔を確認できました。小さな画像で形が崩れる場合は、サイズとステップ数を上げてください。
 - 同じエミュレーターで使用中の画像モデルとチャットモデルの表示名を変更し、アプリを強制終了して再起動しました。改名後の選択画面、直前の画像と履歴、お気に入りの会話とモデル名の紐づけを確認しました。
+- Anima も3個の元ファイル名を確認してから表示名を変更し、同じ署名の APK で更新しました。起動画面と既存の会話に新しい表示名が反映され、生成済み画像が残ることを確認しました。
 - Android の登録画面で、SD 1.5 に対する実際の Anima 本体、エンコーダ欄への VAE、会話用 GGUF のヘッダー、SDXL の識別子、途中で切れたファイル、未知のテンソルを検査しました。方式と役割の誤り、未対応、破損を日本語で表示し、未知の形式は手動指定後も再検査されました。Anima 本体だけの場合と、エンコーダを追加して VAE が足りない場合の表示も確認しました。
-- Linux x86_64 では Anima Base v1.0 と指定の画像用 Qwen3・VAE を、Android と同じ `.model`、`.model.encoder`、`.model.vae` の保存名で読み込み、256 × 256 px の画像を生成しました。
-- Anima の Aesthetic v1.1 本体と物理端末は未検証です。ファイル名の例は動作保証を意味しません。
+- Android 9 x86_64 エミュレーターの登録画面から Anima Base v1.0 と指定の画像用 Qwen3・VAE の3個を選択しました。登録後の再起動を経て、`a single bright red apple on a plain white background`、256 × 256 px、4ステップ、CFG 1、シード 123、サンプラーとスケジューラーは自動で、白い背景に赤いリンゴが描かれた画像を生成しました。アプリの「PNGで保存」から書き出したファイルは 86,330 バイトです。Linux x86_64 でも同じ3個を読み込み、8ステップ、CFG 4 で生成を確認しました。
+- Aesthetic v1.1 は配信先で HTTP 403 となり本体を取得できず、実ファイルの判定・登録・生成は未検証です。物理端末と ARM64 での動作も未検証です。
 
 ## 権利表示
 

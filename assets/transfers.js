@@ -99,7 +99,11 @@ function startTransfer(download) {
       '<div class="scroll transferSheet">' + transferPanel(true) +
       '<p class="hint">この画面を開いたままお待ちください。一時停止しても、あとから続きの取得ができます。</p></div>');
   } else {
-    panel.querySelectorAll('button,input').forEach((el) => (el.disabled = true));
+    // Keep the header's cancel action available even on a short screen.
+    panel.querySelectorAll('button:enabled:not([data-act="close"]),input:enabled').forEach((el) => {
+      el.dataset.transferLock = '1';
+      el.disabled = true;
+    });
     $('install').hidden = true;
     $('install').insertAdjacentHTML('beforebegin', transferPanel(false));
     panel.querySelector('[data-act="stopTransfer"]').scrollIntoView({block:'nearest'});
@@ -119,7 +123,10 @@ function endTransfer() {
     $('transferStatus').remove();
     panel.querySelector('[data-act="stopTransfer"]').remove();
     $('install').hidden = false;
-    panel.querySelectorAll('button,input').forEach((el) => (el.disabled = false));
+    panel.querySelectorAll('[data-transfer-lock]').forEach((el) => {
+      delete el.dataset.transferLock;
+      el.disabled = false;
+    });
     panel.querySelector('.panelHead [data-act="close"]').setAttribute('aria-label', '閉じる');
   }
   locked = false;

@@ -910,6 +910,11 @@
 .transferCard > .transferStat:first-child > b {
   color: var(--jade);
 }
+#transferBytes {
+  /* Reserve the line before the first progress event so Cancel stays visible. */
+  min-height: 1.5em;
+  line-height: 1.5;
+}
 .transferCard progress {
   display: block;
   width: 100%;

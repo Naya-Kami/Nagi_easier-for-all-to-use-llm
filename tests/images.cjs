@@ -86,10 +86,11 @@ async function run() {
     await click('addImage');
     const method = (id) => page.locator('#imageFiles [data-act=chooseFormat][data-id="' + id + '"]');
     assert.match(await method('sd15').textContent(), /1ファイル.*対応済み/);
+    assert.match(await method('anima').textContent(), /3ファイル.*Base v1\.0 対応済み/);
     for (const f of await page.evaluate(() => state.imageFormats)) {
       const label = await method(f.id).textContent();
-      assert.equal(label.includes('対応済み'), f.verified);
-      assert.equal(label.includes('試験中'), !f.verified);
+      assert.equal(label.includes('対応済み'), !!f.verifiedOn);
+      assert.equal(label.includes('試験中'), !f.verifiedOn);
     }
     await shot('Automatic');
     pick = { failure: 'Safetensorsのヘッダーが破損しています。' };
@@ -104,6 +105,7 @@ async function run() {
     assert.match(await page.textContent('#imageFiles'), /自動判定できません/);
     assert(await page.isDisabled('#install'));
     await click('chooseFormat', 'anima');
+    assert.match(await page.textContent('#imageFiles'), /Aesthetic v1\.1は未検証/);
     assert.match(await feedback(), /Anima本体の構成/);
     assert(await page.isDisabled('#install'));
     await click('chooseFormat', 'sd15');

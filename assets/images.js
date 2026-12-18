@@ -48,8 +48,10 @@ function renderFiles() {
         esc(f.name) +
         '</strong><small>' +
         f.parts.length +
-        'ファイル' +
-        (f.verified ? ' · 対応済み' : ' · 試験中') +
+        'ファイル<br>' +
+        (f.verifiedOn
+          ? '<span>' + esc(f.verifiedOn) + '</span> <span>対応済み</span>'
+          : '試験中') +
         '</small></button>',
     )
     .join('');

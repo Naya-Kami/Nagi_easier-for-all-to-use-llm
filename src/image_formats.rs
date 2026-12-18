@@ -23,7 +23,8 @@ struct Format {
     prepare_job: fn(&Format, &mut Value) -> Result<()>,
     lora: bool,
     clip: bool,
-    verified: bool,
+    // Name only the variant actually imported and run on Android.
+    verified_on: Option<&'static str>,
 }
 
 const FORMATS: &[Format] = &[
@@ -34,7 +35,7 @@ const FORMATS: &[Format] = &[
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
-        verified: true,
+        verified_on: Some("単体モデル"),
         parts: &[Part {
             role: "base",
             title: "単体モデル",
@@ -48,11 +49,11 @@ const FORMATS: &[Format] = &[
     Format {
         id: "anima",
         name: "Anima",
-        instructions: "本体・画像用Qwen3・VAEを選びます。会話用のGGUFは使えません。",
+        instructions: "本体・画像用Qwen3・VAEを選びます。会話用のGGUFは使えません。Aesthetic v1.1は未検証です。",
         prepare_job: stable_diffusion_cpp,
         lora: false,
         clip: false,
-        verified: false,
+        verified_on: Some("Base v1.0"),
         parts: &[
             Part {
                 role: "base",
@@ -228,7 +229,8 @@ pub fn id(model: &Value) -> &str {
 
 pub fn catalog() -> Value {
     Value::Array(FORMATS.iter().map(|f|json!({
-        "id":f.id, "name":f.name, "instructions":f.instructions, "verified":f.verified, "clip":f.clip, "lora":f.lora,
+        "id":f.id, "name":f.name, "instructions":f.instructions, "verifiedOn":f.verified_on,
+        "clip":f.clip, "lora":f.lora,
         "parts":f.parts.iter().map(|p|json!({"role":p.role,"title":p.title,"example":p.example,
             "suffix":suffix(p.role)})).collect::<Vec<_>>()
     })).collect())

@@ -23,7 +23,11 @@
 }
 .methodChoices {
   flex-wrap: wrap;
+  align-items: stretch;
   margin: 0 -4px;
+}
+.methodChoices small span {
+  display: inline-block;
 }
 .methodChoices button {
   flex: 1 1 96px;

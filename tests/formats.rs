@@ -141,6 +141,52 @@ fn fake(path: &Path, which: &str) -> u64 {
     size
 }
 #[test]
+fn picker_storage_and_generation_agree_for_each_format() {
+    use std::collections::HashSet;
+
+    let catalog = image_formats::catalog();
+    let mut ids = HashSet::new();
+    for format in catalog.as_array().unwrap() {
+        let id = format["id"].as_str().unwrap();
+        assert!(
+            !id.is_empty() && ids.insert(id),
+            "duplicate or empty format {id}"
+        );
+        let model = json!({"id":ID, "imageFormat":id});
+        let parts = format["parts"].as_array().unwrap();
+        let paths = image_formats::paths(Path::new("models"), &model).unwrap();
+        let mut job = json!({});
+        image_formats::bind(&mut job, &model).unwrap();
+        let inputs = job["imageInputs"].as_array().unwrap();
+        assert_eq!(parts.len(), paths.len());
+        assert_eq!(parts.len(), inputs.len());
+        assert_eq!(parts[0]["role"], "base");
+        let (mut roles, mut options) = (HashSet::new(), HashSet::new());
+        for ((part, path), input) in parts.iter().zip(paths).zip(inputs) {
+            let role = part["role"].as_str().unwrap();
+            // ImageImport checks the slot before opening the system picker.
+            assert!((1..=16).contains(&role.len()) && role.bytes().all(|b| b.is_ascii_lowercase()));
+            assert!(roles.insert(role), "duplicate role {id}/{role}");
+            let suffix = if role == "base" {
+                ".model".into()
+            } else {
+                format!(".model.{role}")
+            };
+            assert_eq!(part["suffix"], suffix);
+            assert_eq!(path, Path::new("models").join(format!("{ID}{suffix}")));
+            assert_eq!(input["suffix"], suffix);
+            assert_eq!(input["title"], part["title"]);
+            let option = input["option"].as_str().unwrap();
+            assert!(
+                !option.is_empty() && options.insert(option),
+                "invalid binding {id}/{role}"
+            );
+        }
+    }
+    assert!(ids.contains("sd15") && ids.contains("anima"));
+}
+
+#[test]
 fn identify_roles_and_check_length() {
     for role in ["sd15", "base", "encoder", "vae"] {
         let (raw, n) = fixture(role);

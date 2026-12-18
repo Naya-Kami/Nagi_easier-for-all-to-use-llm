@@ -104,6 +104,8 @@ Android 9（API 28）以上を対象にしたオフラインのチャット・�
 
 `src/image_formats.rs` の `FORMATS` に方式 ID、表示名、必要な部品、識別・検証関数、エンジンへの割り当て、LoRA/CLIP の可否を登録します。登録画面、容量計算、保存・削除、生成ジョブが同じ定義を使います。旧単体モデルは方式情報がない場合に限り SD 1.5 として扱います。
 
+部品の先頭は `base` とし、各部品に 1～16 字の英小文字で異なる役割名を付けます。`cargo test --locked --test formats` で、登録欄、保存先、推論の入力が全方式で一致することを確認できます。SDXL や FLUX を追加するときは `unsupported` の該当判定を新しい方式の識別関数に移し、既存方式と見分けられるテストを追加します。
+
 `src/tensors.rs` は Safetensors の構造を検査し、`ImageImport.java` は端末の選択結果を部品ごとに管理します。`Inference.java` と `native/image_options.h` は `stable-diffusion.cpp`（`master-1254-25168e5`）の C API へ渡します。新しい入力や別エンジンが要る場合は、ネイティブ側の許可リストと処理も追加します。登録・生成に成功するまで `verified` は false のままにしてください。判定のみの SDXL、FLUX は生成候補に含みません。
 
 ## Linux x86-64 でのビルド
@@ -193,7 +195,7 @@ NAGI_AUTO=1 NAGI_PROMPT='a single bright red apple on a plain white background' 
 
 ## 検証結果
 
-- Rust の通常テスト 24 件、Clippy、Java のヘッダー検査・ダウンロード再開、Chromium の登録・改名・再読み込みと画面サイズのテストに合格。モデルの構成違い、欠落、破損、分割モデルの削除と復旧を含みます。
+- Rust の通常テスト 25 件、Clippy、Java のヘッダー検査・ダウンロード再開、Chromium の登録・改名・再読み込みと画面サイズのテストに合格。モデルの構成違い、欠落、破損、分割モデルの削除と復旧を含みます。
 - Linux x86_64 で SD 1.5 の実モデルから 256 × 256 px の画像を生成しました。Android 9 x86_64 エミュレーターでは旧版から更新後、同モデルの FP16 版を標準のファイル選択画面から登録し、アプリで生成・表示・PNG 保存まで確認しました。
 - Android での確認条件は `cat`、256 × 256 px、4ステップ、CFG 1、シード 717533817、自動サンプラーです。PNG は 133,689 バイトです。描写は抽象的で猫の形は不明瞭です。生成経路を調べるための最小設定で、画質の推奨設定ではありません。
 - 同じ FP16 の重み・シード・設定で Linux の CPU でも生成し、Android の PNG と比較しました。画素値の正規化 RMSE は 0.00128 でした。Linux で `a close up photo of a cute orange tabby cat`、384 × 384 px、16ステップ、CFG 7、シード 123 にすると猫の顔を確認できました。小さな画像で形が崩れる場合は、サイズとステップ数を上げてください。

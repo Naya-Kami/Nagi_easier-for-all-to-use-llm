@@ -65,7 +65,7 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 2. 「モデル本体」を押して端末のファイルを選びます。Safetensors のヘッダーを読み、テンソル名と形状から方式を判定します。自動判定できない場合は方式を選んで再確認できます。手動選択でも検証は省略されません。
 3. 分割モデル（SD 3.5・FLUX.1・FLUX.2 Klein・Z-Image・Chroma・Anima・Qwen-Image）は各部品の `.safetensors` を選びます。画像用 Qwen3 / Qwen2.5-VL は画像モデル用の部品です。チャット用の GGUF とは別に用意してください。
    - **共有部品（VAE・テキストエンコーダ）のダウンロード**: 4B 版・デスクトップ版では、各部品欄から Hugging Face の公開・非ゲート版（固定コミット・SHA-256 検証・中断再開・ハードリンク再利用対応）を直接取得できます。Git や APK には重み本体を同梱せず、Nagi-Lite には表示しません。不要になった共有部品は「モデル管理」から削除できます。
-   - **収録プリセット**: VAE（検閲機能なし）は `ae.safetensors` / `flux2-vae.safetensors` / `qwen_image_vae.safetensors`、テキストエンコーダは `clip_l` / `clip_g` / `t5xxl_fp8` / `qwen_3_06b_base` / `qwen_3_4b`（標準＋Heretic 無検閲版 `BennyDaBall/Qwen3-4b-Z-Image-Turbo-AbliteratedV1`）/ `qwen_3_8b` / `qwen_2.5_vl_7b`（FP8 標準＋BF16 Heretic 無検閲版 `martossien/qwen_2.5_vl_7b_uncensored_comfy_ready`）です。
+   - **収録プリセット**: VAE（検閲機能なし）は `ae.safetensors` / `flux2-vae.safetensors` / `qwen_image_vae.safetensors`、テキストエンコーダは `clip_l` / `clip_g` / `t5xxl_fp8` / `qwen_3_06b_base` / `qwen_3_4b`（標準＋Heretic 無検閲版 `BennyDaBall/Qwen3-4b-Z-Image-Turbo-AbliteratedV1`）/ `qwen_3_8b`（8.19 GB FP8 無検閲版・FP8 標準版＋16.38 GB BF16 標準版）/ `qwen_2.5_vl_7b`（FP8 標準＋BF16 Heretic 無検閲版 `martossien/qwen_2.5_vl_7b_uncensored_comfy_ready`）です。
 4. 表示名と合計容量を確認し「登録して使う」を押します。アプリ内のコピー用に、元ファイルとは別に合計サイズと 64 MB 以上の空きが必要です（ダウンロード済みの共有部品は同一ファイルシステム上でハードリンクし、追加容量を消費しません）。指定の Anima 3個は合計約 5.63 GB です。画像保存用の空きも確保してください。
 5. 生成設定を開き、画質とサイズを選んで「設定を保存」します。入力欄に英語などで絵の内容を入力し、↑ を押します。まずは 256 × 256 px の「下書き」で動作を確認できます。CPU で推論するため、端末のメモリや設定によって生成できない場合があります。
 

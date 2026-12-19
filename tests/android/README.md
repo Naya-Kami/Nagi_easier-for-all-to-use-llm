@@ -50,11 +50,12 @@ python3 tests/android/invalid_files.py build/invalid-images
 | 自動判定で Anima 本体だけを指定 | エンコーダと VAE が未選択 |
 | エンコーダの欄で ChatOnly.gguf を選択 | 会話用 GGUF と画像モデルの違いを案内 |
 | 本体に Broken.safetensors を選択 | ヘッダー不正またはファイル不完全 |
-| 本体に SDXL.safetensors を選択 | SDXL が未対応 |
+| 本体に SDXL.safetensors を選択 | SDXL の構成不足・UNet 入力層エラー |
+| 本体に VideoModel.safetensors を選択 | 動画生成モデルが未対応 |
 | 本体に Unknown.safetensors を選択 | 方式の選択を促し、選択後に構成の不一致を案内 |
 
 どの場合も「登録して使う」が無効で、余分なコピーや生成が始まらないことを確認する。
-スクリプトが出力する4個はヘッダー検査用の合成データ。生成テストには実際のモデルを使う。
+スクリプトが出力する5個はヘッダー検査用の合成データ。生成テストには実際のモデルを使う。
 
 ## x86_64 エミュレーターでの計算チェック
 

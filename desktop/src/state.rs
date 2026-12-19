@@ -1,0 +1,731 @@
+use crate::{download, inference, inspect, platform};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::Child;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+const MAX_BYTES: u64 = 32 * 1024 * 1024 * 1024;
+
+struct SinglePick {
+    path: PathBuf,
+    name: String,
+    size: u64,
+}
+
+struct ImageSelection {
+    path: PathBuf,
+    token: String,
+    name: String,
+    matches: HashSet<String>,
+    issues: Value,
+    size: u64,
+}
+
+pub struct SseHub {
+    clients: Mutex<Vec<Sender<String>>>,
+    pub active_count: AtomicUsize,
+    pub ever_connected: AtomicBool,
+    pub last_zero_at: Mutex<Option<Instant>>,
+}
+
+impl SseHub {
+    pub fn new() -> Self {
+        Self {
+            clients: Mutex::new(Vec::new()),
+            active_count: AtomicUsize::new(0),
+            ever_connected: AtomicBool::new(false),
+            last_zero_at: Mutex::new(Some(Instant::now())),
+        }
+    }
+
+    pub fn subscribe(&self) -> (mpsc::Receiver<String>, usize) {
+        let (tx, rx) = mpsc::channel();
+        self.clients.lock().unwrap().push(tx);
+        self.ever_connected.store(true, Ordering::Relaxed);
+        let n = self.active_count.fetch_add(1, Ordering::Relaxed) + 1;
+        *self.last_zero_at.lock().unwrap() = None;
+        (rx, n)
+    }
+
+    pub fn disconnect(&self) {
+        let prev = self.active_count.fetch_sub(1, Ordering::Relaxed);
+        if prev <= 1 {
+            *self.last_zero_at.lock().unwrap() = Some(Instant::now());
+        }
+    }
+
+    pub fn emit(&self, event: &str, data: Value) {
+        let msg = format!("event: {event}\ndata: {data}\n\n");
+        let mut guard = self.clients.lock().unwrap();
+        guard.retain(|tx| tx.send(msg.clone()).is_ok());
+    }
+}
+
+pub struct AppState {
+    pub data_dir: PathBuf,
+    pub exe_dir: PathBuf,
+    pub auth_token: String,
+    pub disk_lock: Mutex<()>,
+    pub hub: SseHub,
+
+    single_pick: Mutex<Option<SinglePick>>,
+    image_slots: Mutex<HashMap<String, ImageSelection>>,
+
+    transfer_active: AtomicBool,
+    transfer_cancelled: Arc<AtomicBool>,
+    transfer_child: Arc<Mutex<Option<Child>>>,
+
+    inference_running: Arc<AtomicBool>,
+    inference_cancelled: Arc<AtomicBool>,
+    inference_child: Arc<Mutex<Option<Child>>>,
+}
+
+impl AppState {
+    pub fn new(data_dir: PathBuf, exe_dir: PathBuf, auth_token: String) -> Self {
+        let state = Self {
+            data_dir,
+            exe_dir,
+            auth_token,
+            disk_lock: Mutex::new(()),
+            hub: SseHub::new(),
+            single_pick: Mutex::new(None),
+            image_slots: Mutex::new(HashMap::new()),
+            transfer_active: AtomicBool::new(false),
+            transfer_cancelled: Arc::new(AtomicBool::new(false)),
+            transfer_child: Arc::new(Mutex::new(None)),
+            inference_running: Arc::new(AtomicBool::new(false)),
+            inference_cancelled: Arc::new(AtomicBool::new(false)),
+            inference_child: Arc::new(Mutex::new(None)),
+        };
+        state.startup_recover();
+        state
+    }
+
+    pub fn busy(&self) -> bool {
+        self.transfer_active.load(Ordering::Relaxed)
+            || self.inference_running.load(Ordering::Relaxed)
+    }
+
+    pub fn cancel_transfer(&self) {
+        self.transfer_cancelled.store(true, Ordering::Relaxed);
+        if let Some(c) = self.transfer_child.lock().unwrap().as_mut() {
+            let _ = c.kill();
+        }
+    }
+
+    pub fn cancel_inference(&self) {
+        self.inference_cancelled.store(true, Ordering::Relaxed);
+        if let Some(c) = self.inference_child.lock().unwrap().as_mut() {
+            let _ = c.kill();
+        }
+    }
+
+    fn startup_recover(&self) {
+        let _g = self.disk_lock.lock().unwrap();
+        let _ = fs::create_dir_all(&self.data_dir);
+        if let Ok(entries) = fs::read_dir(&self.data_dir) {
+            let mut adding_markers = Vec::new();
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.ends_with(".importing") && name.len() == 46 {
+                    let _ = fs::remove_file(entry.path());
+                } else if name.ends_with(".adding") && name.len() == 43 {
+                    adding_markers.push(entry.path());
+                }
+            }
+            if !adding_markers.is_empty() {
+                if let Ok(st) = nagi::execute(&self.data_dir, json!({"op": "storage", "fourB": true})) {
+                    let mut saved = HashSet::new();
+                    if let Some(models) = st["models"].as_array() {
+                        for m in models {
+                            if let Some(id) = m["id"].as_str() {
+                                saved.insert(id.to_string());
+                            }
+                        }
+                    }
+                    for marker in adding_markers {
+                        let mname = marker.file_name().unwrap().to_string_lossy();
+                        let id = &mname[..36];
+                        if !saved.contains(id) {
+                            let prefix = format!("{id}.model");
+                            let mut all_ok = true;
+                            if let Ok(files) = fs::read_dir(&self.data_dir) {
+                                for f in files.flatten() {
+                                    let fnm = f.file_name().to_string_lossy().into_owned();
+                                    if fnm == prefix || fnm.starts_with(&(prefix.clone() + ".")) {
+                                        if fs::remove_file(f.path()).is_err() {
+                                            all_ok = false;
+                                        }
+                                    }
+                                }
+                            }
+                            if !all_ok {
+                                continue;
+                            }
+                        }
+                        let _ = fs::remove_file(marker);
+                    }
+                }
+            }
+        }
+    }
+
+    fn call_core(&self, mut obj: Value) -> Result<Value, String> {
+        let op = obj["op"].as_str().unwrap_or("").to_string();
+        obj["fourB"] = json!(true);
+        obj["lite"] = json!(false);
+        obj["verifyFiles"] = json!(true);
+        let free = platform::free_disk_space(&self.data_dir);
+        if op == "storage" || op == "menu" {
+            let partial = download::partial_path(&self.data_dir);
+            let bytes = fs::metadata(partial).map(|m| m.len()).unwrap_or(0);
+            obj["setup"] = json!({
+                "total": download::BYTES,
+                "bytes": bytes,
+                "free": free,
+                "reserve": download::RESERVE,
+                "ram": platform::total_ram(),
+            });
+        }
+        if op == "storage" {
+            obj["free"] = json!(free);
+        }
+        nagi::execute(&self.data_dir, obj).map_err(|s| s.to_string())
+    }
+
+    fn copy_with_progress(
+        &self,
+        src: &Path,
+        dst: &Path,
+        offset: u64,
+        total: u64,
+        expected: Option<u64>,
+    ) -> Result<u64, String> {
+        let mut input = File::open(src)
+            .map_err(|_| "ファイルを開けません。端末内のファイルをご確認ください。".to_string())?;
+        let mut out = File::create(dst)
+            .map_err(|_| "ファイルを保存できません。空き容量をご確認ください。".to_string())?;
+        let mut buf = vec![0u8; download::BLOCK];
+        let mut copied = 0u64;
+        let mut last_report = Instant::now();
+        self.hub.emit(
+            "progress",
+            json!({"done": offset, "total": total, "verifying": false}),
+        );
+        loop {
+            if self.transfer_cancelled.load(Ordering::Relaxed) {
+                return Err("コピーを中止しました".to_string());
+            }
+            let n = input
+                .read(&mut buf)
+                .map_err(|_| "ファイルを読み込めませんでした。".to_string())?;
+            if n == 0 {
+                break;
+            }
+            copied += n as u64;
+            if copied > MAX_BYTES {
+                return Err("ファイルが大きすぎます。".to_string());
+            }
+            out.write_all(&buf[..n])
+                .map_err(|_| "ファイルを保存できません。空き容量をご確認ください。".to_string())?;
+            if last_report.elapsed().as_millis() >= 120 {
+                self.hub.emit(
+                    "progress",
+                    json!({"done": offset + copied, "total": total, "verifying": false}),
+                );
+                last_report = Instant::now();
+            }
+        }
+        out.flush()
+            .map_err(|_| "ファイルを保存できません。空き容量をご確認ください。".to_string())?;
+        if let Some(exp) = expected {
+            if copied != exp {
+                return Err("ファイルが途中で切れています。再取得してください。".to_string());
+            }
+        }
+        self.hub.emit(
+            "progress",
+            json!({"done": offset + copied, "total": total, "verifying": true}),
+        );
+        Ok(copied)
+    }
+
+    fn emit_progress(&self, done: u64, total: u64, verifying: bool) {
+        self.hub.emit(
+            "progress",
+            json!({"done": done, "total": total, "verifying": verifying}),
+        );
+    }
+
+    pub fn perform(self: &Arc<Self>, raw: &str) -> Value {
+        match self.perform_inner(raw) {
+            Ok(v) => v,
+            Err(msg) => json!({"failure": msg}),
+        }
+    }
+
+    fn perform_inner(self: &Arc<Self>, raw: &str) -> Result<Value, String> {
+        let mut a: Value =
+            serde_json::from_str(raw).map_err(|_| "操作を完了できませんでした。".to_string())?;
+        let op = a["op"]
+            .as_str()
+            .ok_or_else(|| "操作を完了できませんでした。".to_string())?
+            .to_string();
+
+        if self.transfer_active.load(Ordering::Relaxed) && op != "haptic" {
+            return Err("ファイルの保存が終わるまでお待ちください。".to_string());
+        }
+
+        match op.as_str() {
+            "haptic" | "copy" => return Ok(json!({})),
+            "stop" => {
+                self.cancel_inference();
+                return Ok(json!({}));
+            }
+            "discard4B" => {
+                let p = download::partial_path(&self.data_dir);
+                let _g = self.disk_lock.lock().unwrap();
+                download::discard(&p)?;
+                return Ok(json!({}));
+            }
+            "download4B" => {
+                if self.inference_running.load(Ordering::Relaxed) {
+                    return Err("現在は取得できません。".to_string());
+                }
+                return self.run_transfer(true, a);
+            }
+            "register" | "registerLora" => {
+                if self.inference_running.load(Ordering::Relaxed) {
+                    return Err("生成を停止してから追加してください。".to_string());
+                }
+                return self.run_transfer(false, a);
+            }
+            "pick" => {
+                let slot = a["slot"].as_str().unwrap_or("").to_string();
+                let filter = if slot.is_empty() {
+                    None
+                } else {
+                    Some("safetensors")
+                };
+                let title = if slot.is_empty() {
+                    "モデル・LoRAを選択"
+                } else {
+                    "画像モデルのファイルを選択"
+                };
+                let Some(path) = platform::pick_open_file(title, filter)? else {
+                    return Ok(json!({"cancelled": true}));
+                };
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .filter(|n| !n.is_empty())
+                    .ok_or_else(|| "ファイル名を取得できません。".to_string())?
+                    .to_string();
+                let size = fs::metadata(&path)
+                    .map_err(|_| "ファイル情報を取得できません。".to_string())?
+                    .len();
+                let free = platform::free_disk_space(&self.data_dir);
+                let mut item = json!({
+                    "file": name,
+                    "size": size,
+                    "free": free,
+                    "reserve": download::RESERVE,
+                });
+                if !slot.is_empty() {
+                    if !slot.bytes().all(|b| b.is_ascii_lowercase()) || slot.len() > 16 {
+                        return Err("選択欄を確認してください。".to_string());
+                    }
+                    let (header, len) = inspect::read_safetensors_header(&path)?;
+                    let probe = nagi::image_formats::probe(&header, Some(len))
+                        .map_err(|e| e.to_string())?;
+                    let mut matches = HashSet::new();
+                    if let Some(list) = probe["matches"].as_array() {
+                        for entry in list {
+                            let f = entry["format"].as_str().unwrap_or("");
+                            let r = entry["role"].as_str().unwrap_or("");
+                            if !f.is_empty() && !r.is_empty() {
+                                matches.insert(format!("{f}:{r}"));
+                            }
+                        }
+                    }
+                    if matches.is_empty() {
+                        let f = probe["format"].as_str().unwrap_or("");
+                        let r = probe["role"].as_str().unwrap_or("");
+                        if !f.is_empty() && !r.is_empty() {
+                            matches.insert(format!("{f}:{r}"));
+                        }
+                    }
+                    let token = platform::uuid_v4();
+                    item["size"] = json!(probe["size"].as_u64().unwrap_or(size));
+                    item["probe"] = probe.clone();
+                    item["token"] = json!(token);
+                    let sel = ImageSelection {
+                        path,
+                        token,
+                        name,
+                        matches,
+                        issues: probe["issues"].clone(),
+                        size: item["size"].as_u64().unwrap_or(size),
+                    };
+                    self.image_slots.lock().unwrap().insert(slot, sel);
+                } else {
+                    *self.single_pick.lock().unwrap() = Some(SinglePick { path, name, size });
+                }
+                return Ok(item);
+            }
+            "export" => {
+                let id = a["id"]
+                    .as_str()
+                    .ok_or_else(|| "画像を保存できませんでした。".to_string())?;
+                if id.len() != 36
+                    || !id
+                        .bytes()
+                        .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-'))
+                {
+                    return Err("画像を保存できませんでした。".to_string());
+                }
+                let src = self.data_dir.join(format!("{id}.img"));
+                if !src.is_file() {
+                    return Err("保存する画像が見つかりませんでした。".to_string());
+                }
+                let default_name = format!("Nagi-{}.png", &id[..8]);
+                let Some(dest) = platform::pick_save_png(&default_name)? else {
+                    return Ok(json!({"cancelled": true}));
+                };
+                fs::copy(&src, &dest)
+                    .map_err(|_| "画像を保存できませんでした。".to_string())?;
+                return Ok(json!({}));
+            }
+            "send" => {
+                if self.inference_running.load(Ordering::Relaxed) {
+                    return Err("生成中です。".to_string());
+                }
+                let id = platform::uuid_v4();
+                let now = SystemTime::now()
+                    .duration_since(UNIX_EPOCH)
+                    .map(|d| d.as_millis() as u64)
+                    .unwrap_or(0);
+                a["id"] = json!(id);
+                a["time"] = json!(now);
+
+                let out = {
+                    let _g = self.disk_lock.lock().unwrap();
+                    self.call_core(a)?
+                };
+                if let Some(job) = out.get("job").cloned() {
+                    if self
+                        .inference_running
+                        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+                        .is_err()
+                    {
+                        return Err("生成中です。".to_string());
+                    }
+                    self.inference_cancelled.store(false, Ordering::Relaxed);
+                    let me = Arc::clone(self);
+                    let entry_id = id;
+                    std::thread::spawn(move || {
+                        let handles = inference::RunnerHandles {
+                            active_child: Arc::clone(&me.inference_child),
+                            cancelled: Arc::clone(&me.inference_cancelled),
+                        };
+                        inference::run_job(
+                            &me.data_dir,
+                            &me.exe_dir,
+                            &entry_id,
+                            job,
+                            &me.disk_lock,
+                            handles,
+                            |eid, code, text| {
+                                me.hub.emit(
+                                    "stream",
+                                    json!({"id": eid, "code": code, "text": text}),
+                                );
+                            },
+                            |raw_done| {
+                                me.inference_running.store(false, Ordering::SeqCst);
+                                me.hub.emit("done", json!({"raw": raw_done}));
+                            },
+                        );
+                    });
+                }
+                return Ok(out);
+            }
+            "menu" | "favorite" | "load" | "history" | "rename" | "open" | "new" | "remove"
+            | "settings" | "storage" | "select" => {
+                let _g = self.disk_lock.lock().unwrap();
+                return self.call_core(a);
+            }
+            "forget" | "renameModel" | "setLoras" | "forgetLora" | "disableBuiltin"
+            | "restoreBuiltin" => {
+                if self.inference_running.load(Ordering::Relaxed) {
+                    return Err("生成を停止してからモデルを管理してください。".to_string());
+                }
+                let _g = self.disk_lock.lock().unwrap();
+                return self.call_core(a);
+            }
+            _ => return Err("操作を完了できませんでした。".to_string()),
+        }
+    }
+
+    fn run_transfer(self: &Arc<Self>, download_4b: bool, a: Value) -> Result<Value, String> {
+        if self
+            .transfer_active
+            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+            .is_err()
+        {
+            return Err("ファイルの保存が終わるまでお待ちください。".to_string());
+        }
+        self.transfer_cancelled.store(false, Ordering::Relaxed);
+        let res = self.execute_transfer(download_4b, a);
+        self.transfer_active.store(false, Ordering::SeqCst);
+        res
+    }
+
+    fn execute_transfer(self: &Arc<Self>, download_4b: bool, mut a: Value) -> Result<Value, String> {
+        let image = a["type"].as_str() == Some("image");
+        let lora = a["op"].as_str() == Some("registerLora");
+        let id = platform::uuid_v4();
+
+        if image && !lora && !download_4b {
+            return self.install_image_model(a, &id);
+        }
+
+        let stage = if download_4b {
+            download::partial_path(&self.data_dir)
+        } else {
+            self.data_dir.join(format!("{id}.importing"))
+        };
+        let target = self
+            .data_dir
+            .join(format!("{id}.{}", if lora { "lora" } else { "model" }));
+        let mut keep = false;
+
+        let attempt = (|| -> Result<Value, String> {
+            let file_name: String;
+            if download_4b {
+                let free = platform::free_disk_space(&self.data_dir);
+                let me = Arc::clone(self);
+                download::fetch(
+                    &stage,
+                    free,
+                    Arc::clone(&self.transfer_cancelled),
+                    Arc::clone(&self.transfer_child),
+                    move |done, total, ver| me.emit_progress(done, total, ver),
+                )?;
+                a = json!({
+                    "op": "register",
+                    "name": "Qwen3.5 4B",
+                    "type": "chat",
+                    "newChat": a["newChat"].as_bool().unwrap_or(true),
+                    "downloaded": true,
+                });
+                file_name = "Qwen3.5-4B-Q4_K_M.gguf".to_string();
+            } else {
+                let pick = self
+                    .single_pick
+                    .lock()
+                    .unwrap()
+                    .take()
+                    .ok_or_else(|| "ファイルを選択してください。".to_string())?;
+                let ext = if image { ".safetensors" } else { ".gguf" };
+                if !pick.name.to_ascii_lowercase().ends_with(ext) {
+                    return Err(format!("{ext} ファイルを選んでください。"));
+                }
+                let free = platform::free_disk_space(&self.data_dir);
+                download::check_space(free, pick.size)?;
+                self.copy_with_progress(&pick.path, &stage, 0, pick.size, Some(pick.size))?;
+                file_name = pick.name;
+            }
+
+            if self.transfer_cancelled.load(Ordering::Relaxed) {
+                return Err(if download_4b {
+                    "取得を一時停止しました"
+                } else {
+                    "コピーを中止しました"
+                }
+                .to_string());
+            }
+
+            let preferred = inspect::inspect_model_file(&stage, image, lora)?;
+            if download_4b && !preferred {
+                return Err("Qwen3.5 4B を確認できませんでした。".to_string());
+            }
+            if self.transfer_cancelled.load(Ordering::Relaxed) {
+                return Err(if download_4b {
+                    "取得を一時停止しました"
+                } else {
+                    "コピーを中止しました"
+                }
+                .to_string());
+            }
+
+            let _g = self.disk_lock.lock().unwrap();
+            fs::rename(&stage, &target)
+                .map_err(|_| "ファイルを保存できませんでした。".to_string())?;
+            let final_size = fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
+            a["id"] = json!(id);
+            a["size"] = json!(final_size);
+            a["preferred"] = json!(preferred);
+            a["fileName"] = json!(file_name);
+            let st = self.call_core(a)?;
+            keep = st.get("failure").is_none();
+            Ok(st)
+        })();
+
+        if !keep {
+            if target.exists() {
+                if !download_4b || fs::rename(&target, &stage).is_err() {
+                    let _ = fs::remove_file(&target);
+                }
+            }
+            if !download_4b {
+                let _ = fs::remove_file(&stage);
+            }
+        }
+        attempt
+    }
+
+    fn install_image_model(self: &Arc<Self>, request: Value, id: &str) -> Result<Value, String> {
+        let catalog = nagi::image_formats::catalog();
+        let kind = request["imageFormat"]
+            .as_str()
+            .ok_or_else(|| "画像の方式を選んでください。".to_string())?;
+        let parts = catalog
+            .as_array()
+            .and_then(|arr| arr.iter().find(|f| f["id"].as_str() == Some(kind)))
+            .and_then(|f| f["parts"].as_array())
+            .ok_or_else(|| "画像の方式を選んでください。".to_string())?;
+
+        let tokens = request["tokens"]
+            .as_object()
+            .ok_or_else(|| "必要なファイルを選択してください。".to_string())?;
+
+        struct PlannedPart {
+            title: String,
+            name: String,
+            src: PathBuf,
+            dst: PathBuf,
+            size: u64,
+        }
+
+        let slots_guard = self.image_slots.lock().unwrap();
+        let mut meta = serde_json::Map::new();
+        let mut total = 0u64;
+        let mut planned = Vec::with_capacity(parts.len());
+
+        for part in parts {
+            let role = part["role"].as_str().unwrap_or("");
+            let title = part["title"].as_str().unwrap_or("ファイル");
+            let suffix = part["suffix"].as_str().unwrap_or("");
+            let item = slots_guard
+                .get(role)
+                .filter(|sel| tokens.get(role).and_then(|v| v.as_str()) == Some(sel.token.as_str()))
+                .ok_or_else(|| format!("{title}を選択してください。"))?;
+
+            if !item.matches.is_empty() && !item.matches.contains(&format!("{kind}:{role}")) {
+                return Err(format!("{title}のファイルが一致しません。"));
+            }
+            if let Some(msg) = item.issues.get(kind).and_then(|v| v.as_str()) {
+                return Err(msg.to_string());
+            }
+            if item.matches.is_empty() && role != "base" {
+                return Err(format!("{title}の構成を確認できません。"));
+            }
+            meta.insert(
+                role.to_string(),
+                json!({"fileName": item.name, "size": item.size}),
+            );
+            total = total
+                .checked_add(item.size)
+                .ok_or_else(|| "ファイルサイズが大きすぎます。".to_string())?;
+            planned.push(PlannedPart {
+                title: title.to_string(),
+                name: item.name.clone(),
+                src: item.path.clone(),
+                dst: self.data_dir.join(format!("{id}{suffix}")),
+                size: item.size,
+            });
+        }
+        drop(slots_guard);
+
+        let free = platform::free_disk_space(&self.data_dir);
+        download::check_space(free, total)?;
+
+        let marker = self.data_dir.join(format!("{id}.adding"));
+        fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&marker)
+            .map_err(|_| "保存準備に失敗しました。".to_string())?;
+
+        let mut keep = false;
+        let attempt = (|| -> Result<Value, String> {
+            let mut copied = 0u64;
+            for p in &planned {
+                if self.transfer_cancelled.load(Ordering::Relaxed) {
+                    return Err("コピーを中止しました".to_string());
+                }
+                match self.copy_with_progress(&p.src, &p.dst, copied, total, Some(p.size)) {
+                    Ok(n) => copied += n,
+                    Err(e) if e.contains("中止") => return Err(e),
+                    Err(e) if e.contains("途中で切れて") => {
+                        return Err(format!(
+                            "{}（{}）が途中で切れています。ファイルを再取得してください。",
+                            p.title, p.name
+                        ));
+                    }
+                    Err(_) => {
+                        return Err(format!(
+                            "{}（{}）のコピーに失敗しました。元ファイルと空き容量をご確認ください。",
+                            p.title, p.name
+                        ));
+                    }
+                }
+            }
+            if self.transfer_cancelled.load(Ordering::Relaxed) {
+                return Err("コピーを中止しました".to_string());
+            }
+            let base_name = planned
+                .first()
+                .map(|p| p.name.clone())
+                .unwrap_or_default();
+            let reg = json!({
+                "op": "register",
+                "id": id,
+                "type": "image",
+                "imageFormat": kind,
+                "files": Value::Object(meta),
+                "fileName": base_name,
+                "name": request["name"],
+                "size": total,
+                "newChat": request["newChat"].as_bool().unwrap_or(false),
+            });
+            let _g = self.disk_lock.lock().unwrap();
+            let st = self.call_core(reg)?;
+            keep = st.get("failure").is_none();
+            if keep {
+                self.image_slots.lock().unwrap().clear();
+            }
+            Ok(st)
+        })();
+
+        let mut cleaned = true;
+        if !keep {
+            for p in &planned {
+                if p.dst.exists() && fs::remove_file(&p.dst).is_err() {
+                    cleaned = false;
+                }
+            }
+        }
+        if cleaned {
+            let _ = fs::remove_file(&marker);
+        }
+        attempt
+    }
+}

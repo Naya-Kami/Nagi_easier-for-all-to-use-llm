@@ -16,20 +16,26 @@ using NagiImageInputs = std::vector<std::pair<std::string, std::string>>;
 inline bool bindImageInputs(sd_opt_t* model, const NagiImageInputs& inputs) {
     if (!model || inputs.empty()) return false;
     bool haveBase = false;
+    std::vector<std::string> seen;
     for (const auto& part : inputs) {
         const auto& key = part.first;
+        if (std::find(seen.begin(), seen.end(), key) != seen.end()) return false;
+        seen.push_back(key);
         if (key == "model_path" || key == "diffusion_model_path") {
             if (haveBase) return false;
             haveBase = true;
-        } else if (key != "llm_path" && key != "vae_path") return false;
+        } else if (key != "clip_l_path" && key != "clip_g_path" && key != "t5xxl_path" &&
+                   key != "llm_path" && key != "vae_path") {
+            return false;
+        }
         if (part.second.empty() || sd_opt_set_string(model, key.c_str(), part.second.c_str()))
             return false;
     }
     return haveBase;
 }
 
-// stable-diffusion.cpp aligns SD 1.5 dimensions to the nearest multiple of
-// 64. Round up instead, then take a centered crop without stretching pixels.
+// stable-diffusion.cpp aligns dimensions to each architecture's multiple
+// (up to 64 for UNet models). Round up to 64, then take a centered crop.
 struct NagiPicture {
     int width, height, steps, seed, clipSkip;
     float cfg;

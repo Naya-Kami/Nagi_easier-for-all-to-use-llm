@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "$(uname -s)" != "Darwin" ]]; then
+  echo "desktop/build-macos.sh must be run on macOS." >&2
+  exit 1
+fi
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VERSION="1.5.0"
+ARCH="$(uname -m)"
+ENGINES="${ENGINES:-$ROOT/build/engines-src}"
+BUILD_DIR="$ROOT/build/desktop/macos-$ARCH"
+STAGE_PARENT="$ROOT/build/release/macos"
+APP_BUNDLE="$STAGE_PARENT/Nagi.app"
+ARCHIVE="$STAGE_PARENT/Nagi-${VERSION}-macos-${ARCH}.zip"
+JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
+
+if [[ ! -d "$ENGINES/llama" || ! -d "$ENGINES/sd" ]]; then
+  "$ROOT/fetch-engines.sh"
+fi
+
+mkdir -p "$BUILD_DIR/llama" "$BUILD_DIR/sd" "$STAGE_PARENT"
+
+for engine in llama sd; do
+  cmake -S "$ROOT/desktop/native" -B "$BUILD_DIR/$engine" -G Ninja \
+    -DENGINE="$engine" \
+    -DENGINES="$ENGINES" \
+    -DCMAKE_BUILD_TYPE=Release
+  cmake --build "$BUILD_DIR/$engine" --target "nagi-$engine" -j"$JOBS"
+done
+
+cargo build --release --manifest-path "$ROOT/desktop/Cargo.toml" --target-dir "$ROOT/target"
+
+rm -rf "$APP_BUNDLE" "$ARCHIVE"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+
+cp "$ROOT/target/release/nagi" "$APP_BUNDLE/Contents/MacOS/nagi"
+cp "$BUILD_DIR/llama/nagi-llama" "$APP_BUNDLE/Contents/MacOS/nagi-llama"
+cp "$BUILD_DIR/sd/nagi-sd" "$APP_BUNDLE/Contents/MacOS/nagi-sd"
+strip -x "$APP_BUNDLE/Contents/MacOS/nagi" "$APP_BUNDLE/Contents/MacOS/nagi-llama" "$APP_BUNDLE/Contents/MacOS/nagi-sd" || true
+chmod 755 "$APP_BUNDLE/Contents/MacOS/nagi" "$APP_BUNDLE/Contents/MacOS/nagi-llama" "$APP_BUNDLE/Contents/MacOS/nagi-sd"
+
+cp "$ROOT/desktop/icon.svg" "$APP_BUNDLE/Contents/Resources/icon.svg"
+cp "$ROOT/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
+
+# Generate AppIcon.icns using QuickLook + sips + iconutil when available.
+ICONSET="$BUILD_DIR/AppIcon.iconset"
+rm -rf "$ICONSET"
+mkdir -p "$ICONSET"
+if command -v qlmanage >/dev/null 2>&1 && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
+  qlmanage -t -s 1024 -o "$BUILD_DIR" "$ROOT/desktop/icon.svg" >/dev/null 2>&1 || true
+  BASE_PNG="$BUILD_DIR/icon.svg.png"
+  if [[ -f "$BASE_PNG" ]]; then
+    for sz in 16 32 128 256 512; do
+      sips -z "$sz" "$sz" "$BASE_PNG" --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+      sz2=$((sz * 2))
+      sips -z "$sz2" "$sz2" "$BASE_PNG" --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
+    done
+    iconutil -c icns "$ICONSET" -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns" || true
+  fi
+fi
+
+cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>ja</string>
+  <key>CFBundleExecutable</key>
+  <string>nagi</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
+  <key>CFBundleIdentifier</key>
+  <string>jp.nagi.chat</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>Nagi</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>${VERSION}</string>
+  <key>CFBundleVersion</key>
+  <string>7</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>12.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>
+EOF
+
+if command -v codesign >/dev/null 2>&1; then
+  codesign --force --deep --sign - "$APP_BUNDLE"
+fi
+
+if command -v ditto >/dev/null 2>&1; then
+  ditto -c -k --keepParent "$APP_BUNDLE" "$ARCHIVE"
+else
+  (cd "$STAGE_PARENT" && zip -q -r "$ARCHIVE" "Nagi.app")
+fi
+
+echo "Built macOS app bundle: $APP_BUNDLE"
+echo "Built macOS archive: $ARCHIVE"

@@ -490,9 +490,13 @@ function registration(kind) {
       tabs(true) +
       '<label>モデルの種類</label><div class="choices"><button data-act="addChat" class="' +
       (!art ? 'active' : '') +
-      '">チャット</button><button data-act="addImage" class="' +
+      '">' +
+      icon('chat') +
+      'チャット</button><button data-act="addImage" class="' +
       (art ? 'active' : '') +
-      '">画像生成</button></div>' +
+      '">' +
+      icon('image') +
+      '画像生成</button></div>' +
       (art
         ? imageRegistration()
         : '<p class="hint">Qwen・Gemma・Llama・Mistralなどの会話用GGUF（単体）を選択してください。InstructのQ4がおすすめです。動作はモデルの形式と端末のメモリに依存します。</p>' +
@@ -772,7 +776,7 @@ function startCategory(kind) {
       '<span class="modelText"><strong>' +
       (chat ? 'チャットモデルを登録' : '画像モデルを登録') +
       '</strong><small>' +
-      (chat ? 'GGUF ファイル' : state.imageFormats.map(f=>esc(f.name)).join(' · ')) +
+      (chat ? 'GGUF ファイル' : imageFormatSummary()) +
       '</small></span>' +
       icon('plus') +
       '</button>';

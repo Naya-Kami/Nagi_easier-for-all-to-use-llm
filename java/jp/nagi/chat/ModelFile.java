@@ -39,15 +39,12 @@ final class ModelFile {
                 || text.contains(".lora.up.weight\"") || text.contains(".lora_linear_layer.up.weight\"");
             if (a != b) throw new Transfer.Problem("LoRAの重みが不足しています。");
             if (a && !lora) throw new Transfer.Problem("LoRAファイルです。「LoRA」から追加してください。");
-            if (!a && lora) throw new Transfer.Problem("SD 1.5用LoRAの .safetensors を選んでください。");
-            if (text.contains("\"lora_te2_") || text.contains("\"lora_te1_")
-                || text.contains("\"sdxl_") || text.contains("\"sdxl-")
-                || text.contains("\"stable-diffusion-xl-") || text.contains("\"conditioner.embedders.1.")
-                || text.contains("\"model.diffusion_model.double_blocks.") || text.contains("\"lora_unet_double_blocks_"))
-                throw new Transfer.Problem("SDXL・FLUXには未対応です。SD 1.5用を選んでください。");
+            if (!a && lora) throw new Transfer.Problem("画像用LoRAの .safetensors を選んでください。");
             if (!lora && (size < 1024*1024 || !text.contains("first_stage_model.")
-                    || !text.contains("cond_stage_model.") || !text.contains("diffusion_model.")))
-                throw new Transfer.Problem("UNet・CLIP・VAEを含むSD 1.5の単体モデルを選んでください。");
+                    || !(text.contains("cond_stage_model.") || text.contains("conditioner.embedders.")
+                        || text.contains("text_encoders."))
+                    || !text.contains("diffusion_model.")))
+                throw new Transfer.Problem("UNet・CLIP・VAEを含む画像モデルの単体ファイルを選んでください。");
         } catch (NumberFormatException e) {
             throw new Transfer.Problem(BAD);
         }

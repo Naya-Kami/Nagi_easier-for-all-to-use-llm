@@ -21,6 +21,7 @@ if __name__ == "__main__":
         "Broken.safetensors": struct.pack("<Q", 256) + b'{"broken":',
         "ChatOnly.gguf": b"GGUF" + struct.pack("<I", 3),
         "SDXL.safetensors": tensor("conditioner.embedders.1.model.weight"),
+        "VideoModel.safetensors": tensor("model.diffusion_model.blocks.0.cross_attn.norm_k.weight"),
         "Unknown.safetensors": tensor("test.weight"),
     }
     for name, payload in samples.items():

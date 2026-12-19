@@ -87,12 +87,42 @@ async function run() {
     const method = (id) => page.locator('#imageFiles [data-act=chooseFormat][data-id="' + id + '"]');
     assert.match(await method('sd15').textContent(), /1ファイル.*対応済み/);
     assert.match(await method('anima').textContent(), /3ファイル.*Base v1\.0 対応済み/);
+    assert.match(await method('sd2').textContent(), /1ファイル.*試験中/);
+    assert.match(await method('sdxl').textContent(), /1ファイル.*試験中/);
+    assert.match(await method('sd3').textContent(), /1ファイル.*試験中/);
+    assert.match(await method('sd35').textContent(), /4ファイル.*試験中/);
+    assert.match(await method('flux1').textContent(), /4ファイル.*試験中/);
+    assert.match(await method('flux2klein').textContent(), /3ファイル.*試験中/);
+    assert.match(await method('zimage').textContent(), /3ファイル.*試験中/);
+    assert.match(await method('chroma').textContent(), /3ファイル.*試験中/);
+    assert.match(await method('qwenimage').textContent(), /3ファイル.*試験中/);
     for (const f of await page.evaluate(() => state.imageFormats)) {
       const label = await method(f.id).textContent();
       assert.equal(label.includes('対応済み'), !!f.verifiedOn);
       assert.equal(label.includes('試験中'), !f.verifiedOn);
     }
     await shot('Automatic');
+    // Shared auxiliary files work across all compatible formats and reject wrong slots/formats.
+    await click('chooseFormat', 'flux1');
+    pick = {
+      ...file('clip_l.safetensors', 'clipl', 'sd35', 246144152),
+      probe: {
+        format: 'sd35',
+        role: 'clipl',
+        matches: [
+          { format: 'sd35', role: 'clipl' },
+          { format: 'flux1', role: 'clipl' },
+        ],
+      },
+    };
+    await click('pick', 'clipl');
+    assert.match(await feedback(), /未選択/);
+    await click('pick', 'txxl');
+    assert.match(await feedback(), /CLIP-L.*選択欄/);
+    await click('chooseFormat', 'anima');
+    await click('pick', 'encoder');
+    assert.match(await feedback(), /CLIP-L.*選択欄/);
+    await click('chooseFormat');
     pick = { failure: 'Safetensorsのヘッダーが破損しています。' };
     await click('pick', 'base');
     assert.match(await feedback(), /破損/);

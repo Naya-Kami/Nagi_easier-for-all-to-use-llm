@@ -1,6 +1,6 @@
 # Nagi-easier-for-all-to-use
 
-**Nagi 1.4.0 for Android**
+**Nagi 1.5.0 for Android**
 
 Android 9（API 28）以上を対象にしたオフラインのチャット・画像生成アプリです。4B版は初回モデル取得用にインターネット権限を持ちます。会話と画像生成は端末上で実行し、入力や履歴を送信しません。写真や端末全体へのアクセス許可も不要です。
 
@@ -21,7 +21,7 @@ Android 9（API 28）以上を対象にしたオフラインのチャット・�
 
 ## モデルと生成
 - 追加できる会話モデルは llama.cpp v1.2.0 対応の単体 GGUF v2/v3 です。Instruct/Chat 用の軽い量子化モデルから試してください。モデルによって会話テンプレートの対応状況が異なります。Qwen3.5、Gemma 4、Llama、Mistral 等のテキスト生成を対象とし、機種のメモリや量子化形式によっては読み込めません。分割GGUFは事前に結合してください。画像認識用プロジェクター、HFのモデルディレクトリ、ONNX、MLXには対応していません。
-- 画像生成は SD 1.5 と Anima の登録欄を用意しています。下の「画像モデルの登録」で方式ごとの必要ファイルを確認してください。
+- 画像生成は SD 1.5・SD 2.x・SDXL・SD 3 / 3.5・FLUX.1・FLUX.2 Klein・Z-Image・Chroma・Anima・Qwen-Image の登録欄を用意しています。下の「画像モデルの登録」で方式ごとの必要ファイルを確認してください。
 
 - OSのファイル選択画面で選んだモデルはアプリ内にコピーします。信頼できる配布元のファイルだけを使い、利用許諾を確認してください。登録時にヘッダーを検査し、実際の推論互換性は初回生成時に判明します。
 - 上部のモデル名から切り替え、下部の入力欄に指示を入れて ↑ で送信します。入力例はタップ後に編集できます。送信中の ■ で停止します。左下の設定で返答の上限と画像サイズを指定できます。
@@ -33,21 +33,28 @@ Android 9（API 28）以上を対象にしたオフラインのチャット・�
 
 画像生成は 64 ビットの Android で実行します。重みは利用条件を確認した上で端末に用意してください。
 
-| 方式 | 登録欄 | 選ぶファイル |
+| 方式 | 状態 | 登録欄と選ぶファイル（`.safetensors`） |
 | --- | --- | --- |
-| SD 1.5 | 単体モデル | UNet・CLIP・VAE を含む SD 1.5 の通常の `.safetensors` 1個。例 `v1-5-pruned-emaonly.safetensors` |
-| Anima | Anima 本体 | `anima-base-v1.0.safetensors`（Android で確認済み）または `anima-aesthetic-v1.1.safetensors`（実ファイル未検証）のどちらか1個 |
-| Anima | テキストエンコーダ | `qwen_3_06b_base.safetensors` |
-| Anima | VAE | `qwen_image_vae.safetensors` |
+| SD 1.5 | 対応済み | 単体モデル: UNet・CLIP・VAE を含む SD 1.4 / 1.5（例 `v1-5-pruned-emaonly.safetensors`） |
+| SD 2.x | 試験中 | 単体モデル: SD 2.0 / 2.1・SD-Turbo（例 `v2-1_512-ema-pruned.safetensors`、`sd_turbo.safetensors`） |
+| SDXL | 試験中 | 単体モデル: SDXL 1.0・Turbo・SSD-1B・Vega 等（例 `sd_xl_base_1.0.safetensors`） |
+| SD 3 | 試験中 | 単体モデル: CLIP 内蔵の SD 3 / 3.5（例 `sd3_medium_incl_clips_t5xxlfp8.safetensors`） |
+| SD 3.5 | 試験中 | 本体（例 `sd3.5_medium.safetensors`）＋ CLIP-L ＋ CLIP-G ＋ T5-XXL の4個 |
+| FLUX.1 | 試験中 | FLUX.1 dev / schnell 本体 ＋ CLIP-L ＋ T5-XXL ＋ FLUX VAE（`ae.safetensors`）の4個 |
+| FLUX.2 Klein | 試験中 | FLUX.2 Klein 4B / 9B 本体 ＋ 画像用 Qwen3（4B / 8B）＋ FLUX.2 VAE（`flux2_ae.safetensors`）の3個 |
+| Z-Image | 試験中 | Z-Image / Turbo 本体 ＋ 画像用 Qwen3 4B ＋ FLUX VAE（`ae.safetensors`）の3個 |
+| Chroma | 試験中 | Chroma 本体 ＋ T5-XXL ＋ FLUX VAE（`ae.safetensors`）の3個 |
+| Anima | Base v1.0 対応済み | Anima 本体（`anima-base-v1.0.safetensors` 等）＋ `qwen_3_06b_base.safetensors` ＋ `qwen_image_vae.safetensors` の3個 |
+| Qwen-Image | 試験中 | Qwen-Image 本体 ＋ Qwen2.5-VL 7B ＋ `qwen_image_vae.safetensors` の3個 |
 
 1. 起動画面の「画像モデルを登録」か、「＋ 登録」→「画像生成」を開きます。
 2. 「モデル本体」を押して端末のファイルを選びます。Safetensors のヘッダーを読み、テンソル名と形状から方式を判定します。自動判定できない場合は方式を選んで再確認できます。手動選択でも検証は省略されません。
-3. Anima は [配布元の split_files](https://huggingface.co/circlestone-labs/Anima/tree/main/split_files) の `diffusion_models`、`text_encoders`、`vae` から各1個を選びます。画像用 Qwen3 は Anima の部品です。チャット用の GGUF とは別に用意してください。
+3. 分割モデル（SD 3.5・FLUX.1・FLUX.2 Klein・Z-Image・Chroma・Anima・Qwen-Image）は各部品の `.safetensors` を選びます。画像用 Qwen3 / Qwen2.5-VL は画像モデル用の部品です。チャット用の GGUF とは別に用意してください。
 4. 表示名と合計容量を確認し「登録して使う」を押します。アプリ内のコピー用に、元ファイルとは別に合計サイズと 64 MB 以上の空きが必要です。指定の Anima 3個は合計約 5.63 GB です。画像保存用の空きも確保してください。
 5. 生成設定を開き、画質とサイズを選んで「設定を保存」します。入力欄に英語などで絵の内容を入力し、↑ を押します。まずは 256 × 256 px の「下書き」で動作を確認できます。CPU で推論するため、端末のメモリや設定によって生成できない場合があります。
 
 - ファイルの役割違い、足りない部品、ヘッダーの破損、重みの範囲・サイズ不整合は日本語で案内します。生成前にもアプリ内のファイルを再検査します。全要素の内容や配布元の真正性までは判定できません。
-- SDXL、FLUX、SD 2 系、修復用モデル、LoRA 単体での生成は未対応です。Anima では SD 1.5 用の LoRA と CLIP スキップは使用しません。
+- 動画生成モデル（SVD・Wan・HunyuanVideo 等）、修復用（Inpaint）・編集専用（Pix2Pix / FLUX Fill / Control / SDXL Refiner 単体）、FLUX.2 dev（24B）、LoRA 単体での生成は未対応です。Anima では LoRA と CLIP スキップを使用せず、FLUX.2 Klein・Z-Image・Chroma・Qwen-Image では CLIP スキップを使用しません。
 - 対応範囲と未検証のモデルは下の「検証結果」を参照してください。
 
 ## モデルの表示名を変える
@@ -67,7 +74,7 @@ Android 9（API 28）以上を対象にしたオフラインのチャット・�
 | 除外したい要素 | ネガティブプロンプトを600文字まで指定 |
 | サンプラー | 自動、Euler a、Euler、DPM++ 2M、DPM++ 2M SDE、Heun |
 | スケジューラー | 自動、Discrete、Karras、Exponential |
-| CLIPスキップ | SD 1.5 のみ。自動、1、2 |
+| CLIPスキップ | CLIP を用いる方式のみ（SD 1.5 / SD 2.x / SDXL / SD 3 / SD 3.5 / FLUX.1）。自動、1、2 |
 
 - 最初は 384 × 384 px、16ステップ、CFG 7 が目安です。画質は描き込む工程数を変えます。PNGはどの画質でも可逆圧縮です。ステップ数を増やしても絵の良さが必ず上がるわけではありません。
 - 生成時の内部サイズは各辺を64の倍数に切り上げます。端数がある場合、中央を切り出して指定サイズで保存します。大きな画像では省メモリ用にVAEのタイル処理を使います。サイズやステップ数を増やすほど処理が重くなります。メモリ不足の場合はまず384 px程度まで小さくしてください。
@@ -78,7 +85,7 @@ Android 9（API 28）以上を対象にしたオフラインのチャット・�
 
 1. 「モデル管理」→「LoRA」または生成設定の「LoRA」を開きます。
 2. 「画像生成」か「チャット」を選び、適用したいベースモデルを選択します。この画面の対象変更では、会話中のモデルは切り替わりません。
-3. 「LoRAを追加」から端末内のファイルを選びます。画像用は **SD 1.5 向け .safetensors**、会話用は **対象モデルに対応する .gguf 形式のLoRAアダプター** を使います。通常のGGUF、SDXL、FLUX、LoRA単体での生成には対応しません。
+3. 「LoRAを追加」から端末内のファイルを選びます。画像用は **対象の画像モデルに対応する .safetensors**、会話用は **対象モデルに対応する .gguf 形式のLoRAアダプター** を使います。通常のGGUFやLoRA単体での生成には対応しません。
 4. 名前と強さを決めて「追加して使う」を押します。「追加のみ」なら後から有効にできます。ベースモデルが未登録でもLoRAを先に保存できます。配布元が指定するトリガーワードがあればプロンプトに入力してください。
 5. 1モデルにつき3件まで有効にできます。強さは0.05〜2.00の範囲で0.05刻みです。スイッチを切っても前回の強さを記憶します。重ねるほどメモリが必要になるため、最初は1件から試してください。
 
@@ -104,9 +111,9 @@ Android 9（API 28）以上を対象にしたオフラインのチャット・�
 
 `src/image_formats.rs` の `FORMATS` に方式 ID、表示名、必要な部品、識別・検証関数、エンジンへの割り当て、LoRA/CLIP の可否を登録します。登録画面、容量計算、保存・削除、生成ジョブが同じ定義を使います。旧単体モデルは方式情報がない場合に限り SD 1.5 として扱います。
 
-部品の先頭は `base` とし、各部品に 1～16 字の英小文字で異なる役割名を付けます。`cargo test --locked --test formats` で、登録欄、保存先、推論の入力が全方式で一致することを確認できます。SDXL や FLUX を追加するときは `unsupported` の該当判定を新しい方式の識別関数に移し、既存方式と見分けられるテストを追加します。
+部品の先頭は `base` とし、各部品に 1～16 字の英小文字で異なる役割名を付けます。`cargo test --locked --test formats` で、登録欄、保存先、推論の入力が全方式で一致することを確認できます。新しい方式を追加するときは既存方式や未対応モデルと見分けられる識別関数とテストを追加します。
 
-`src/tensors.rs` は Safetensors の構造を検査し、`ImageImport.java` は端末の選択結果を部品ごとに管理します。`Inference.java` と `native/image_options.h` は `stable-diffusion.cpp`（`master-1254-25168e5`）の C API へ渡します。新しい入力や別エンジンが要る場合は、ネイティブ側の許可リストと処理も追加します。登録・生成に成功するまで `verified_on` は `None` とし、成功した構成名だけを設定すると「対応済み」と表示されます。判定のみの SDXL、FLUX は生成候補に含みません。
+`src/tensors.rs` は Safetensors の構造を検査し、`ImageImport.java` は端末の選択結果を部品ごとに管理します。`Inference.java` と `native/image_options.h` は `stable-diffusion.cpp`（`master-1254-25168e5`）の C API へ渡します。新しい入力や別エンジンが要る場合は、ネイティブ側の許可リストと処理も追加します。登録・生成に成功するまで `verified_on` は `None` とし、成功した構成名だけを設定すると「対応済み」と表示されます。
 
 ## Linux x86-64 でのビルド
 

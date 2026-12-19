@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VERSION="1.5.0"
+PKG_NAME="Nagi-${VERSION}-macos-source"
+OUT_DIR="$ROOT/build/release/macos"
+STAGE="$OUT_DIR/$PKG_NAME"
+ARCHIVE="$OUT_DIR/${PKG_NAME}.tar.gz"
+GUIDE="$OUT_DIR/README-macOS.txt"
+
+rm -rf "$STAGE" "$ARCHIVE"
+mkdir -p "$STAGE"
+
+cp "$ROOT/Cargo.toml" "$ROOT/Cargo.lock" "$ROOT/LICENSE" "$ROOT/fetch-engines.sh" "$STAGE/"
+chmod 755 "$STAGE/fetch-engines.sh"
+
+for dir in src native assets res; do
+  cp -R "$ROOT/$dir" "$STAGE/$dir"
+done
+
+mkdir -p "$STAGE/desktop"
+cp "$ROOT/desktop/Cargo.toml" "$ROOT/desktop/build.rs" "$ROOT/desktop/icon.svg" \
+   "$ROOT/desktop/build-macos.sh" "$ROOT/desktop/build-linux.sh" "$ROOT/desktop/build-windows.sh" \
+   "$STAGE/desktop/"
+chmod 755 "$STAGE/desktop/build-macos.sh" "$STAGE/desktop/build-linux.sh" "$STAGE/desktop/build-windows.sh"
+cp -R "$ROOT/desktop/src" "$STAGE/desktop/src"
+cp -R "$ROOT/desktop/native" "$STAGE/desktop/native"
+cp -R "$ROOT/desktop/win" "$STAGE/desktop/win"
+
+cat > "$STAGE/build-macos-app.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+for cmd in git cmake ninja cargo clang; do
+  if ! command -v "$cmd" >/dev/null 2>&1; then
+    echo "必要なツールが見つかりません: $cmd" >&2
+    echo "Xcode Command Line Tools（xcode-select --install）、Homebrew（brew install cmake ninja）、Rust（rustup）を用意してください。" >&2
+    exit 1
+  fi
+done
+./fetch-engines.sh
+exec ./desktop/build-macos.sh
+EOF
+chmod 755 "$STAGE/build-macos-app.sh"
+
+cat > "$GUIDE" <<'EOF'
+Nagi 1.5.0 for macOS（Apple Silicon / Intel Mac 向けビルドキット）
+
+このフォルダには、Mac 上で Metal GPU 対応の `Nagi.app` を 1 コマンドで作成できるソース一式が入っています。
+（Linux ビルド環境には Apple の macOS SDK が含まれないため、Mac 実機上でビルドしてください。）
+
+【事前準備（初回のみ）】
+1. Xcode Command Line Tools を入れる:
+   xcode-select --install
+2. Homebrew で cmake / ninja を入れる:
+   brew install cmake ninja
+3. Rust を入れる（未導入の場合）:
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+【Nagi.app の作成手順】
+1. `Nagi-1.5.0-macos-source.tar.gz` を展開し、そのフォルダへ移動します:
+   tar -xzf Nagi-1.5.0-macos-source.tar.gz
+   cd Nagi-1.5.0-macos-source
+2. ビルドスクリプトを実行します:
+   ./build-macos-app.sh
+3. 完了すると以下にアプリと ZIP が生成されます:
+   - `build/release/macos/Nagi.app`
+   - `build/release/macos/Nagi-1.5.0-macos-<arm64 または x86_64>.zip`
+
+【起動方法】
+- 生成された `Nagi.app` を「アプリケーション」フォルダへコピーして開きます。
+- 初回起動時に警告が出る場合は、Control キーを押しながらクリック →「開く」を選んでください。
+- データの保存先は `~/Library/Application Support/Nagi` です（`Contents/MacOS/data` を作成するとポータブル保存にも対応します）。
+EOF
+
+cp "$GUIDE" "$STAGE/README-macOS.txt"
+
+# Clean any stray editor temp files before archiving
+find "$STAGE" -name '.DS_Store' -delete
+tar -C "$OUT_DIR" -czf "$ARCHIVE" "$PKG_NAME"
+echo "Built macOS source kit: $ARCHIVE"

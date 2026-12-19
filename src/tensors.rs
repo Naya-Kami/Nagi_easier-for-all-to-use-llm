@@ -85,7 +85,7 @@ impl Header {
         let mut spans = Vec::with_capacity(tensors.len());
         for tensor in tensors.values() {
             let width: u64 = match tensor.dtype.as_str() {
-                "I8" | "F8_E4M3" | "F8_E5M2" => 1,
+                "I8" | "U8" | "F8_E4M3" | "F8_E5M2" => 1,
                 "F16" | "BF16" => 2,
                 "F32" | "I32" => 4,
                 "F64" | "I64" => 8,

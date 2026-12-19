@@ -1,0 +1,100 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VERSION="1.5.0"
+ENGINES="${ENGINES:-$ROOT/build/engines-src}"
+BUILD_DIR="$ROOT/build/desktop/linux-x86_64"
+PKG_NAME="Nagi-${VERSION}-linux-x86_64"
+STAGE_PARENT="$ROOT/build/release/linux"
+STAGE="$STAGE_PARENT/$PKG_NAME"
+ARCHIVE="$STAGE_PARENT/${PKG_NAME}.tar.gz"
+JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
+
+if [[ ! -d "$ENGINES/llama" || ! -d "$ENGINES/sd" ]]; then
+  "$ROOT/fetch-engines.sh"
+fi
+
+mkdir -p "$BUILD_DIR/llama" "$BUILD_DIR/sd"
+
+for engine in llama sd; do
+  cmake -S "$ROOT/desktop/native" -B "$BUILD_DIR/$engine" -G Ninja \
+    -DENGINE="$engine" \
+    -DENGINES="$ENGINES" \
+    -DCMAKE_BUILD_TYPE=Release
+  cmake --build "$BUILD_DIR/$engine" --target "nagi-$engine" -j"$JOBS"
+done
+
+cargo build --release --manifest-path "$ROOT/desktop/Cargo.toml" --target-dir "$ROOT/target"
+
+rm -rf "$STAGE" "$ARCHIVE"
+mkdir -p "$STAGE"
+
+cp "$ROOT/target/release/nagi" "$STAGE/nagi"
+cp "$BUILD_DIR/llama/nagi-llama" "$STAGE/nagi-llama"
+cp "$BUILD_DIR/sd/nagi-sd" "$STAGE/nagi-sd"
+strip "$STAGE/nagi" "$STAGE/nagi-llama" "$STAGE/nagi-sd"
+chmod 755 "$STAGE/nagi" "$STAGE/nagi-llama" "$STAGE/nagi-sd"
+
+cp "$ROOT/desktop/icon.svg" "$STAGE/icon.svg"
+cp "$ROOT/LICENSE" "$STAGE/LICENSE"
+
+cat > "$STAGE/nagi.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Nagi
+Comment=Offline AI Chat & Image Generation
+Exec=__NAGI_BIN__
+Icon=__NAGI_ICON__
+Terminal=false
+Categories=Utility;Graphics;
+StartupNotify=true
+EOF
+
+cat > "$STAGE/install-desktop.sh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
+mkdir -p "$APP_DIR" "$ICON_DIR"
+cp "$HERE/icon.svg" "$ICON_DIR/nagi.svg"
+sed \
+  -e "s|__NAGI_BIN__|$HERE/nagi|g" \
+  -e "s|__NAGI_ICON__|$ICON_DIR/nagi.svg|g" \
+  "$HERE/nagi.desktop" > "$APP_DIR/nagi.desktop"
+chmod 644 "$APP_DIR/nagi.desktop"
+command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
+echo "アプリメニューに登録しました: $APP_DIR/nagi.desktop"
+EOF
+chmod 755 "$STAGE/install-desktop.sh"
+
+cat > "$STAGE/README.txt" <<'EOF'
+Nagi 1.5.0 for Linux (x86_64)
+
+【起動方法】
+1. ターミナルまたはファイルマネージャから `./nagi` を実行します。
+   - Google Chrome / Chromium / Microsoft Edge がある場合はアプリ専用ウィンドウで開きます。
+   - 見つからない場合は通常のブラウザで開きます。
+2. アプリメニューに登録したい場合は `./install-desktop.sh` を実行してください。
+
+【モデルの登録とファイル選択について】
+- Linux 版では OS のファイル選択ダイアログを開くために `zenity` または `kdialog` を使用します。
+  未導入の場合はパッケージマネージャで `zenity` 等をインストールしてください。
+- 会話モデル（.gguf）および画像モデル（.safetensors）の形式・登録欄は Android 版と共通です。
+
+【データの保存先】
+- 通常時: `~/.local/share/nagi`（`$XDG_DATA_HOME` が設定されていれば `$XDG_DATA_HOME/nagi`）
+- ポータブル運用: `./nagi` と同じフォルダ内に `data` フォルダを作成しておくと、その中に保存します。
+- `--data-dir <フォルダ>` で保存先を指定することもできます。
+
+【同梱ファイル】
+- nagi         : 本体（ローカルサーバー＋ランチャー）
+- nagi-llama   : チャット推論エンジン（llama.cpp）
+- nagi-sd      : 画像生成エンジン（stable-diffusion.cpp）
+- icon.svg     : アプリアイコン
+- LICENSE      : ライセンス表記（第三者ライセンスはアプリ設定内にも表示されます）
+EOF
+
+tar -C "$STAGE_PARENT" -czf "$ARCHIVE" "$PKG_NAME"
+echo "Built Linux package: $ARCHIVE"

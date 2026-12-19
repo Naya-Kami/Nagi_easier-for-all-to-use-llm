@@ -18,7 +18,8 @@ final class ImageImport {
     private static final class Selection {
         final Uri uri;
         final String token = UUID.randomUUID().toString();
-        final String name, format, role;
+        final String name;
+        final Set<String> matches = new HashSet<>();
         final JSONObject issues;
         final long size;
 
@@ -26,8 +27,19 @@ final class ImageImport {
             this.uri = uri;
             this.name = name;
             size = probe.getLong("size");
-            format = probe.getString("format");
-            role = probe.getString("role");
+            JSONArray list = probe.optJSONArray("matches");
+            if (list != null) {
+                for (int i = 0; i < list.length(); i++) {
+                    JSONObject entry = list.getJSONObject(i);
+                    String f = entry.optString("format");
+                    String r = entry.optString("role");
+                    if (!f.isEmpty() && !r.isEmpty()) matches.add(f + ":" + r);
+                }
+            }
+            String format = probe.optString("format");
+            String role = probe.optString("role");
+            if (matches.isEmpty() && !format.isEmpty() && !role.isEmpty())
+                matches.add(format + ":" + role);
             issues = probe.optJSONObject("issues");
         }
     }
@@ -70,11 +82,11 @@ final class ImageImport {
             Selection item = chosen.get(slot);
             if (item == null || tokens == null || !item.token.equals(tokens.optString(slot)))
                 throw new Transfer.Problem(part.getString("title") + "を選択してください。");
-            if (!item.format.isEmpty() && (!item.format.equals(kind) || !item.role.equals(slot)))
+            if (!item.matches.isEmpty() && !item.matches.contains(kind + ":" + slot))
                 throw new Transfer.Problem(part.getString("title") + "のファイルが一致しません。");
             if (item.issues != null && item.issues.has(kind))
                 throw new Transfer.Problem(item.issues.getString(kind));
-            if (item.format.isEmpty() && !"base".equals(slot))
+            if (item.matches.isEmpty() && !"base".equals(slot))
                 throw new Transfer.Problem(part.getString("title") + "の構成を確認できません。");
             meta.put(slot, new JSONObject().put("fileName", item.name).put("size", item.size));
             total = Math.addExact(total, item.size);

@@ -150,7 +150,7 @@ function settings(kind, entry) {
           <p class="hint">各辺256〜1,024 px。64の倍数以外は中央を切り出して保存します。</p>
         </div>
         <div id="effort" role="status"><i></i><span></span></div>
-        ${format && !format.lora ? '<p class="hint">' + esc(format.name) + 'ではSD 1.5用LoRAは使えません。</p>' : loraLink('image')}
+        ${format && !format.lora ? '<p class="hint">' + esc(format.name) + 'ではLoRAは使えません。</p>' : loraLink('image')}
         <button id="moreTuning" data-act="tuning" aria-expanded="false" aria-controls="fineTune">
           <span><b>詳細設定</b><small id="tuneInfo"></small></span>${icon('down')}
         </button>

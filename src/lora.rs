@@ -38,7 +38,7 @@ pub fn assign(st: &mut Value, target: &str, values: &Value) -> Result<()> {
     let i = pos(st, "models", target)?;
     let entries = values.as_array().ok_or("LoRAの設定を確認してください。")?;
     if !entries.is_empty() && !crate::image_formats::accepts_lora(&st["models"][i]) {
-        return Err("この画像生成方式にはSD 1.5用のLoRAを適用できません。");
+        return Err("この画像生成方式にはLoRAを適用できません。");
     }
     if entries.len() > 3 {
         return Err("同時に使えるLoRAは3件までです。");

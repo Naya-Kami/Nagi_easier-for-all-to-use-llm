@@ -184,6 +184,397 @@ fn picker_storage_and_generation_agree_for_each_format() {
         }
     }
     assert!(ids.contains("sd15") && ids.contains("anima"));
+    for expected in [
+        "sd2",
+        "sdxl",
+        "sd3",
+        "sd35",
+        "flux1",
+        "flux2klein",
+        "zimage",
+        "chroma",
+        "qwenimage",
+    ] {
+        assert!(ids.contains(expected), "missing format {expected}");
+    }
+}
+
+fn build_header(entries: &[(String, Vec<u64>, &str)], filler: usize) -> (Vec<u8>, u64) {
+    let mut offset = 0u64;
+    let mut data = json!({"__metadata__":{"hint":"no filenames are used"}});
+    let mut add = |name: &str, dims: &[u64], dtype: &str| {
+        let width: u64 = match dtype {
+            "I8" | "U8" | "F8_E4M3" | "F8_E5M2" => 1,
+            "F16" | "BF16" => 2,
+            "F32" | "I32" => 4,
+            "F64" | "I64" => 8,
+            _ => unreachable!(),
+        };
+        let length = dims.iter().product::<u64>() * width;
+        data[name] =
+            json!({"dtype":dtype,"shape":dims,"data_offsets":[offset,offset+length]});
+        offset += length;
+    };
+    for (k, d, t) in entries {
+        add(k, d, t);
+    }
+    for i in 0..filler {
+        add(&format!("extra.{i}.weight"), &[1], "F16");
+    }
+    let mut raw = serde_json::to_vec(&data).unwrap();
+    raw.resize(raw.len().next_multiple_of(8), b' ');
+    let size = 8 + raw.len() as u64 + offset;
+    (raw, size)
+}
+
+fn extended_fixture(which: &str) -> (Vec<u8>, u64) {
+    let mut e: Vec<(String, Vec<u64>, &str)> = Vec::new();
+    let mut push = |name: String, dims: &[u64]| e.push((name, dims.to_vec(), "F16"));
+    let filler = match which {
+        "sd2" => {
+            push(SD.into(), &[320, 4, 3, 3]);
+            push(
+                "model.diffusion_model.input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight"
+                    .into(),
+                &[320, 1024],
+            );
+            for i in 0..12 {
+                push(
+                    format!("model.diffusion_model.output_blocks.{i}.0.in_layers.0.weight"),
+                    &[320],
+                );
+            }
+            push("model.diffusion_model.out.2.weight".into(), &[4, 320, 3, 3]);
+            push(
+                "cond_stage_model.model.token_embedding.weight".into(),
+                &[49408, 1024],
+            );
+            for i in 0..23 {
+                push(
+                    format!("cond_stage_model.model.transformer.resblocks.{i}.ln_1.weight"),
+                    &[1024],
+                );
+            }
+            push(
+                "first_stage_model.decoder.conv_in.weight".into(),
+                &[512, 4, 3, 3],
+            );
+            push(
+                "first_stage_model.encoder.conv_in.weight".into(),
+                &[128, 3, 3, 3],
+            );
+            push(
+                "first_stage_model.decoder.conv_out.weight".into(),
+                &[3, 128, 3, 3],
+            );
+            1000
+        }
+        "sdxl" => {
+            push(SD.into(), &[320, 4, 3, 3]);
+            push(
+                "model.diffusion_model.label_emb.0.0.weight".into(),
+                &[1280, 2816],
+            );
+            push(
+                "model.diffusion_model.input_blocks.4.1.transformer_blocks.0.attn2.to_k.weight"
+                    .into(),
+                &[640, 2048],
+            );
+            for i in 0..9 {
+                push(
+                    format!("model.diffusion_model.output_blocks.{i}.0.in_layers.0.weight"),
+                    &[320],
+                );
+            }
+            push("model.diffusion_model.out.2.weight".into(), &[4, 320, 3, 3]);
+            push(
+                "conditioner.embedders.0.transformer.text_model.embeddings.token_embedding.weight"
+                    .into(),
+                &[49408, 768],
+            );
+            for i in 0..12 {
+                push(
+                    format!("conditioner.embedders.0.transformer.text_model.encoder.layers.{i}.layer_norm1.weight"),
+                    &[768],
+                );
+            }
+            push(
+                "conditioner.embedders.1.model.token_embedding.weight".into(),
+                &[49408, 1280],
+            );
+            for i in 0..32 {
+                push(
+                    format!("conditioner.embedders.1.model.transformer.resblocks.{i}.ln_1.weight"),
+                    &[1280],
+                );
+            }
+            push(
+                "first_stage_model.decoder.conv_in.weight".into(),
+                &[512, 4, 3, 3],
+            );
+            push(
+                "first_stage_model.encoder.conv_in.weight".into(),
+                &[128, 3, 3, 3],
+            );
+            push(
+                "first_stage_model.decoder.conv_out.weight".into(),
+                &[3, 128, 3, 3],
+            );
+            1000
+        }
+        "sd3" | "sd35_base" => {
+            let h = if which == "sd3" { 1536 } else { 2432 };
+            push(
+                "model.diffusion_model.x_embedder.proj.weight".into(),
+                &[h, 16, 2, 2],
+            );
+            push(
+                "model.diffusion_model.y_embedder.mlp.0.weight".into(),
+                &[h, 2048],
+            );
+            push(
+                "model.diffusion_model.context_embedder.weight".into(),
+                &[h, 4096],
+            );
+            push(
+                "model.diffusion_model.final_layer.linear.weight".into(),
+                &[64, h],
+            );
+            for i in 0..24 {
+                push(
+                    format!("model.diffusion_model.joint_blocks.{i}.x_block.attn.qkv.weight"),
+                    &[h, h],
+                );
+            }
+            push(
+                "first_stage_model.decoder.conv_in.weight".into(),
+                &[512, 16, 3, 3],
+            );
+            push(
+                "first_stage_model.decoder.conv_out.weight".into(),
+                &[3, 128, 3, 3],
+            );
+            if which == "sd3" {
+                push(
+                    "text_encoders.clip_l.transformer.text_model.embeddings.token_embedding.weight"
+                        .into(),
+                    &[49408, 768],
+                );
+                for i in 0..12 {
+                    push(
+                        format!("text_encoders.clip_l.transformer.text_model.encoder.layers.{i}.layer_norm1.weight"),
+                        &[768],
+                    );
+                }
+                push(
+                    "text_encoders.clip_g.transformer.text_model.embeddings.token_embedding.weight"
+                        .into(),
+                    &[49408, 1280],
+                );
+                for i in 0..32 {
+                    push(
+                        format!("text_encoders.clip_g.transformer.text_model.encoder.layers.{i}.layer_norm1.weight"),
+                        &[1280],
+                    );
+                }
+                500
+            } else {
+                350
+            }
+        }
+        "clipl" => {
+            push(
+                "text_model.embeddings.token_embedding.weight".into(),
+                &[49408, 768],
+            );
+            for i in 0..12 {
+                push(
+                    format!("text_model.encoder.layers.{i}.layer_norm1.weight"),
+                    &[768],
+                );
+            }
+            150
+        }
+        "clipg" => {
+            push(
+                "text_model.embeddings.token_embedding.weight".into(),
+                &[49408, 1280],
+            );
+            for i in 0..32 {
+                push(
+                    format!("text_model.encoder.layers.{i}.layer_norm1.weight"),
+                    &[1280],
+                );
+            }
+            300
+        }
+        "txxl" => {
+            push("shared.weight".into(), &[32128, 4096]);
+            for i in 0..24 {
+                push(
+                    format!("encoder.block.{i}.layer.0.SelfAttention.q.weight"),
+                    &[4096, 4096],
+                );
+            }
+            push(
+                "encoder.block.0.layer.1.DenseReluDense.wi_0.weight".into(),
+                &[10240, 4096],
+            );
+            // ComfyUI FP8-scaled models include U8 metadata tensors.
+            e.push(("comfy_quant".into(), vec![4], "U8"));
+            200
+        }
+        "flux1" => {
+            push("img_in.weight".into(), &[3072, 64]);
+            push("txt_in.weight".into(), &[3072, 4096]);
+            push("vector_in.in_layer.weight".into(), &[3072, 768]);
+            push("final_layer.linear.weight".into(), &[64, 3072]);
+            for i in 0..19 {
+                push(
+                    format!("double_blocks.{i}.img_attn.qkv.weight"),
+                    &[9216, 3072],
+                );
+            }
+            for i in 0..38 {
+                push(
+                    format!("single_blocks.{i}.linear1.weight"),
+                    &[21504, 3072],
+                );
+            }
+            400
+        }
+        "flux_vae" => {
+            push("decoder.conv_in.weight".into(), &[512, 16, 3, 3]);
+            push("decoder.conv_out.weight".into(), &[3, 128, 3, 3]);
+            push("encoder.conv_in.weight".into(), &[128, 3, 3, 3]);
+            150
+        }
+        "flux2klein" => {
+            push(
+                "double_stream_modulation_img.lin.weight".into(),
+                &[18432, 3072],
+            );
+            push("img_in.weight".into(), &[3072, 128]);
+            push("txt_in.weight".into(), &[3072, 7680]);
+            push("final_layer.linear.weight".into(), &[128, 3072]);
+            for i in 0..5 {
+                push(format!("double_blocks.{i}.img_attn.qkv.weight"), &[9216, 3072]);
+            }
+            for i in 0..20 {
+                push(format!("single_blocks.{i}.linear1.weight"), &[15360, 3072]);
+            }
+            200
+        }
+        "flux2_vae" => {
+            push("decoder.conv_in.weight".into(), &[512, 32, 3, 3]);
+            push("decoder.conv_out.weight".into(), &[3, 128, 3, 3]);
+            push("post_quant_conv.weight".into(), &[32, 32, 1, 1]);
+            100
+        }
+        "qwen3_4b" => {
+            push("model.embed_tokens.weight".into(), &[151936, 2560]);
+            push("model.layers.0.self_attn.q_norm.weight".into(), &[128]);
+            for i in 0..36 {
+                push(
+                    format!("model.layers.{i}.self_attn.q_proj.weight"),
+                    &[4096, 2560],
+                );
+                push(
+                    format!("model.layers.{i}.mlp.down_proj.weight"),
+                    &[2560, 9728],
+                );
+            }
+            350
+        }
+        "qwen3_8b" => {
+            push("model.embed_tokens.weight".into(), &[151936, 4096]);
+            push("model.layers.0.self_attn.q_norm.weight".into(), &[128]);
+            for i in 0..36 {
+                push(
+                    format!("model.layers.{i}.self_attn.q_proj.weight"),
+                    &[4096, 4096],
+                );
+                push(
+                    format!("model.layers.{i}.mlp.down_proj.weight"),
+                    &[4096, 12288],
+                );
+            }
+            350
+        }
+        "zimage" => {
+            push("cap_embedder.0.weight".into(), &[2560]);
+            push("cap_embedder.1.weight".into(), &[3840, 2560]);
+            push("x_pad_token".into(), &[1, 3840]);
+            push("all_x_embedder.2-1.weight".into(), &[3840, 64]);
+            push("all_final_layer.2-1.linear.weight".into(), &[64, 3840]);
+            for i in 0..30 {
+                push(
+                    format!("layers.{i}.attention.q_norm.weight"),
+                    &[128],
+                );
+            }
+            300
+        }
+        "chroma" => {
+            push(
+                "distilled_guidance_layer.in_proj.weight".into(),
+                &[5120, 64],
+            );
+            push("img_in.weight".into(), &[3072, 64]);
+            push("txt_in.weight".into(), &[3072, 4096]);
+            push("final_layer.linear.weight".into(), &[64, 3072]);
+            for i in 0..19 {
+                push(
+                    format!("double_blocks.{i}.img_attn.qkv.weight"),
+                    &[9216, 3072],
+                );
+            }
+            for i in 0..38 {
+                push(
+                    format!("single_blocks.{i}.linear1.weight"),
+                    &[21504, 3072],
+                );
+            }
+            400
+        }
+        "qwenimage" => {
+            push("img_in.weight".into(), &[3072, 64]);
+            push("txt_in.weight".into(), &[3072, 3584]);
+            push("proj_out.weight".into(), &[64, 3072]);
+            for i in 0..60 {
+                push(
+                    format!("transformer_blocks.{i}.img_mod.1.weight"),
+                    &[18432, 3072],
+                );
+            }
+            500
+        }
+        "qwen25_vl_7b" => {
+            push("model.embed_tokens.weight".into(), &[152064, 3584]);
+            for i in 0..28 {
+                push(
+                    format!("model.layers.{i}.self_attn.q_proj.weight"),
+                    &[3584, 3584],
+                );
+                push(
+                    format!("model.layers.{i}.mlp.down_proj.weight"),
+                    &[3584, 18944],
+                );
+            }
+            300
+        }
+        _ => unreachable!(),
+    };
+    build_header(&e, filler)
+}
+
+fn fake_ext(path: &Path, which: &str) -> u64 {
+    let (bytes, size) = extended_fixture(which);
+    let mut f = File::create(path).unwrap();
+    f.write_all(&(bytes.len() as u64).to_le_bytes()).unwrap();
+    f.write_all(&bytes).unwrap();
+    f.set_len(size).unwrap();
+    size
 }
 
 #[test]
@@ -198,6 +589,146 @@ fn identify_roles_and_check_length() {
         assert!(image_formats::probe(&raw, Some(n + 8)).is_err());
     }
 }
+
+#[test]
+fn identify_all_expanded_formats_and_shared_components() {
+    for (name, expected_format, expected_role) in [
+        ("sd2", "sd2", "base"),
+        ("sdxl", "sdxl", "base"),
+        ("sd3", "sd3", "base"),
+        ("sd35_base", "sd35", "base"),
+        ("flux1", "flux1", "base"),
+        ("flux2klein", "flux2klein", "base"),
+        ("flux2_vae", "flux2klein", "vae"),
+        ("qwen3_8b", "flux2klein", "encoder"),
+        ("zimage", "zimage", "base"),
+        ("chroma", "chroma", "base"),
+        ("qwenimage", "qwenimage", "base"),
+        ("qwen25_vl_7b", "qwenimage", "encoder"),
+        ("clipg", "sd35", "clipg"),
+    ] {
+        let (raw, n) = extended_fixture(name);
+        let r = image_formats::probe(&raw, Some(n)).unwrap();
+        assert_eq!(r["format"], expected_format, "{name}");
+        assert_eq!(r["role"], expected_role, "{name}");
+        assert_eq!(r["size"], n, "{name}");
+    }
+    // Shared components advertise every compatible (format, role) pair.
+    let pairs = |name: &str| -> Vec<(String, String)> {
+        let (raw, n) = extended_fixture(name);
+        let r = image_formats::probe(&raw, Some(n)).unwrap();
+        r["matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| {
+                (
+                    m["format"].as_str().unwrap().into(),
+                    m["role"].as_str().unwrap().into(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        pairs("clipl"),
+        vec![
+            ("sd35".into(), "clipl".into()),
+            ("flux1".into(), "clipl".into()),
+        ]
+    );
+    assert_eq!(
+        pairs("txxl"),
+        vec![
+            ("sd35".into(), "txxl".into()),
+            ("flux1".into(), "txxl".into()),
+            ("chroma".into(), "txxl".into()),
+        ]
+    );
+    assert_eq!(
+        pairs("flux_vae"),
+        vec![
+            ("flux1".into(), "vae".into()),
+            ("zimage".into(), "vae".into()),
+            ("chroma".into(), "vae".into()),
+        ]
+    );
+    assert_eq!(
+        pairs("qwen3_4b"),
+        vec![
+            ("flux2klein".into(), "encoder".into()),
+            ("zimage".into(), "encoder".into()),
+        ]
+    );
+    let (vae_raw, vae_n) = fixture("vae");
+    let vae_probe = image_formats::probe(&vae_raw, Some(vae_n)).unwrap();
+    let vae_formats: Vec<&str> = vae_probe["matches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["format"].as_str().unwrap())
+        .collect();
+    assert_eq!(vae_formats, vec!["anima", "qwenimage"]);
+}
+
+#[test]
+fn reject_unsupported_variants_and_video_models() {
+    let cases: &[(&[(&str, &[u64])], &str)] = &[
+        (
+            &[
+                (SD, &[320, 9, 3, 3]),
+                (
+                    "model.diffusion_model.input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight",
+                    &[320, 1024],
+                ),
+            ],
+            "SD 2.xの修復用",
+        ),
+        (
+            &[
+                (SD, &[320, 9, 3, 3]),
+                ("model.diffusion_model.label_emb.0.0.weight", &[1280, 2816]),
+            ],
+            "SDXLの修復用",
+        ),
+        (
+            &[
+                (SD, &[320, 4, 3, 3]),
+                ("model.diffusion_model.label_emb.0.0.weight", &[1280, 2560]),
+            ],
+            "SDXL Refiner",
+        ),
+        (
+            &[
+                ("double_blocks.0.img_attn.qkv.weight", &[9216, 3072]),
+                ("img_in.weight", &[3072, 384]),
+            ],
+            "FLUX Fill",
+        ),
+        (
+            &[
+                ("double_stream_modulation_img.lin.weight", &[18432, 3072]),
+                ("single_blocks.47.linear1.weight", &[15360, 3072]),
+            ],
+            "FLUX.2 dev",
+        ),
+        (
+            &[
+                ("model.diffusion_model.input_blocks.8.0.time_mixer.mix_factor", &[1]),
+            ],
+            "動画生成モデル",
+        ),
+        (
+            &[("model.diffusion_model.blocks.0.cross_attn.norm_k.weight", &[128])],
+            "動画生成モデル",
+        ),
+    ];
+    for (entries, expected) in cases {
+        let (h, _) = header(entries, 0);
+        let err = image_formats::probe(&h, None).unwrap_err();
+        assert!(err.contains(expected), "got {err}, expected {expected}");
+    }
+}
+
 #[test]
 fn unknown_unsupported_and_damaged() {
     for (key, message) in [
@@ -224,6 +755,10 @@ fn unknown_unsupported_and_damaged() {
         .as_str()
         .unwrap()
         .contains("SD 1.5のUNet"));
+    assert!(unknown["issues"]["sdxl"]
+        .as_str()
+        .unwrap()
+        .contains("SDXL"));
     let (repair, _) = header(&[(SD, &[320, 9, 3, 3])], 0);
     assert!(image_formats::probe(&repair, None)
         .unwrap_err()
@@ -273,6 +808,84 @@ fn temp(name: &str) -> Case {
     fs::create_dir(&dir).unwrap();
     Case(dir)
 }
+
+#[test]
+fn sdxl_and_flux1_install_bind_lora_and_delete() {
+    let dir = temp("multi");
+    let request = |mut a: Value| {
+        a["verifyFiles"] = json!(true);
+        a["lite"] = json!(true);
+        execute(&dir.0, a)
+    };
+    // Single-file SDXL with LoRA and CLIP skip preserved.
+    let xl_id = "37764a75-c32a-49c0-8cb3-b87abc25e9fc";
+    let xl_size = fake_ext(&dir.0.join(format!("{xl_id}.model")), "sdxl");
+    request(json!({
+        "op": "register",
+        "id": xl_id,
+        "type": "image",
+        "name": "SDXL Base",
+        "imageFormat": "sdxl",
+        "files": {"base": {"fileName": "sd_xl_base_1.0.safetensors", "size": xl_size}},
+        "size": xl_size
+    }))
+    .unwrap();
+    let lora_id = "37764a75-c32a-49c0-8cb3-b87abc25e9fd";
+    request(json!({"op":"registerLora","id":lora_id,"type":"image","name":"Detail","size":1024}))
+        .unwrap();
+    request(json!({"op":"setLoras","id":xl_id,"loras":[{"id":lora_id,"weight":0.75}]}))
+        .unwrap();
+    let xl_msg = request(json!({"op":"send","id":E,"text":"mountain landscape"})).unwrap();
+    assert_eq!(xl_msg["job"]["imageFormat"], "SDXL");
+    assert_eq!(xl_msg["job"]["imageInputs"][0]["option"], "model_path");
+    assert_eq!(xl_msg["job"]["loras"][0]["id"], lora_id);
+
+    // Four-file FLUX.1 using shared CLIP-L, T5-XXL, and FLUX VAE components.
+    let fx_id = "37764a75-c32a-49c0-8cb3-b87abc25e9fe";
+    let parts = [
+        ("base", format!("{fx_id}.model"), "flux1"),
+        ("clipl", format!("{fx_id}.model.clipl"), "clipl"),
+        ("txxl", format!("{fx_id}.model.txxl"), "txxl"),
+        ("vae", format!("{fx_id}.model.vae"), "flux_vae"),
+    ];
+    let mut files = json!({});
+    let mut total = 0u64;
+    for (role, fname, kind) in &parts {
+        let n = fake_ext(&dir.0.join(fname), kind);
+        total += n;
+        files[*role] = json!({"fileName": format!("{kind}.safetensors"), "size": n});
+    }
+    request(json!({
+        "op": "register",
+        "id": fx_id,
+        "type": "image",
+        "name": "FLUX Schnell",
+        "imageFormat": "flux1",
+        "files": files,
+        "size": total,
+        "newChat": true
+    }))
+    .unwrap();
+    let fx_msg =
+        request(json!({"op":"send","id":"37764a75-c32a-49c0-8cb3-b87abc25e9ff","text":"a fox"}))
+            .unwrap();
+    let options: Vec<_> = fx_msg["job"]["imageInputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["option"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        options,
+        ["diffusion_model_path", "clip_l_path", "t5xxl_path", "vae_path"]
+    );
+    assert_eq!(fx_msg["job"]["imageFormat"], "FLUX.1");
+    request(json!({"op":"forget","id":fx_id})).unwrap();
+    for (_, fname, _) in &parts {
+        assert!(!dir.0.join(fname).exists());
+    }
+}
+
 #[test]
 fn anima_install_generate_persist_validate_and_delete() {
     let dir = temp("anima");
@@ -382,6 +995,12 @@ fn external_checkpoints() {
     let mut cases = Vec::new();
     if let Some(sd) = std::env::var_os("NAGI_SD15") {
         cases.push((PathBuf::from(sd), "sd15", "base"));
+    }
+    if let Some(sd2) = std::env::var_os("NAGI_SD2") {
+        cases.push((PathBuf::from(sd2), "sd2", "base"));
+    }
+    if let Some(sdxl) = std::env::var_os("NAGI_SDXL") {
+        cases.push((PathBuf::from(sdxl), "sdxl", "base"));
     }
     if let Some(dir) = std::env::var_os("NAGI_ANIMA_DIR") {
         let dir = PathBuf::from(dir);

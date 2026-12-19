@@ -119,9 +119,9 @@ function renderLora(keepY) {
   const models = state.models.filter((m) => m.type === loraType && canUseLora(m));
   const items = state.loras.filter((m) => m.type === loraType);
   const count = base && base.loras ? base.loras.length : 0;
-  const format = art ? 'SD 1.5用 · .safetensors' : 'チャット用 · .gguf';
+  const format = art ? '画像モデル用 · .safetensors' : 'チャット用 · .gguf';
   const summary = art
-    ? 'SD 1.5用のLoRAを使えます。SDXL・FLUX用は対象外です。'
+    ? 'ベースモデルの方式に合う .safetensors 形式のLoRAを使えます。'
     : 'ベースモデルと同じ構成で学習したGGUF形式のLoRAが必要です。';
   const deviceOk = !art || !Native.images || Native.images();
   const tabs =

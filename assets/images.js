@@ -10,6 +10,11 @@ function imageLabel(model) {
   const f = imageFormat(model.imageFormat);
   return f ? f.name : '未対応の方式';
 }
+function imageFormatSummary() {
+  const list = state.imageFormats || [];
+  if (list.length <= 3) return list.map((f) => esc(f.name)).join(' · ');
+  return 'SD 1.5 · SDXL · FLUX · Anima <span>他' + list.length + '方式</span>';
+}
 function activeFormat() {
   return active().type === 'image' && active().id ? imageFormat(active().imageFormat) : null;
 }
@@ -37,10 +42,28 @@ function renderFiles() {
     (total + d.reserve > d.free
       ? 'コピーにはあと' + missingSpace(total + d.reserve - d.free) + '以上の空きが必要です。'
       : '');
-  const formats = state.imageFormats
+  const verified = state.imageFormats.filter((f) => f.verifiedOn);
+  const experimental = state.imageFormats.filter((f) => !f.verifiedOn);
+  const verifiedCards = verified
     .map(
       (f) =>
-        '<button data-act="chooseFormat" aria-pressed="' +
+        '<button class="methodCard verified" data-act="chooseFormat" aria-pressed="' +
+        (d.method === f.id) +
+        '" data-id="' +
+        esc(f.id) +
+        '"><span class="methodTop"><strong>' +
+        esc(f.name) +
+        '</strong><span class="methodCount">' +
+        f.parts.length +
+        'ファイル</span></span><small class="methodMeta"><span>' +
+        esc(f.verifiedOn) +
+        '</span> <span class="methodBadge">対応済み</span></small></button>',
+    )
+    .join('');
+  const expCards = experimental
+    .map(
+      (f) =>
+        '<button class="methodCard experimental" data-act="chooseFormat" aria-pressed="' +
         (d.method === f.id) +
         '" data-id="' +
         esc(f.id) +
@@ -48,11 +71,7 @@ function renderFiles() {
         esc(f.name) +
         '</strong><small>' +
         f.parts.length +
-        'ファイル<br>' +
-        (f.verifiedOn
-          ? '<span>' + esc(f.verifiedOn) + '</span> <span>対応済み</span>'
-          : '試験中') +
-        '</small></button>',
+        'ファイル · 試験中</small></button>',
     )
     .join('');
   const slots = parts
@@ -87,11 +106,23 @@ function renderFiles() {
   const capacity = total && !error && !pending ? 'コピーする容量　' + modelSpace(total) : '';
   $('imageFiles').innerHTML =
     '<div class="imageLead"><b>画像生成の方式</b>' +
-    (d.method ? '<button data-act="chooseFormat" data-id="">自動に戻す</button>' : '') +
-    '</div><div class="methodChoices">' +
-    formats +
+    (d.method
+      ? '<button data-act="chooseFormat" data-id="">自動に戻す</button>'
+      : '<span class="imageAuto">自動判定</span>') +
     '</div>' +
-    '<p class="hint">' +
+    (verifiedCards
+      ? '<div class="methodSection">動作確認済み</div><div class="methodChoices verifiedGrid">' +
+        verifiedCards +
+        '</div>'
+      : '') +
+    (expCards
+      ? '<div class="methodSection">試験中（その他の方式）</div><div class="methodChoices expGrid">' +
+        expCards +
+        '</div>'
+      : '') +
+    '<div class="imageSlotsWrap"><div class="imageSlotsHead"><b>ファイルを選択</b><span>' +
+    (selected ? esc(selected.name) + ' · ' + parts.length + 'ファイル' : '本体から自動判定') +
+    '</span></div><p class="hint imageHint">' +
     esc(info) +
     '</p>' +
     slots +
@@ -99,15 +130,25 @@ function renderFiles() {
     (error ? 'transferError' : 'hint') +
     '">' +
     [error, pending, capacity].filter(Boolean).map(esc).join('<br>') +
-    '</div>';
+    '</div></div>';
   $('install').disabled = !!mismatch || total + d.reserve > d.free || !selected || !!missing.length;
   $('imageLora').hidden = !!selected && !selected.lora;
+}
+function probeMatches(p) {
+  if (!p) return [];
+  if (Array.isArray(p.matches) && p.matches.length) return p.matches;
+  return p.format ? [{ format: p.format, role: p.role }] : [];
 }
 function chooseFormat(id) {
   const d = imageDraft;
   if (d.method !== id) {
     const base = d.items.base;
-    d.items = base && id && (!base.probe.format || id === base.probe.format) ? { base } : {};
+    const baseMatches = base ? probeMatches(base.probe) : [];
+    const keepBase =
+      base &&
+      id &&
+      (!baseMatches.length || baseMatches.some((m) => m.format === id && m.role === 'base'));
+    d.items = keepBase ? { base } : {};
     if (!d.items.base && $('name').value === d.autoName) $('name').value = '';
     d.method = id;
   }
@@ -124,15 +165,42 @@ async function pickImage(role) {
     if (item.cancelled || d !== imageDraft || mode !== 'register') return;
     const p = item.probe;
     if (!p || !item.token) throw new Error('ファイルの中身を確認できません。');
-    if (p.format) {
-      const f = imageFormat(p.format);
-      const part = f && f.parts.find((v) => v.role === p.role);
-      if (!part) throw new Error('未対応のファイルです。');
-      if (role !== p.role)
+    const matches = probeMatches(p);
+    if (matches.length) {
+      const roleMatches = matches.filter((m) => m.role === role);
+      const exact = d.method
+        ? matches.find((m) => m.format === d.method && m.role === role)
+        : roleMatches.length === 1
+          ? roleMatches[0]
+          : null;
+      if (exact) {
+        d.method = exact.format;
+      } else {
+        const sameFormat = d.method && matches.find((m) => m.format === d.method);
+        if (sameFormat) {
+          const f = imageFormat(sameFormat.format);
+          const part = f && f.parts.find((v) => v.role === sameFormat.role);
+          if (!part) throw new Error('未対応のファイルです。');
+          throw new Error('「' + part.title + '」用のファイルです。選択欄を確認してください。');
+        }
+        if (d.method && roleMatches.length) {
+          const names = Array.from(
+            new Set(roleMatches.map((m) => (imageFormat(m.format) || {}).name).filter(Boolean)),
+          );
+          throw new Error(
+            (names.length ? names.join('・') + '用です。' : '') +
+              '方式を変更するか、別のファイルを選んでください。',
+          );
+        }
+        if (!d.method && roleMatches.length > 1) {
+          throw new Error('複数の方式で共通のファイルです。先に方式か本体を選んでください。');
+        }
+        const first = matches[0];
+        const f = imageFormat(first.format);
+        const part = f && f.parts.find((v) => v.role === first.role);
+        if (!part) throw new Error('未対応のファイルです。');
         throw new Error('「' + part.title + '」用のファイルです。選択欄を確認してください。');
-      if (d.method && d.method !== p.format)
-        throw new Error(f.name + '用です。方式を変更するか、別のファイルを選んでください。');
-      d.method = p.format;
+      }
     } else if (role !== 'base') {
       throw new Error('追加ファイルの構成が一致しません。指定のファイルを選んでください。');
     }

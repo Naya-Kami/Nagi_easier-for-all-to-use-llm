@@ -60,9 +60,19 @@ int main(int argc, char** argv) {
         p.clipSkip = 0;
         require(!p.configure(model.get(),gen.get(),{}),"missing image input");
         require(!p.configure(model.get(),gen.get(),{{"unknown_path","x"}}),"unknown option");
+        require(!p.configure(model.get(),gen.get(),{{"model_path","a"},{"diffusion_model_path","b"}}),"duplicate base");
+        require(!p.configure(model.get(),gen.get(),{{"diffusion_model_path","a"},{"vae_path","b"},{"vae_path","c"}}),"duplicate aux");
         require(p.configure(model.get(),gen.get(),{{"diffusion_model_path","anima.model"},
-            {"llm_path","anima.encoder"},{"vae_path","anima.vae"}}),"Anima three-file options");
-        std::puts("Anima split diffusion/encoder/VAE bindings OK");
+            {"llm_path","anima.encoder"},{"vae_path","anima.vae"}}),"Anima/Z-Image/FLUX.2/Qwen-Image three-file options");
+        require(p.configure(model.get(),gen.get(),{{"model_path","sd35.model"},
+            {"clip_l_path","clip_l.safetensors"},{"clip_g_path","clip_g.safetensors"},
+            {"t5xxl_path","t5xxl.safetensors"}}),"SD 3.5 four-file options");
+        require(p.configure(model.get(),gen.get(),{{"diffusion_model_path","flux1.model"},
+            {"clip_l_path","clip_l.safetensors"},{"t5xxl_path","t5xxl.safetensors"},
+            {"vae_path","ae.safetensors"}}),"FLUX.1 four-file options");
+        require(p.configure(model.get(),gen.get(),{{"diffusion_model_path","chroma.model"},
+            {"t5xxl_path","t5xxl.safetensors"},{"vae_path","ae.safetensors"}}),"Chroma three-file options");
+        std::puts("Multi-format diffusion/encoder/CLIP/T5/VAE bindings OK");
     }
     for (int n = 256; n <= 1024; n++) {
         require(NagiPicture::aligned(n)%64==0 && NagiPicture::aligned(n)>=n &&

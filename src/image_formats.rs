@@ -11,9 +11,157 @@ struct Part {
     example: &'static str,
     option: &'static str,
     missing: &'static str,
+    presets: &'static [&'static str],
     matches: fn(&Header) -> bool,
     validate: fn(&Header) -> Result<()>,
 }
+
+struct ComponentPreset {
+    id: &'static str,
+    label: &'static str,
+    file_name: &'static str,
+    url: &'static str,
+    bytes: u64,
+    sha256: &'static str,
+    uncensored: bool,
+    note: &'static str,
+    license: &'static str,
+}
+
+const COMPONENTS: &[ComponentPreset] = &[
+    ComponentPreset {
+        id: "flux_vae",
+        label: "FLUX VAE",
+        file_name: "ae.safetensors",
+        url: "https://huggingface.co/Comfy-Org/z_image_turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/vae/ae.safetensors",
+        bytes: 335_304_388,
+        sha256: "afc8e28272cd15db3919bacdb6918ce9c1ed22e96cb12c4d5ed0fba823529e38",
+        uncensored: false,
+        note: "FLUX.1・Z-Image・Chroma 共通（VAEに検閲機能はありません）",
+        license: "Apache-2.0",
+    },
+    ComponentPreset {
+        id: "flux2_vae",
+        label: "FLUX.2 VAE",
+        file_name: "flux2-vae.safetensors",
+        url: "https://huggingface.co/Comfy-Org/flux2-klein-4B/resolve/5b3abca5c0dc1ecd4eaf3340868d09063fc1c965/split_files/vae/flux2-vae.safetensors",
+        bytes: 336_211_292,
+        sha256: "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3",
+        uncensored: false,
+        note: "FLUX.2 Klein 用（VAEに検閲機能はありません）",
+        license: "Apache-2.0",
+    },
+    ComponentPreset {
+        id: "qwen_image_vae",
+        label: "Qwen Image VAE",
+        file_name: "qwen_image_vae.safetensors",
+        url: "https://huggingface.co/circlestone-labs/Anima/resolve/1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101/split_files/vae/qwen_image_vae.safetensors",
+        bytes: 253_806_246,
+        sha256: "a70580f0213e67967ee9c95f05bb400e8fb08307e017a924bf3441223e023d1f",
+        uncensored: false,
+        note: "Anima・Qwen-Image 共通（VAEに検閲機能はありません）",
+        license: "Apache-2.0",
+    },
+    ComponentPreset {
+        id: "clip_l",
+        label: "CLIP-L",
+        file_name: "clip_l.safetensors",
+        url: "https://huggingface.co/comfyanonymous/flux_text_encoders/resolve/6af2a98e3f615bdfa612fbd85da93d1ed5f69ef5/clip_l.safetensors",
+        bytes: 246_144_152,
+        sha256: "660c6f5b1abae9dc498ac2d21e1347d2abdb0cf6c0c0c8576cd796491d9a6cdd",
+        uncensored: false,
+        note: "SD 3.5・FLUX.1 共通（標準CLIP）",
+        license: "MIT",
+    },
+    ComponentPreset {
+        id: "clip_g",
+        label: "CLIP-G",
+        file_name: "clip_g.safetensors",
+        url: "https://huggingface.co/Comfy-Org/stable-diffusion-3.5-fp8/resolve/934251d1e6168bcb45a069abc5bd5cdd5f8fea00/text_encoders/clip_g.safetensors",
+        bytes: 1_389_382_176,
+        sha256: "ec310df2af79c318e24d20511b601a591ca8cd4f1fce1d8dff822a356bcdb1f4",
+        uncensored: false,
+        note: "SD 3.5 用（標準OpenCLIP-G）",
+        license: "MIT",
+    },
+    ComponentPreset {
+        id: "t5xxl_fp8",
+        label: "T5-XXL FP8",
+        file_name: "t5xxl_fp8_e4m3fn.safetensors",
+        url: "https://huggingface.co/comfyanonymous/flux_text_encoders/resolve/6af2a98e3f615bdfa612fbd85da93d1ed5f69ef5/t5xxl_fp8_e4m3fn.safetensors",
+        bytes: 4_893_934_904,
+        sha256: "7d330da4816157540d6bb7838bf63a0f02f573fc48ca4d8de34bb0cbfd514f09",
+        uncensored: false,
+        note: "SD 3.5・FLUX.1・Chroma 共通（ベースエンコーダ）",
+        license: "Apache-2.0",
+    },
+    ComponentPreset {
+        id: "qwen3_06b_base",
+        label: "Qwen3 0.6B Base",
+        file_name: "qwen_3_06b_base.safetensors",
+        url: "https://huggingface.co/circlestone-labs/Anima/resolve/1bb9a04f43992ebb2ad28bcdb79bf14fc6ddf101/split_files/text_encoders/qwen_3_06b_base.safetensors",
+        bytes: 1_192_135_096,
+        sha256: "cd2a512003e2f9f3cd3c32a9c3573f820bb28c940f73c57b1ddaa983d9223eba",
+        uncensored: false,
+        note: "Anima 用（事前学習ベースモデル）",
+        license: "Apache-2.0",
+    },
+    ComponentPreset {
+        id: "qwen3_4b_abliterated",
+        label: "Qwen3 4B Abliterated V1",
+        file_name: "Qwen3-4b-Z-Image-Turbo-AbliteratedV1.safetensors",
+        url: "https://huggingface.co/BennyDaBall/Qwen3-4b-Z-Image-Turbo-AbliteratedV1/resolve/f3b6fc678771ca5a983c9dd4d5946f666c14c467/model.safetensors",
+        bytes: 8_044_982_080,
+        sha256: "0f09741f977f52862e563e01ba42bf61f54f74da7109d930d57357a779d56381",
+        uncensored: true,
+        note: "Z-Image・FLUX.2 Klein 4B 共通（Heretic による無検閲版）",
+        license: "Apache-2.0",
+    },
+    ComponentPreset {
+        id: "qwen3_4b",
+        label: "Qwen3 4B（標準）",
+        file_name: "qwen_3_4b.safetensors",
+        url: "https://huggingface.co/Comfy-Org/z_image_turbo/resolve/6fc90a3b1b653e935a0d175e260736de25b84df5/split_files/text_encoders/qwen_3_4b.safetensors",
+        bytes: 8_044_982_048,
+        sha256: "6c671498573ac2f7a5501502ccce8d2b08ea6ca2f661c458e708f36b36edfc5a",
+        uncensored: false,
+        note: "Z-Image・FLUX.2 Klein 4B 共通（標準版）",
+        license: "Apache-2.0",
+    },
+    ComponentPreset {
+        id: "qwen3_8b",
+        label: "Qwen3 8B（標準）",
+        file_name: "qwen_3_8b.safetensors",
+        url: "https://huggingface.co/Comfy-Org/flux2-klein-9B/resolve/1138ce884c8e977cdacacbe779784fec4426bb3f/split_files/text_encoders/qwen_3_8b.safetensors",
+        bytes: 16_381_517_176,
+        sha256: "f0ff9239d56269ca1d05e5f86da6a79fac111af464955681f11c7ab0ec5ef6c1",
+        uncensored: false,
+        note: "FLUX.2 Klein 9B 用（標準版・大容量）",
+        license: "Apache-2.0",
+    },
+    ComponentPreset {
+        id: "qwen25_vl_7b_uncensored",
+        label: "Qwen2.5-VL 7B Heretic（BF16）",
+        file_name: "qwen_2.5_vl_7b_uncensored_comfy_ready_bf16.safetensors",
+        url: "https://huggingface.co/martossien/qwen_2.5_vl_7b_uncensored_comfy_ready/resolve/61b80938ffd3852da5f57054e62f235fd1ef685d/qwen_2.5_vl_7b_uncensored_comfy_ready_bf16.safetensors",
+        bytes: 16_584_415_576,
+        sha256: "01074ba28c32b96de24a1a2f024f46d457a5d5bd23e95c0ea63ec80573eba6c1",
+        uncensored: true,
+        note: "Qwen-Image 用（Heretic による無検閲版・大容量）",
+        license: "Apache-2.0",
+    },
+    ComponentPreset {
+        id: "qwen25_vl_7b_fp8",
+        label: "Qwen2.5-VL 7B FP8（標準）",
+        file_name: "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+        url: "https://huggingface.co/Comfy-Org/Qwen-Image_ComfyUI/resolve/1f12b17be14c89b026c51a91d67c32f84bb047bc/split_files/text_encoders/qwen_2.5_vl_7b_fp8_scaled.safetensors",
+        bytes: 9_384_670_680,
+        sha256: "cb5636d852a0ea6a9075ab1bef496c0db7aef13c02350571e388aea959c5c0b4",
+        uncensored: false,
+        note: "Qwen-Image 用（標準FP8版）",
+        license: "Apache-2.0",
+    },
+];
 
 struct Format {
     id: &'static str,
@@ -42,6 +190,7 @@ const FORMATS: &[Format] = &[
             example: "UNet・CLIP・VAEを含む .safetensors",
             option: "model_path",
             missing: "SD 1.5の単体モデルがありません。再登録してください。",
+            presets: &[],
             matches: is_sd15,
             validate: sd15,
         }],
@@ -60,6 +209,7 @@ const FORMATS: &[Format] = &[
             example: "v2-1_512-ema-pruned.safetensors / sd_turbo.safetensors",
             option: "model_path",
             missing: "SD 2.xの単体モデルがありません。再登録してください。",
+            presets: &[],
             matches: is_sd2,
             validate: sd2,
         }],
@@ -79,6 +229,7 @@ const FORMATS: &[Format] = &[
             example: "sd_xl_base_1.0.safetensors",
             option: "model_path",
             missing: "SDXLの単体モデルがありません。再登録してください。",
+            presets: &[],
             matches: is_sdxl,
             validate: sdxl,
         }],
@@ -98,6 +249,7 @@ const FORMATS: &[Format] = &[
             example: "sd3_medium_incl_clips_t5xxlfp8.safetensors",
             option: "model_path",
             missing: "SD 3の単体モデルがありません。再登録してください。",
+            presets: &[],
             matches: is_sd3_aio,
             validate: sd3_aio,
         }],
@@ -117,6 +269,7 @@ const FORMATS: &[Format] = &[
                 example: "sd3.5_medium.safetensors / sd3.5_large.safetensors",
                 option: "model_path",
                 missing: "SD 3.5本体がありません。4ファイルを再登録してください。",
+                presets: &[],
                 matches: is_sd35_split,
                 validate: sd35_base,
             },
@@ -126,6 +279,7 @@ const FORMATS: &[Format] = &[
                 example: "clip_l.safetensors",
                 option: "clip_l_path",
                 missing: "CLIP-Lがありません。4ファイルを再登録してください。",
+                presets: &["clip_l"],
                 matches: is_clip_l,
                 validate: clip_l,
             },
@@ -135,6 +289,7 @@ const FORMATS: &[Format] = &[
                 example: "clip_g.safetensors",
                 option: "clip_g_path",
                 missing: "CLIP-Gがありません。4ファイルを再登録してください。",
+                presets: &["clip_g"],
                 matches: is_clip_g,
                 validate: clip_g,
             },
@@ -144,6 +299,7 @@ const FORMATS: &[Format] = &[
                 example: "t5xxl_fp8_e4m3fn.safetensors",
                 option: "t5xxl_path",
                 missing: "T5-XXLがありません。4ファイルを再登録してください。",
+                presets: &["t5xxl_fp8"],
                 matches: is_t5xxl,
                 validate: t5xxl,
             },
@@ -165,6 +321,7 @@ const FORMATS: &[Format] = &[
                 example: "flux1-schnell.safetensors / flux1-dev.safetensors",
                 option: "diffusion_model_path",
                 missing: "FLUX.1本体がありません。4ファイルを再登録してください。",
+                presets: &[],
                 matches: is_flux1,
                 validate: flux1,
             },
@@ -174,6 +331,7 @@ const FORMATS: &[Format] = &[
                 example: "clip_l.safetensors",
                 option: "clip_l_path",
                 missing: "CLIP-Lがありません。4ファイルを再登録してください。",
+                presets: &["clip_l"],
                 matches: is_clip_l,
                 validate: clip_l,
             },
@@ -183,6 +341,7 @@ const FORMATS: &[Format] = &[
                 example: "t5xxl_fp8_e4m3fn.safetensors",
                 option: "t5xxl_path",
                 missing: "T5-XXLがありません。4ファイルを再登録してください。",
+                presets: &["t5xxl_fp8"],
                 matches: is_t5xxl,
                 validate: t5xxl,
             },
@@ -192,6 +351,7 @@ const FORMATS: &[Format] = &[
                 example: "ae.safetensors",
                 option: "vae_path",
                 missing: "FLUX VAEがありません。4ファイルを再登録してください。",
+                presets: &["flux_vae"],
                 matches: is_flux_vae,
                 validate: flux_vae,
             },
@@ -213,6 +373,7 @@ const FORMATS: &[Format] = &[
                 example: "flux-2-klein-4b.safetensors",
                 option: "diffusion_model_path",
                 missing: "FLUX.2 Klein本体がありません。3ファイルを再登録してください。",
+                presets: &[],
                 matches: is_flux2,
                 validate: flux2_klein,
             },
@@ -222,15 +383,17 @@ const FORMATS: &[Format] = &[
                 example: "qwen_3_4b.safetensors / qwen_3_8b.safetensors",
                 option: "llm_path",
                 missing: "画像用Qwen3テキストエンコーダがありません。3ファイルを再登録してください。",
+                presets: &["qwen3_4b_abliterated", "qwen3_4b", "qwen3_8b"],
                 matches: is_qwen3_4b_or_8b,
                 validate: qwen3_4b_or_8b,
             },
             Part {
                 role: "vae",
                 title: "FLUX.2 VAE",
-                example: "flux2_ae.safetensors",
+                example: "flux2-vae.safetensors",
                 option: "vae_path",
                 missing: "FLUX.2 VAEがありません。3ファイルを再登録してください。",
+                presets: &["flux2_vae"],
                 matches: is_flux2_vae,
                 validate: flux2_vae,
             },
@@ -252,6 +415,7 @@ const FORMATS: &[Format] = &[
                 example: "z_image_turbo_bf16.safetensors",
                 option: "diffusion_model_path",
                 missing: "Z-Image本体がありません。3ファイルを再登録してください。",
+                presets: &[],
                 matches: is_zimage,
                 validate: zimage,
             },
@@ -261,6 +425,7 @@ const FORMATS: &[Format] = &[
                 example: "qwen_3_4b.safetensors",
                 option: "llm_path",
                 missing: "画像用Qwen3 4Bエンコーダがありません。3ファイルを再登録してください。",
+                presets: &["qwen3_4b_abliterated", "qwen3_4b"],
                 matches: is_qwen3_4b,
                 validate: qwen3_4b,
             },
@@ -270,6 +435,7 @@ const FORMATS: &[Format] = &[
                 example: "ae.safetensors",
                 option: "vae_path",
                 missing: "FLUX VAEがありません。3ファイルを再登録してください。",
+                presets: &["flux_vae"],
                 matches: is_flux_vae,
                 validate: flux_vae,
             },
@@ -290,6 +456,7 @@ const FORMATS: &[Format] = &[
                 example: "chroma-unlocked-v40.safetensors",
                 option: "diffusion_model_path",
                 missing: "Chroma本体がありません。3ファイルを再登録してください。",
+                presets: &[],
                 matches: is_chroma,
                 validate: chroma,
             },
@@ -299,6 +466,7 @@ const FORMATS: &[Format] = &[
                 example: "t5xxl_fp8_e4m3fn.safetensors",
                 option: "t5xxl_path",
                 missing: "T5-XXLがありません。3ファイルを再登録してください。",
+                presets: &["t5xxl_fp8"],
                 matches: is_t5xxl,
                 validate: t5xxl,
             },
@@ -308,6 +476,7 @@ const FORMATS: &[Format] = &[
                 example: "ae.safetensors",
                 option: "vae_path",
                 missing: "FLUX VAEがありません。3ファイルを再登録してください。",
+                presets: &["flux_vae"],
                 matches: is_flux_vae,
                 validate: flux_vae,
             },
@@ -328,6 +497,7 @@ const FORMATS: &[Format] = &[
                 example: "anima-aesthetic-v1.1.safetensors",
                 option: "diffusion_model_path",
                 missing: "Anima本体がありません。3ファイルを再登録してください。",
+                presets: &[],
                 matches: |h| has_key(h, "llm_adapter.blocks.0.cross_attn.q_proj.weight"),
                 validate: anima,
             },
@@ -338,6 +508,7 @@ const FORMATS: &[Format] = &[
                 option: "llm_path",
                 missing:
                     "画像用Qwen3テキストエンコーダがありません。3ファイルを再登録してください。",
+                presets: &["qwen3_06b_base"],
                 matches: is_anima_encoder,
                 validate: encoder,
             },
@@ -347,6 +518,7 @@ const FORMATS: &[Format] = &[
                 example: "qwen_image_vae.safetensors",
                 option: "vae_path",
                 missing: "Qwen Image VAEがありません。3ファイルを再登録してください。",
+                presets: &["qwen_image_vae"],
                 matches: is_qwen_image_vae,
                 validate: vae,
             },
@@ -367,6 +539,7 @@ const FORMATS: &[Format] = &[
                 example: "qwen_image_fp8_e4m3fn.safetensors",
                 option: "diffusion_model_path",
                 missing: "Qwen-Image本体がありません。3ファイルを再登録してください。",
+                presets: &[],
                 matches: is_qwen_image,
                 validate: qwen_image,
             },
@@ -376,6 +549,7 @@ const FORMATS: &[Format] = &[
                 example: "qwen_2.5_vl_7b_fp8_scaled.safetensors",
                 option: "llm_path",
                 missing: "Qwen2.5-VL 7Bエンコーダがありません。3ファイルを再登録してください。",
+                presets: &["qwen25_vl_7b_uncensored", "qwen25_vl_7b_fp8"],
                 matches: is_qwen25_vl_7b,
                 validate: qwen25_vl_7b,
             },
@@ -385,6 +559,7 @@ const FORMATS: &[Format] = &[
                 example: "qwen_image_vae.safetensors",
                 option: "vae_path",
                 missing: "Qwen Image VAEがありません。3ファイルを再登録してください。",
+                presets: &["qwen_image_vae"],
                 matches: is_qwen_image_vae,
                 validate: vae,
             },
@@ -450,7 +625,12 @@ fn is_sd2(h: &Header) -> bool {
             == Some(&[320, 1024])
             || h.shape("cond_stage_model.model.token_embedding.weight") == Some(&[49408, 1024])
             || h.shape("cond_stage_model.transformer.text_model.embeddings.token_embedding.weight")
-                == Some(&[49408, 1024]))
+                == Some(&[49408, 1024])
+            || h.shape("conditioner.embedders.0.model.token_embedding.weight")
+                == Some(&[49408, 1024])
+            || h.shape(
+                "conditioner.embedders.0.transformer.text_model.embeddings.token_embedding.weight",
+            ) == Some(&[49408, 1024]))
 }
 
 fn is_sd15(h: &Header) -> bool {
@@ -668,7 +848,14 @@ fn sd2(h: &Header) -> Result<()> {
         return Err("SD 2.xのUNet（1024次元）を確認できません。SD 2.0 / 2.1・SD-Turboの単体モデルを選んでください。");
     }
     let has_te = has_open_clip(h, "cond_stage_model.model.", 1024, 23)
-        || has_hf_clip(h, "cond_stage_model.transformer.text_model.", 1024, 23);
+        || has_hf_clip(h, "cond_stage_model.transformer.text_model.", 1024, 23)
+        || has_open_clip(h, "conditioner.embedders.0.model.", 1024, 23)
+        || has_hf_clip(
+            h,
+            "conditioner.embedders.0.transformer.text_model.",
+            1024,
+            23,
+        );
     if !has_te {
         return Err("SD 2.x用のOpenCLIPが不足しています。CLIPを含む単体ファイルを選んでください。");
     }
@@ -913,7 +1100,7 @@ fn flux2_klein(h: &Header) -> Result<()> {
             let needle = format!("single_blocks.{i}.");
             h.names().any(|k| k.contains(&needle))
         })
-        || h.names().count() < 200
+        || h.names().count() < 120
     {
         return Err("FLUX.2 Klein本体の重みが不足しています。完全なファイルを選んでください。");
     }
@@ -1073,13 +1260,13 @@ fn flux_vae(h: &Header) -> Result<()> {
 fn flux2_vae(h: &Header) -> Result<()> {
     let ch = match find_shape(h, "decoder.conv_in.weight") {
         Some(&[c4, 32, 3, 3]) if c4 > 0 && c4 % 4 == 0 => c4 / 4,
-        _ => return Err("FLUX.2 VAEの構成が一致しません。flux2_ae.safetensors を選んでください。"),
+        _ => return Err("FLUX.2 VAEの構成が一致しません。flux2-vae.safetensors を選んでください。"),
     };
     if !has_shape(h, "decoder.conv_out.weight", &[3, ch, 3, 3])
         || !has_shape(h, "post_quant_conv.weight", &[32, 32, 1, 1])
         || h.names().count() < 100
     {
-        return Err("FLUX.2 VAEの構成が一致しません。flux2_ae.safetensors を選んでください。");
+        return Err("FLUX.2 VAEの構成が一致しません。flux2-vae.safetensors を選んでください。");
     }
     Ok(())
 }
@@ -1168,8 +1355,108 @@ pub fn catalog() -> Value {
         "id":f.id, "name":f.name, "instructions":f.instructions, "verifiedOn":f.verified_on,
         "clip":f.clip, "lora":f.lora,
         "parts":f.parts.iter().map(|p|json!({"role":p.role,"title":p.title,"example":p.example,
-            "suffix":suffix(p.role)})).collect::<Vec<_>>()
+            "suffix":suffix(p.role),"presets":p.presets})).collect::<Vec<_>>()
     })).collect())
+}
+
+fn find_component(id: &str) -> Result<&'static ComponentPreset> {
+    COMPONENTS
+        .iter()
+        .find(|c| c.id == id)
+        .ok_or("この共有部品には対応していません。")
+}
+
+pub fn component_catalog() -> Value {
+    Value::Array(
+        COMPONENTS
+            .iter()
+            .map(|c| {
+                json!({
+                    "id": c.id,
+                    "label": c.label,
+                    "fileName": c.file_name,
+                    "url": c.url,
+                    "bytes": c.bytes,
+                    "sha256": c.sha256,
+                    "uncensored": c.uncensored,
+                    "note": c.note,
+                    "license": c.license,
+                })
+            })
+            .collect(),
+    )
+}
+
+pub fn component_json(id: &str) -> Result<Value> {
+    let c = find_component(id)?;
+    Ok(json!({
+        "id": c.id,
+        "label": c.label,
+        "fileName": c.file_name,
+        "url": c.url,
+        "bytes": c.bytes,
+        "sha256": c.sha256,
+        "uncensored": c.uncensored,
+        "note": c.note,
+        "license": c.license,
+    }))
+}
+
+pub fn component_dir(dir: &Path) -> PathBuf {
+    dir.join("components")
+}
+
+pub fn component_file(dir: &Path, id: &str) -> Result<PathBuf> {
+    let c = find_component(id)?;
+    Ok(component_dir(dir).join(format!("{}.safetensors", c.id)))
+}
+
+pub fn component_part(dir: &Path, id: &str) -> Result<PathBuf> {
+    let c = find_component(id)?;
+    Ok(component_dir(dir).join(format!("{}.part", c.id)))
+}
+
+pub fn component_status(dir: &Path) -> Value {
+    let mut map = serde_json::Map::new();
+    let base = component_dir(dir);
+    for c in COMPONENTS {
+        let final_len = base
+            .join(format!("{}.safetensors", c.id))
+            .metadata()
+            .ok()
+            .filter(|m| m.is_file())
+            .map(|m| m.len())
+            .unwrap_or(0);
+        let part_len = base
+            .join(format!("{}.part", c.id))
+            .metadata()
+            .ok()
+            .filter(|m| m.is_file())
+            .map(|m| m.len())
+            .unwrap_or(0);
+        map.insert(
+            c.id.to_string(),
+            json!({
+                "ready": final_len == c.bytes,
+                "bytes": final_len,
+                "partBytes": part_len,
+            }),
+        );
+    }
+    Value::Object(map)
+}
+
+pub fn discard_component(dir: &Path, id: &str) -> Result<()> {
+    let final_path = component_file(dir, id)?;
+    let part_path = component_part(dir, id)?;
+    for path in [final_path, part_path] {
+        if let Err(err) = std::fs::remove_file(path) {
+            if err.kind() != std::io::ErrorKind::NotFound {
+                return Err("共有部品を削除できませんでした。");
+            }
+        }
+    }
+    Ok(())
 }
 
 fn unsupported(h: &Header) -> Result<()> {

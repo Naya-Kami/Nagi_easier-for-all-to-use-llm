@@ -246,7 +246,91 @@
   font-size: 13px;
   overflow-wrap: anywhere;
 }
+.presetList {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: -2px 0 9px 12px;
+}
+.presetBtn {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px dashed #c8dfd9;
+  background: #f8fcfb;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  font-size: 12px;
+  color: #154c43;
+}
+.presetBtn.cached {
+  border-style: solid;
+  border-color: #a8dacd;
+  background: #eef9f5;
+}
+.presetBtn > svg {
+  width: 15px;
+  height: 15px;
+  color: var(--jade);
+  flex-shrink: 0;
+}
+.presetText {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.presetText b {
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.presetText small {
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.presetBadge {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: #e9f0ee;
+  color: #46615c;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.presetBadge.uncensored {
+  background: #e4f6f0;
+  color: #0b7260;
+}
+.presetSize {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--jade);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 @media (max-width: 350px) {
+  .presetList {
+    margin-left: 4px;
+  }
+  .presetBtn {
+    flex-wrap: wrap;
+  }
+  .presetSize {
+    margin-left: 23px;
+  }
   .expGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }

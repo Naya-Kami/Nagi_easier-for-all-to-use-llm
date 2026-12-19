@@ -1025,3 +1025,139 @@ fn external_checkpoints() {
         assert_eq!(result["role"], role);
     }
 }
+
+#[test]
+fn component_catalog_integrity_and_discard() {
+    use std::collections::HashSet;
+
+    let components = execute(Path::new("."), json!({"op": "imageComponents"})).unwrap();
+    let list = components.as_array().unwrap();
+    assert!(!list.is_empty());
+    let mut ids = HashSet::new();
+    for c in list {
+        let cid = c["id"].as_str().unwrap();
+        assert!(
+            !cid.is_empty()
+                && cid.len() <= 40
+                && cid
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        );
+        assert!(ids.insert(cid), "duplicate component id {cid}");
+        let url = c["url"].as_str().unwrap();
+        assert!(url.starts_with("https://huggingface.co/"), "bad url {url}");
+        let rev = url
+            .split("/resolve/")
+            .nth(1)
+            .and_then(|rest| rest.split('/').next())
+            .unwrap_or("");
+        assert!(
+            rev.len() == 40 && rev.bytes().all(|b| b.is_ascii_hexdigit()),
+            "unpinned url {url}"
+        );
+        let bytes = c["bytes"].as_u64().unwrap();
+        assert!(bytes > 0);
+        let sha = c["sha256"].as_str().unwrap();
+        assert!(
+            sha.len() == 64
+                && sha
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "bad sha256 {sha}"
+        );
+        assert!(c["fileName"].as_str().unwrap().ends_with(".safetensors"));
+    }
+    for format in image_formats::catalog().as_array().unwrap() {
+        for part in format["parts"].as_array().unwrap() {
+            for pid in part["presets"].as_array().unwrap() {
+                let pid = pid.as_str().unwrap();
+                assert!(ids.contains(pid), "unknown preset {pid}");
+            }
+        }
+    }
+    let dir = temp("components");
+    let comp_dir = image_formats::component_dir(&dir.0);
+    fs::create_dir_all(&comp_dir).unwrap();
+    fs::write(comp_dir.join("flux_vae.part"), b"partial").unwrap();
+    let st = execute(&dir.0, json!({"op": "componentStatus"})).unwrap();
+    assert_eq!(st["flux_vae"]["ready"], false);
+    assert_eq!(st["flux_vae"]["partBytes"], 7);
+    let after = execute(&dir.0, json!({"op": "discardComponent", "id": "flux_vae"})).unwrap();
+    assert_eq!(after["componentState"]["flux_vae"]["partBytes"], 0);
+    assert!(execute(&dir.0, json!({"op": "discardComponent", "id": "../escape"})).is_err());
+}
+
+#[test]
+fn sgm_sd2_and_compact_flux2_klein_4b_are_accepted() {
+    // SGM-style SD 2.x (e.g., sd_turbo.safetensors) stores OpenCLIP under conditioner.embedders.0.model.*
+    let mut sgm_entries: Vec<(String, Vec<u64>)> = vec![
+        (
+            "conditioner.embedders.0.model.token_embedding.weight".into(),
+            vec![49408, 1024],
+        ),
+        (SD.into(), vec![320, 4, 3, 3]),
+        (
+            "model.diffusion_model.input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight".into(),
+            vec![320, 1024],
+        ),
+        (
+            "model.diffusion_model.out.2.weight".into(),
+            vec![4, 320, 3, 3],
+        ),
+        (
+            "first_stage_model.decoder.conv_in.weight".into(),
+            vec![512, 4, 3, 3],
+        ),
+        (
+            "first_stage_model.encoder.conv_in.weight".into(),
+            vec![128, 3, 3, 3],
+        ),
+        (
+            "first_stage_model.decoder.conv_out.weight".into(),
+            vec![3, 128, 3, 3],
+        ),
+    ];
+    for i in 0..12 {
+        sgm_entries.push((
+            format!("model.diffusion_model.output_blocks.{i}.0.in_layers.0.weight"),
+            vec![320],
+        ));
+    }
+    for i in 0..23 {
+        sgm_entries.push((
+            format!("conditioner.embedders.0.model.transformer.resblocks.{i}.ln_1.weight"),
+            vec![1024],
+        ));
+    }
+    let refs: Vec<(&str, &[u64])> = sgm_entries
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_slice()))
+        .collect();
+    let (raw, size) = header(&refs, 980);
+    let probed = image_formats::probe(&raw, Some(size)).unwrap();
+    assert_eq!(probed["format"], "sd2");
+    assert_eq!(probed["role"], "base");
+
+    // Official FLUX.2 Klein 4B has 148 tensors (< 200).
+    let mut k4_entries: Vec<(String, Vec<u64>)> = vec![
+        ("double_stream_modulation_img.lin.weight".into(), vec![18432, 3072]),
+        ("img_in.weight".into(), vec![3072, 128]),
+        ("txt_in.weight".into(), vec![3072, 7680]),
+        ("final_layer.linear.weight".into(), vec![128, 3072]),
+    ];
+    for i in 0..5 {
+        k4_entries.push((format!("double_blocks.{i}.img_attn.qkv.weight"), vec![9216, 3072]));
+    }
+    for i in 0..20 {
+        k4_entries.push((format!("single_blocks.{i}.linear1.weight"), vec![21504, 3072]));
+    }
+    let krefs: Vec<(&str, &[u64])> = k4_entries
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_slice()))
+        .collect();
+    let (kraw, ksize) = header(&krefs, 119);
+    let kprobed = image_formats::probe(&kraw, Some(ksize)).unwrap();
+    assert_eq!(kprobed["format"], "flux2klein");
+    assert_eq!(kprobed["role"], "base");
+}
+

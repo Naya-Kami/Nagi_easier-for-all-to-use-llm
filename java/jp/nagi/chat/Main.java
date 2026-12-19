@@ -185,6 +185,7 @@ public final class Main extends Activity {
             }
             switch (op) {
                 case "download4B":
+                case "downloadComponent":
                     if (!BuildInfo.FOUR_B || session != null || starting) {
                         error(n, "現在は取得できません。");
                         return;
@@ -199,6 +200,33 @@ public final class Main extends Activity {
                             respond(n, "{}");
                         } catch (IOException e) {
                             error(n, "一時データを削除できませんでした。");
+                        }
+                    });
+                    return;
+                case "discardComponent":
+                    if (!BuildInfo.FOUR_B) throw new IllegalArgumentException();
+                    disk.execute(() -> respond(n, call(a)));
+                    return;
+                case "useComponent":
+                    if (!BuildInfo.FOUR_B) throw new IllegalArgumentException();
+                    disk.execute(() -> {
+                        try {
+                            String cid = a.getString("id");
+                            String slot = a.getString("slot");
+                            String catalogJson = call(new JSONObject().put("op", "imageComponents"));
+                            JSONObject preset = ComponentDownload.findPreset(catalogJson, cid);
+                            File compFile = ComponentDownload.file(getFilesDir(), cid);
+                            if (!compFile.isFile() || compFile.length() != preset.getLong("bytes"))
+                                throw new Transfer.Problem("共有部品が見つかりません。ダウンロードしてください。");
+                            JSONObject item = new JSONObject()
+                                .put("free", getFilesDir().getUsableSpace())
+                                .put("reserve", Transfer.RESERVE);
+                            imageImport.selectLocal(slot, compFile, preset.getString("fileName"), cid, item);
+                            respond(n, item.toString());
+                        } catch (Transfer.Problem e) {
+                            error(n, e.getMessage());
+                        } catch (Exception e) {
+                            error(n, "共有部品を確認できませんでした。");
                         }
                     });
                     return;
@@ -395,6 +423,14 @@ public final class Main extends Activity {
     }
     private String install(Transfer task, boolean download, JSONObject a, Uri uri,
             String name, long size) throws Exception {
+        if (download && "downloadComponent".equals(a.optString("op"))) {
+            String cid = a.getString("id");
+            String catalogJson = call(new JSONObject().put("op", "imageComponents"));
+            JSONObject preset = ComponentDownload.findPreset(catalogJson, cid);
+            ComponentDownload.fetch(getFilesDir(), preset, task);
+            JSONObject status = new JSONObject(call(new JSONObject().put("op", "componentStatus")));
+            return new JSONObject().put("componentId", cid).put("componentState", status).toString();
+        }
         boolean image = "image".equals(a.optString("type"));
         boolean lora = "registerLora".equals(a.optString("op"));
         if (image && !android.os.Process.is64Bit())

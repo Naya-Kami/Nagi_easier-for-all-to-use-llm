@@ -25,6 +25,7 @@ struct ImageSelection {
     matches: HashSet<String>,
     issues: Value,
     size: u64,
+    is_component: bool,
 }
 
 pub struct SseHub {
@@ -294,11 +295,74 @@ impl AppState {
                 download::discard(&p)?;
                 return Ok(json!({}));
             }
-            "download4B" => {
+            "download4B" | "downloadComponent" => {
                 if self.inference_running.load(Ordering::Relaxed) {
                     return Err("現在は取得できません。".to_string());
                 }
                 return self.run_transfer(true, a);
+            }
+            "discardComponent" | "imageComponents" | "componentStatus" => {
+                let _g = self.disk_lock.lock().unwrap();
+                return self.call_core(a);
+            }
+            "useComponent" => {
+                let cid = a["id"].as_str().unwrap_or("").to_string();
+                let slot = a["slot"].as_str().unwrap_or("").to_string();
+                if !slot.bytes().all(|b| b.is_ascii_lowercase()) || slot.is_empty() || slot.len() > 16 {
+                    return Err("選択欄を確認してください。".to_string());
+                }
+                let preset = nagi::image_formats::component_json(&cid).map_err(|e| e.to_string())?;
+                let path = nagi::image_formats::component_file(&self.data_dir, &cid)
+                    .map_err(|e| e.to_string())?;
+                let expected = preset["bytes"].as_u64().unwrap_or(0);
+                let len = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+                if !path.is_file() || len != expected {
+                    return Err("共有部品が見つかりません。ダウンロードしてください。".to_string());
+                }
+                let (header, real_len) = inspect::read_safetensors_header(&path)?;
+                let probe = nagi::image_formats::probe(&header, Some(real_len))
+                    .map_err(|e| e.to_string())?;
+                let mut matches = HashSet::new();
+                if let Some(list) = probe["matches"].as_array() {
+                    for entry in list {
+                        let f = entry["format"].as_str().unwrap_or("");
+                        let r = entry["role"].as_str().unwrap_or("");
+                        if !f.is_empty() && !r.is_empty() {
+                            matches.insert(format!("{f}:{r}"));
+                        }
+                    }
+                }
+                if matches.is_empty() {
+                    let f = probe["format"].as_str().unwrap_or("");
+                    let r = probe["role"].as_str().unwrap_or("");
+                    if !f.is_empty() && !r.is_empty() {
+                        matches.insert(format!("{f}:{r}"));
+                    }
+                }
+                let name = preset["fileName"].as_str().unwrap_or("").to_string();
+                let size = probe["size"].as_u64().unwrap_or(real_len);
+                let token = platform::uuid_v4();
+                let free = platform::free_disk_space(&self.data_dir);
+                let item = json!({
+                    "file": name,
+                    "size": size,
+                    "free": free,
+                    "reserve": download::RESERVE,
+                    "probe": probe.clone(),
+                    "token": token,
+                    "componentId": cid,
+                });
+                let sel = ImageSelection {
+                    path,
+                    token,
+                    name,
+                    matches,
+                    issues: probe["issues"].clone(),
+                    size,
+                    is_component: true,
+                };
+                self.image_slots.lock().unwrap().insert(slot, sel);
+                return Ok(item);
             }
             "register" | "registerLora" => {
                 if self.inference_running.load(Ordering::Relaxed) {
@@ -372,6 +436,7 @@ impl AppState {
                         matches,
                         issues: probe["issues"].clone(),
                         size: item["size"].as_u64().unwrap_or(size),
+                        is_component: false,
                     };
                     self.image_slots.lock().unwrap().insert(slot, sel);
                 } else {
@@ -488,6 +553,46 @@ impl AppState {
     }
 
     fn execute_transfer(self: &Arc<Self>, download_4b: bool, mut a: Value) -> Result<Value, String> {
+        if download_4b && a["op"].as_str() == Some("downloadComponent") {
+            let cid = a["id"].as_str().unwrap_or("").to_string();
+            let preset = nagi::image_formats::component_json(&cid).map_err(|e| e.to_string())?;
+            let url = preset["url"].as_str().unwrap_or("");
+            let bytes = preset["bytes"].as_u64().unwrap_or(0);
+            let sha256 = preset["sha256"].as_str().unwrap_or("");
+            let target = nagi::image_formats::component_file(&self.data_dir, &cid)
+                .map_err(|e| e.to_string())?;
+            let part = nagi::image_formats::component_part(&self.data_dir, &cid)
+                .map_err(|e| e.to_string())?;
+            if target.is_file() && fs::metadata(&target).map(|m| m.len()).unwrap_or(0) == bytes {
+                self.emit_progress(bytes, bytes, true);
+            } else {
+                let free = platform::free_disk_space(&self.data_dir);
+                let me = Arc::clone(self);
+                download::fetch_url(
+                    url,
+                    bytes,
+                    sha256,
+                    &part,
+                    free,
+                    Arc::clone(&self.transfer_cancelled),
+                    Arc::clone(&self.transfer_child),
+                    move |done, total, ver| me.emit_progress(done, total, ver),
+                )?;
+                if self.transfer_cancelled.load(Ordering::Relaxed) {
+                    return Err("取得を一時停止しました".to_string());
+                }
+                if target.exists() {
+                    let _ = fs::remove_file(&target);
+                }
+                fs::rename(&part, &target)
+                    .map_err(|_| "共有部品を保存できませんでした。".to_string())?;
+            }
+            let _g = self.disk_lock.lock().unwrap();
+            return Ok(json!({
+                "componentId": cid,
+                "componentState": nagi::image_formats::component_status(&self.data_dir),
+            }));
+        }
         let image = a["type"].as_str() == Some("image");
         let lora = a["op"].as_str() == Some("registerLora");
         let id = platform::uuid_v4();
@@ -612,11 +717,13 @@ impl AppState {
             src: PathBuf,
             dst: PathBuf,
             size: u64,
+            is_component: bool,
         }
 
         let slots_guard = self.image_slots.lock().unwrap();
         let mut meta = serde_json::Map::new();
         let mut total = 0u64;
+        let mut copy_bytes = 0u64;
         let mut planned = Vec::with_capacity(parts.len());
 
         for part in parts {
@@ -644,18 +751,24 @@ impl AppState {
             total = total
                 .checked_add(item.size)
                 .ok_or_else(|| "ファイルサイズが大きすぎます。".to_string())?;
+            if !item.is_component {
+                copy_bytes = copy_bytes
+                    .checked_add(item.size)
+                    .ok_or_else(|| "ファイルサイズが大きすぎます。".to_string())?;
+            }
             planned.push(PlannedPart {
                 title: title.to_string(),
                 name: item.name.clone(),
                 src: item.path.clone(),
                 dst: self.data_dir.join(format!("{id}{suffix}")),
                 size: item.size,
+                is_component: item.is_component,
             });
         }
         drop(slots_guard);
 
         let free = platform::free_disk_space(&self.data_dir);
-        download::check_space(free, total)?;
+        download::check_space(free, copy_bytes)?;
 
         let marker = self.data_dir.join(format!("{id}.adding"));
         fs::OpenOptions::new()
@@ -670,6 +783,16 @@ impl AppState {
             for p in &planned {
                 if self.transfer_cancelled.load(Ordering::Relaxed) {
                     return Err("コピーを中止しました".to_string());
+                }
+                if p.is_component {
+                    if fs::hard_link(&p.src, &p.dst).is_ok() {
+                        copied += p.size;
+                        self.emit_progress(copied, total, false);
+                        continue;
+                    }
+                    let _ = fs::remove_file(&p.dst);
+                    let free_now = platform::free_disk_space(&self.data_dir);
+                    download::check_space(free_now, p.size)?;
                 }
                 match self.copy_with_progress(&p.src, &p.dst, copied, total, Some(p.size)) {
                     Ok(n) => copied += n,

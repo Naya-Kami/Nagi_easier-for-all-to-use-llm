@@ -90,12 +90,12 @@ function transferPanel(download) {
     '<div id="transferBytes"></div></div>' +
     button('stopTransfer',download ? 'pause' : 'close',download ? '一時停止' : 'コピーを中止','','line spaced');
 }
-function startTransfer(download) {
+function startTransfer(download, title) {
   transferInProgress = download ? 'download' : 'copy';
   transferCancelled = false;
   locked = true;
   if (download) {
-    sheet('downloading', 'Qwen3.5 4B',
+    sheet('downloading', title || 'Qwen3.5 4B',
       '<div class="scroll transferSheet">' + transferPanel(true) +
       '<p class="hint">この画面を開いたままお待ちください。一時停止しても、あとから続きの取得ができます。</p></div>');
   } else {

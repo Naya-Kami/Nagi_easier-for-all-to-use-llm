@@ -17,14 +17,16 @@ final class ImageImport {
 
     private static final class Selection {
         final Uri uri;
+        final File localFile;
         final String token = UUID.randomUUID().toString();
         final String name;
         final Set<String> matches = new HashSet<>();
         final JSONObject issues;
         final long size;
 
-        Selection(Uri uri, String name, JSONObject probe) throws JSONException {
+        Selection(Uri uri, File localFile, String name, JSONObject probe) throws JSONException {
             this.uri = uri;
+            this.localFile = localFile;
             this.name = name;
             size = probe.getLong("size");
             JSONArray list = probe.optJSONArray("matches");
@@ -58,8 +60,25 @@ final class ImageImport {
         }
         JSONObject probe = new JSONObject(Main.probeImage(header, length));
         if (probe.has("failure")) throw new Transfer.Problem(probe.getString("failure"));
-        Selection item = new Selection(uri, name, probe);
+        Selection item = new Selection(uri, null, name, probe);
         result.put("size", item.size).put("probe", probe).put("token", item.token);
+        chosen.put(slot, item);
+    }
+
+    void selectLocal(String slot, File file, String name, String componentId, JSONObject result)
+            throws Exception {
+        if (!slot.matches("[a-z]{1,16}")) throw new IOException();
+        if (!file.isFile()) throw new Transfer.Problem("共有部品がまだダウンロードされていません。");
+        long length = file.length();
+        byte[] header;
+        try (InputStream in = new FileInputStream(file)) {
+            header = ImageHeader.read(in, length);
+        }
+        JSONObject probe = new JSONObject(Main.probeImage(header, length));
+        if (probe.has("failure")) throw new Transfer.Problem(probe.getString("failure"));
+        Selection item = new Selection(null, file, name, probe);
+        result.put("file", name).put("size", item.size).put("probe", probe)
+            .put("token", item.token).put("componentId", componentId);
         chosen.put(slot, item);
     }
 
@@ -75,6 +94,7 @@ final class ImageImport {
         JSONObject meta = new JSONObject();
         JSONObject tokens = request.optJSONObject("tokens");
         long total = 0;
+        long copyBytes = 0;
         List<File> targets = new ArrayList<>();
         for (int i = 0; i < parts.length(); i++) {
             JSONObject part = parts.getJSONObject(i);
@@ -90,9 +110,10 @@ final class ImageImport {
                 throw new Transfer.Problem(part.getString("title") + "の構成を確認できません。");
             meta.put(slot, new JSONObject().put("fileName", item.name).put("size", item.size));
             total = Math.addExact(total, item.size);
+            if (item.localFile == null) copyBytes = Math.addExact(copyBytes, item.size);
             targets.add(new File(dir, id + part.getString("suffix")));
         }
-        Transfer.checkSpace(dir.getUsableSpace(), total);
+        Transfer.checkSpace(dir.getUsableSpace(), copyBytes);
         long copied = 0;
         // The index is committed only after every role has been copied and the
         // on-disk headers have passed Rust validation. A marker lets us recover
@@ -106,7 +127,22 @@ final class ImageImport {
                 String slot = parts.getJSONObject(i).getString("role");
                 Selection item = chosen.get(slot);
                 task.batch(copied, total);
-                try (InputStream in = resolver.openInputStream(item.uri)) {
+                if (item.localFile != null) {
+                    boolean linked = false;
+                    try {
+                        android.system.Os.link(item.localFile.getPath(), targets.get(i).getPath());
+                        linked = true;
+                        copied += item.size;
+                        task.update(copied, total, false);
+                    } catch (Throwable ignored) {
+                        if (targets.get(i).exists()) targets.get(i).delete();
+                    }
+                    if (linked) continue;
+                    Transfer.checkSpace(dir.getUsableSpace(), item.size);
+                }
+                try (InputStream in = item.localFile != null
+                        ? new FileInputStream(item.localFile)
+                        : resolver.openInputStream(item.uri)) {
                     copied += task.copy(in, targets.get(i), 0, item.size);
                 } catch (Transfer.Problem e) {
                     throw e;

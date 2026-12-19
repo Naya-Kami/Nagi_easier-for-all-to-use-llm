@@ -475,7 +475,7 @@ function models() {
   );
 }
 let chosen, type;
-function registration(kind) {
+function registration(kind, savedDraft, savedName) {
   if (kind === 'image' && Native.images && !Native.images()) {
     toast('画像生成には64ビット端末が必要です');
     return;
@@ -498,7 +498,7 @@ function registration(kind) {
       icon('image') +
       '画像生成</button></div>' +
       (art
-        ? imageRegistration()
+        ? imageRegistration(savedDraft)
         : '<p class="hint">Qwen・Gemma・Llama・Mistralなどの会話用GGUF（単体）を選択してください。InstructのQ4がおすすめです。動作はモデルの形式と端末のメモリに依存します。</p>' +
           button('pick', 'folder', 'ファイルを選択', '', 'line') +
           '<div id="filename" class="hint"></div>') +
@@ -506,6 +506,7 @@ function registration(kind) {
       '<div id="imageLora">' + button('lora', 'layers', 'LoRAを追加・設定', type, 'line spaced') + '</div>' +
       '</div>',
   );
+  if (savedName !== undefined && $('name')) $('name').value = savedName;
   if (art) renderFiles();
 }
 async function install() {
@@ -1115,6 +1116,12 @@ async function action(act, id) {
     case 'chooseFormat':
       chooseFormat(id);
       break;
+    case 'useComponent':
+      return useComponentSlot(id);
+    case 'downloadComponent':
+      return downloadComponentSlot(id);
+    case 'discardComponent':
+      return discardComponentCache(id);
     case 'pick': {
       if (type === 'image') return pickImage(id);
       const item = await call('pick');

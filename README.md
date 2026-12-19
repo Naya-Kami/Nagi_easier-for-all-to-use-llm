@@ -55,7 +55,7 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 | SD 3 | 試験中 | 単体モデル: CLIP 内蔵の SD 3 / 3.5（例 `sd3_medium_incl_clips_t5xxlfp8.safetensors`） |
 | SD 3.5 | 試験中 | 本体（例 `sd3.5_medium.safetensors`）＋ CLIP-L ＋ CLIP-G ＋ T5-XXL の4個 |
 | FLUX.1 | 試験中 | FLUX.1 dev / schnell 本体 ＋ CLIP-L ＋ T5-XXL ＋ FLUX VAE（`ae.safetensors`）の4個 |
-| FLUX.2 Klein | 試験中 | FLUX.2 Klein 4B / 9B 本体 ＋ 画像用 Qwen3（4B / 8B）＋ FLUX.2 VAE（`flux2_ae.safetensors`）の3個 |
+| FLUX.2 Klein | 試験中 | FLUX.2 Klein 4B / 9B 本体 ＋ 画像用 Qwen3（4B / 8B）＋ FLUX.2 VAE（`flux2-vae.safetensors`）の3個 |
 | Z-Image | 試験中 | Z-Image / Turbo 本体 ＋ 画像用 Qwen3 4B ＋ FLUX VAE（`ae.safetensors`）の3個 |
 | Chroma | 試験中 | Chroma 本体 ＋ T5-XXL ＋ FLUX VAE（`ae.safetensors`）の3個 |
 | Anima | Base v1.0 対応済み | Anima 本体（`anima-base-v1.0.safetensors` 等）＋ `qwen_3_06b_base.safetensors` ＋ `qwen_image_vae.safetensors` の3個 |
@@ -64,11 +64,14 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 1. 起動画面の「画像モデルを登録」か、「＋ 登録」→「画像生成」を開きます。
 2. 「モデル本体」を押して端末のファイルを選びます。Safetensors のヘッダーを読み、テンソル名と形状から方式を判定します。自動判定できない場合は方式を選んで再確認できます。手動選択でも検証は省略されません。
 3. 分割モデル（SD 3.5・FLUX.1・FLUX.2 Klein・Z-Image・Chroma・Anima・Qwen-Image）は各部品の `.safetensors` を選びます。画像用 Qwen3 / Qwen2.5-VL は画像モデル用の部品です。チャット用の GGUF とは別に用意してください。
-4. 表示名と合計容量を確認し「登録して使う」を押します。アプリ内のコピー用に、元ファイルとは別に合計サイズと 64 MB 以上の空きが必要です。指定の Anima 3個は合計約 5.63 GB です。画像保存用の空きも確保してください。
+   - **共有部品（VAE・テキストエンコーダ）のダウンロード**: 4B 版・デスクトップ版では、各部品欄から Hugging Face の公開・非ゲート版（固定コミット・SHA-256 検証・中断再開・ハードリンク再利用対応）を直接取得できます。Git や APK には重み本体を同梱せず、Nagi-Lite には表示しません。不要になった共有部品は「モデル管理」から削除できます。
+   - **収録プリセット**: VAE（検閲機能なし）は `ae.safetensors` / `flux2-vae.safetensors` / `qwen_image_vae.safetensors`、テキストエンコーダは `clip_l` / `clip_g` / `t5xxl_fp8` / `qwen_3_06b_base` / `qwen_3_4b`（標準＋Heretic 無検閲版 `BennyDaBall/Qwen3-4b-Z-Image-Turbo-AbliteratedV1`）/ `qwen_3_8b` / `qwen_2.5_vl_7b`（FP8 標準＋BF16 Heretic 無検閲版 `martossien/qwen_2.5_vl_7b_uncensored_comfy_ready`）です。
+4. 表示名と合計容量を確認し「登録して使う」を押します。アプリ内のコピー用に、元ファイルとは別に合計サイズと 64 MB 以上の空きが必要です（ダウンロード済みの共有部品は同一ファイルシステム上でハードリンクし、追加容量を消費しません）。指定の Anima 3個は合計約 5.63 GB です。画像保存用の空きも確保してください。
 5. 生成設定を開き、画質とサイズを選んで「設定を保存」します。入力欄に英語などで絵の内容を入力し、↑ を押します。まずは 256 × 256 px の「下書き」で動作を確認できます。CPU で推論するため、端末のメモリや設定によって生成できない場合があります。
 
 - ファイルの役割違い、足りない部品、ヘッダーの破損、重みの範囲・サイズ不整合は日本語で案内します。生成前にもアプリ内のファイルを再検査します。全要素の内容や配布元の真正性までは判定できません。
 - 動画生成モデル（SVD・Wan・HunyuanVideo 等）、修復用（Inpaint）・編集専用（Pix2Pix / FLUX Fill / Control / SDXL Refiner 単体）、FLUX.2 dev（24B）、LoRA 単体での生成は未対応です。Anima では LoRA と CLIP スキップを使用せず、FLUX.2 Klein・Z-Image・Chroma・Qwen-Image では CLIP スキップを使用しません。
+- 「試験中」方式も登録・検証・`stable-diffusion.cpp`（`master-1254-25168e5`）の推論オプション割り当てまで実装済みです。実ヘッダー検証で見つかった SD 2.x SGM 形式（`sd_turbo.safetensors` 等）と FLUX.2 Klein 4B（148 テンソル）の判定バグは修正済みです。Android 上での登録・生成完了まで `verified_on` は `None`（試験中）を維持します。
 - 対応範囲と未検証のモデルは下の「検証結果」を参照してください。
 
 ## モデルの表示名を変える

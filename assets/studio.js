@@ -620,6 +620,30 @@ async function showStorage() {
   }
   const s = storageInfo,
     used = s.used;
+  if (s.imageComponents) state.imageComponents = s.imageComponents;
+  if (s.componentState) state.componentState = s.componentState;
+  const cachedComponents = isFourEdition()
+    ? (state.imageComponents || [])
+        .map((c) => ({ c, info: componentInfo(c.id) }))
+        .filter((x) => x.info.ready || x.info.partBytes > 0)
+    : [];
+  const componentSection = cachedComponents.length
+    ? '<h3>共有部品（VAE・エンコーダ）</h3>' +
+      cachedComponents
+        .map(
+          ({ c, info }) =>
+            '<div class="restoreBox"><div><strong>' +
+            esc(c.label) +
+            '</strong><p>' +
+            (info.ready
+              ? '保存済み · ' + modelSpace(info.bytes)
+              : '途中まで · ' + modelSpace(info.partBytes) + ' / ' + modelSpace(c.bytes)) +
+            ' · 別集計</p></div>' +
+            button('discardComponent', 'trash', '削除', c.id, 'line') +
+            '</div>',
+        )
+        .join('')
+    : '';
   const picture = s.models.filter((m) => m.type === 'image').reduce((sum, m) => sum + m.used, 0);
   const models = s.models.map(storageItem).join('');
   const restore = s.canRestore
@@ -648,6 +672,7 @@ async function showStorage() {
       button('discardFour','trash','削除','','line') + '</div>' : ''}
     <h3>登録済み（${s.models.length}）</h3>
     ${models || '<p class="hint">登録済みのモデルはありません。</p>'}
+    ${componentSection}
     ${restore}
     <p class="hint diskHelp">削除しても、元ファイル・会話・お気に入り・生成画像は残ります。${s.canRestore || s.models.some(isBundled) ? '容量にはAPK内の内蔵モデルを含みません。' : ''}</p>
     ${button('register', 'plus', 'モデルを登録', '', 'primary')}

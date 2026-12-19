@@ -138,20 +138,50 @@ pub fn fetch<F>(
     free_bytes: u64,
     cancelled: Arc<AtomicBool>,
     child_holder: Arc<Mutex<Option<Child>>>,
+    progress: F,
+) -> Result<(), String>
+where
+    F: FnMut(u64, u64, bool) + Send + 'static,
+{
+    fetch_url(
+        SOURCE,
+        BYTES,
+        SHA256,
+        part,
+        free_bytes,
+        cancelled,
+        child_holder,
+        progress,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn fetch_url<F>(
+    source: &str,
+    expected_bytes: u64,
+    expected_sha256: &str,
+    part: &Path,
+    free_bytes: u64,
+    cancelled: Arc<AtomicBool>,
+    child_holder: Arc<Mutex<Option<Child>>>,
     mut progress: F,
 ) -> Result<(), String>
 where
     F: FnMut(u64, u64, bool) + Send + 'static,
 {
+    if let Some(parent) = part.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|_| "保存フォルダを作成できませんでした。".to_string())?;
+    }
     let current_len = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
-    if current_len > BYTES {
+    if current_len > expected_bytes {
         discard(part)?;
     }
     let offset = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
-    check_space(free_bytes, BYTES.saturating_sub(offset))?;
+    check_space(free_bytes, expected_bytes.saturating_sub(offset))?;
 
-    if offset < BYTES {
-        let target_url = resolve_url_checked(SOURCE)?;
+    if offset < expected_bytes {
+        let target_url = resolve_url_checked(source)?;
         let mut cmd = Command::new(curl_bin());
         platform::no_window(&mut cmd);
         cmd.args([
@@ -201,7 +231,7 @@ where
                 }
             };
             let current = fs::metadata(part).map(|m| m.len()).unwrap_or(offset);
-            progress(current.min(BYTES), BYTES, false);
+            progress(current.min(expected_bytes), expected_bytes, false);
             if done_opt.is_some() {
                 break;
             }
@@ -251,11 +281,11 @@ where
         return Err("取得を一時停止しました".to_string());
     }
     let size = fs::metadata(part).map(|m| m.len()).unwrap_or(0);
-    if size != BYTES {
+    if size != expected_bytes {
         return Err("通信が中断されました。接続を確認して再試行してください。".to_string());
     }
-    let hash = sha256_file(part, BYTES, &cancelled, progress)?;
-    if hash != SHA256 {
+    let hash = sha256_file(part, expected_bytes, &cancelled, progress)?;
+    if hash != expected_sha256 {
         discard(part)?;
         return Err(
             "ファイルが破損していたため削除しました。もう一度取得してください。".to_string(),

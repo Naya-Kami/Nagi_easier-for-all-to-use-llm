@@ -27,12 +27,17 @@ final class QwenDownload {
 
     static void receive(File part, Transfer transfer, long total, String expected, Connection source)
             throws Exception {
+        receive(SOURCE, part, transfer, total, expected, source);
+    }
+
+    static void receive(String sourceUrl, File part, Transfer transfer, long total, String expected,
+            Connection source) throws Exception {
         if (part.length() > total) discard(part);
         long offset = part.length();
         Transfer.checkSpace(part.getParentFile().getUsableSpace(), total - offset);
         // The digest also covers bytes saved before an interruption. A complete
         // file left by process death needs only verification, no network.
-        if (offset < total) download(part, transfer, offset, total, source);
+        if (offset < total) download(sourceUrl, part, transfer, offset, total, source);
         if (part.length() != total) throw new EOFException();
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         byte[] bytes = new byte[Transfer.BLOCK];
@@ -57,9 +62,9 @@ final class QwenDownload {
         }
     }
 
-    private static void download(File part, Transfer transfer, long offset, long total,
+    private static void download(String sourceUrl, File part, Transfer transfer, long offset, long total,
             Connection source) throws IOException {
-        URL url = new URL(SOURCE);
+        URL url = new URL(sourceUrl);
         for (int hop = 0; hop < 6; hop++) {
             transfer.check();
             HttpsURLConnection conn = source.open(url);

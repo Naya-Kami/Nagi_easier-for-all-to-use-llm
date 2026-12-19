@@ -77,6 +77,7 @@ fn view(state: &Value) -> Value {
         .map(|i| &state["chats"][i]);
     json!({"models":models,"loras":state["loras"],"active":state["active"],"chat":chat,"budget":state["budget"],
            "imageFormats":image_formats::catalog(),
+           "imageComponents":image_formats::component_catalog(),
            "resolution":state["resolution"],"imageSettings":state["imageSettings"],"shortcuts":shortcuts(state)})
 }
 fn job(model: &Value, chat: &Value, st: &Value) -> Value {
@@ -439,6 +440,16 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
     if a["op"] == "imageCatalog" {
         return Ok(image_formats::catalog());
     }
+    if a["op"] == "imageComponents" {
+        return Ok(image_formats::component_catalog());
+    }
+    if a["op"] == "componentStatus" {
+        return Ok(image_formats::component_status(dir));
+    }
+    if a["op"] == "discardComponent" {
+        image_formats::discard_component(dir, s(&a, "id"))?;
+        return Ok(json!({"componentState": image_formats::component_status(dir)}));
+    }
     let file = dir.join("nagi.json");
     let mut st = match fs::read(&file) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "保存データを読み込めません。")?,
@@ -475,13 +486,17 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
         st["imageSettings"] = picture::defaults(&st["resolution"]);
     }
     if op == "storage" {
-        return storage(dir, &st, &a);
+        let mut out = storage(dir, &st, &a)?;
+        out["imageComponents"] = image_formats::component_catalog();
+        out["componentState"] = image_formats::component_status(dir);
+        return Ok(out);
     }
     // The launch screen and favorites need only the small index.
     if op == "menu" {
         let mut result = view(&st);
         result["chat"] = Value::Null;
         result["setup"] = a["setup"].clone();
+        result["componentState"] = image_formats::component_status(dir);
         return Ok(result);
     }
     if matches!(op, "favorite" | "renameModel") {
@@ -526,11 +541,12 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
             image_formats::check(dir, m)?;
         }
     }
-    let value = apply(&mut st, &a)?;
+    let mut value = apply(&mut st, &a)?;
     if verify && op == "register" && a["type"] == "image" {
         image_formats::check(dir, &st["models"][pos(&st, "models", id)?])?;
     }
     if op == "load" {
+        value["componentState"] = image_formats::component_status(dir);
         return Ok(value);
     }
     // Publish a fresh message file first. A failed index write leaves the

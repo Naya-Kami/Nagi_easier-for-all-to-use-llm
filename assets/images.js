@@ -22,9 +22,56 @@ function canUseLora(model) {
   const f = model.type === 'image' && imageFormat(model.imageFormat);
   return model.type === 'chat' || (f && f.lora);
 }
-function imageRegistration() {
-  imageDraft = { method: '', items: {}, autoName: '', error: '' };
+function imageRegistration(saved) {
+  imageDraft = saved || { method: '', items: {}, autoName: '', error: '' };
   return '<section id="imageFiles"></section>';
+}
+function imageComponent(id) {
+  return (state.imageComponents || []).find((c) => c.id === id);
+}
+function componentInfo(id) {
+  return (state.componentState && state.componentState[id]) || { ready: false, bytes: 0, partBytes: 0 };
+}
+function presetButtons(part) {
+  if (!isFourEdition() || !part.presets || !part.presets.length) return '';
+  const multi = part.presets.length > 1;
+  const rows = part.presets
+    .map((pid) => {
+      const c = imageComponent(pid);
+      if (!c) return '';
+      const info = componentInfo(pid);
+      const badge = c.uncensored
+        ? '<span class="presetBadge uncensored">無検閲</span>'
+        : multi
+          ? '<span class="presetBadge">標準</span>'
+          : '';
+      const act = info.ready ? 'useComponent' : 'downloadComponent';
+      const detail = info.ready
+        ? '保存済みを使う'
+        : info.partBytes > 0
+          ? '再開 · ' + modelSpace(info.partBytes) + ' / ' + modelSpace(c.bytes)
+          : modelSpace(c.bytes);
+      return (
+        '<button class="presetBtn' +
+        (info.ready ? ' cached' : '') +
+        '" data-act="' +
+        act +
+        '" data-id="' +
+        esc(part.role + ':' + pid) +
+        '">' +
+        icon(info.ready ? 'check' : 'save') +
+        '<span class="presetText"><b>' +
+        esc(c.label) +
+        badge +
+        '</b><small>' +
+        esc(c.note) +
+        '</small></span><span class="presetSize">' +
+        esc(detail) +
+        '</span></button>'
+      );
+    })
+    .join('');
+  return rows ? '<div class="presetList">' + rows + '</div>' : '';
 }
 function renderFiles() {
   const d = imageDraft;
@@ -34,13 +81,19 @@ function renderFiles() {
     : [{ role: 'base', title: 'モデル本体', example: '単体モデルまたは分割モデルの本体' }];
   const missing = parts.filter((p) => !d.items[p.role]);
   const total = parts.reduce((sum, p) => sum + (d.items[p.role] ? d.items[p.role].size : 0), 0);
+  const copyTotal = parts.reduce(
+    (sum, p) => sum + (d.items[p.role] && !d.items[p.role].componentId ? d.items[p.role].size : 0),
+    0,
+  );
+  const freeKnown = typeof d.free === 'number' && typeof d.reserve === 'number';
+  const lowSpace = freeKnown && copyTotal + d.reserve > d.free;
   const issues = d.items.base && d.items.base.probe.issues;
   const mismatch = issues && selected && issues[selected.id];
   const error =
     d.error ||
     mismatch ||
-    (total + d.reserve > d.free
-      ? 'コピーにはあと' + missingSpace(total + d.reserve - d.free) + '以上の空きが必要です。'
+    (lowSpace
+      ? 'コピーにはあと' + missingSpace(copyTotal + d.reserve - d.free) + '以上の空きが必要です。'
       : '');
   const verified = state.imageFormats.filter((f) => f.verifiedOn);
   const experimental = state.imageFormats.filter((f) => !f.verifiedOn);
@@ -78,6 +131,7 @@ function renderFiles() {
     .map((p, i) => {
       const item = d.items[p.role];
       const ok = item && selected && !(p.role === 'base' && mismatch);
+      const presets = !item && selected ? presetButtons(p) : '';
       return (
         '<button class="imageSlot' +
         (ok ? ' ready' : '') +
@@ -88,10 +142,16 @@ function renderFiles() {
         '</i><span><b>' +
         esc(p.title) +
         '</b><small>' +
-        (item ? esc(item.file) + ' · ' + modelSpace(item.size) : esc(p.example)) +
+        (item
+          ? esc(item.file) +
+            ' · ' +
+            modelSpace(item.size) +
+            (item.componentId ? '（共有部品）' : '')
+          : esc(p.example)) +
         '</small></span>' +
         icon(item ? 'swap' : 'folder') +
-        '</button>'
+        '</button>' +
+        presets
       );
     })
     .join('');
@@ -103,7 +163,10 @@ function renderFiles() {
   // A low-space or wrong-file message must not hide the remaining roles.
   const pending =
     selected && missing.length ? '未選択　' + missing.map((p) => p.title).join('・') : '';
-  const capacity = total && !error && !pending ? 'コピーする容量　' + modelSpace(total) : '';
+  const capacity =
+    total && !error && !pending
+      ? (copyTotal === total ? 'コピーする容量　' : '合計容量　') + modelSpace(total)
+      : '';
   $('imageFiles').innerHTML =
     '<div class="imageLead"><b>画像生成の方式</b>' +
     (d.method
@@ -131,7 +194,7 @@ function renderFiles() {
     '">' +
     [error, pending, capacity].filter(Boolean).map(esc).join('<br>') +
     '</div></div>';
-  $('install').disabled = !!mismatch || total + d.reserve > d.free || !selected || !!missing.length;
+  $('install').disabled = !!mismatch || lowSpace || !selected || !!missing.length;
   $('imageLora').hidden = !!selected && !selected.lora;
 }
 function probeMatches(p) {
@@ -274,4 +337,115 @@ async function installImage() {
   imageDraft = null;
   useModel(value);
   toast(format.name + 'を登録しました');
+}
+function applyPickedItem(d, role, item) {
+  const p = item.probe;
+  if (!p || !item.token) throw new Error('ファイルの中身を確認できません。');
+  const matches = probeMatches(p);
+  if (matches.length) {
+    const roleMatches = matches.filter((m) => m.role === role);
+    const exact = d.method
+      ? matches.find((m) => m.format === d.method && m.role === role)
+      : roleMatches.length === 1
+        ? roleMatches[0]
+        : null;
+    if (exact) {
+      d.method = exact.format;
+    } else {
+      const sameFormat = d.method && matches.find((m) => m.format === d.method);
+      if (sameFormat) {
+        const f = imageFormat(sameFormat.format);
+        const part = f && f.parts.find((v) => v.role === sameFormat.role);
+        if (!part) throw new Error('未対応のファイルです。');
+        throw new Error('「' + part.title + '」用のファイルです。選択欄を確認してください。');
+      }
+      if (d.method && roleMatches.length) {
+        const names = Array.from(
+          new Set(roleMatches.map((m) => (imageFormat(m.format) || {}).name).filter(Boolean)),
+        );
+        throw new Error(
+          (names.length ? names.join('・') + '用です。' : '') +
+            '方式を変更するか、別のファイルを選んでください。',
+        );
+      }
+      throw new Error('選択欄とファイルの役割が一致しません。');
+    }
+  } else if (role !== 'base') {
+    throw new Error('追加ファイルの構成が一致しません。指定のファイルを選んでください。');
+  }
+  d.items[role] = item;
+  d.free = item.free;
+  d.reserve = item.reserve;
+  d.error = '';
+}
+async function useComponentSlot(spec) {
+  if (locked || !spec) return;
+  const idx = spec.indexOf(':');
+  if (idx <= 0) return;
+  const role = spec.slice(0, idx);
+  const cid = spec.slice(idx + 1);
+  const d = imageDraft;
+  locked = true;
+  try {
+    const item = await call('useComponent', { slot: role, id: cid });
+    if (d !== imageDraft || mode !== 'register') return;
+    applyPickedItem(d, role, item);
+  } catch (e) {
+    if (d === imageDraft) d.error = e.message;
+  } finally {
+    locked = false;
+    if (mode === 'register' && d === imageDraft && $('imageFiles')) {
+      renderFiles();
+      const feedback = $('fileFeedback');
+      if (d.error) feedback.scrollIntoView({ block: 'nearest' });
+    }
+  }
+}
+async function downloadComponentSlot(spec) {
+  if (locked || !spec || !imageDraft) return;
+  const idx = spec.indexOf(':');
+  if (idx <= 0) return;
+  const role = spec.slice(0, idx);
+  const cid = spec.slice(idx + 1);
+  const preset = imageComponent(cid);
+  if (!preset) return;
+  const savedDraft = imageDraft;
+  const savedName = $('name') ? $('name').value : '';
+  startTransfer(true, preset.label);
+  let res;
+  let errMsg = '';
+  try {
+    res = await call('downloadComponent', { id: cid });
+  } catch (e) {
+    if (transferCancelled) toast(e.message);
+    else errMsg = e.message;
+  } finally {
+    endTransfer();
+  }
+  try {
+    state.componentState = res && res.componentState
+      ? res.componentState
+      : await call('componentStatus');
+  } catch (_) {}
+  registration('image', savedDraft, savedName);
+  if (res && !errMsg) {
+    toast(preset.label + 'を保存しました');
+    await useComponentSlot(role + ':' + cid);
+  } else if (errMsg) {
+    savedDraft.error = errMsg;
+    renderFiles();
+    $('fileFeedback').scrollIntoView({ block: 'nearest' });
+  }
+}
+async function discardComponentCache(cid) {
+  if (locked || !cid) return;
+  locked = true;
+  try {
+    const res = await call('discardComponent', { id: cid });
+    if (res && res.componentState) state.componentState = res.componentState;
+  } finally {
+    locked = false;
+  }
+  if (mode === 'storage') await showStorage();
+  toast('共有部品を削除しました');
 }

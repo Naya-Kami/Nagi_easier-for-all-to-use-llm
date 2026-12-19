@@ -561,24 +561,25 @@
             </div>
           </div>
           <p class="desc">
-            外部 DLL 不要・静的リンク済みのポータブル版です。展開して <code>Nagi.exe</code> を開くと Edge / Chrome の専用ウィンドウで起動します。
+            ダウンロードした .exe ファイルをダブルクリックして起動します。チャットと画像生成のエンジンを内蔵しています。
           </p>
           <div class="actions">
-            <a class="dlBtn" href="downloads/v1.5.1/windows/Nagi-1.5.1-windows-x86_64.zip" download>
+            <a class="dlBtn" href="downloads/v1.5.1/windows/Nagi-1.5.1-windows-x86_64.exe" download>
               <span class="dlMain">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                Nagi-1.5.1-windows-x86_64.zip
+                Nagi-1.5.1-windows-x86_64.exe
               </span>
-              <span class="dlMeta">21.2 MB</span>
+              <span class="dlMeta">54.8 MB</span>
             </a>
           </div>
           <details>
             <summary>使い方・データ保存先</summary>
             <ol>
-              <li>ZIP を展開し、任意のフォルダ（例: <code>C:\Apps\Nagi</code>）へ置きます。</li>
-              <li><code>Nagi.exe</code> をダブルクリックします（SmartScreen 警告時は「詳細情報」→「実行」）。</li>
-              <li>通常保存先は <code>%LOCALAPPDATA%\Nagi</code>。<code>Nagi.exe</code> と同じ場所に <code>data</code> フォルダを作るとポータブル保存になります。</li>
+              <li><code>Nagi-1.5.1-windows-x86_64.exe</code> を保存します。実行ファイルは未署名です。下の SHA-256 でファイルを確認できます。</li>
+              <li>ファイルを開くと、Edge または Chrome の専用ウィンドウで起動します。</li>
+              <li>通常の保存先は <code>%LOCALAPPDATA%\Nagi</code> です。実行ファイルと同じ場所に <code>data</code> フォルダを作ると、そこに保存します。</li>
             </ol>
+            <p class="desc">初回起動時に、保存先に推論エンジンを自動で配置します（約 53 MB）。モデルは別途ご用意ください。</p>
           </details>
         </article>
 
@@ -596,26 +597,26 @@
             </div>
           </div>
           <p class="desc">
-            展開して <code>./nagi</code> を実行するだけで起動できます。アプリメニュー登録スクリプト（<code>install-desktop.sh</code>）とアイコンを同梱しています。
+            単体の実行ファイルです。保存先のフォルダで初回のみ実行権限を付けてください。チャットと画像生成のエンジンを内蔵しています。
           </p>
           <div class="actions">
-            <a class="dlBtn" href="downloads/v1.5.1/linux/Nagi-1.5.1-linux-x86_64.tar.gz" download>
+            <a class="dlBtn" href="downloads/v1.5.1/linux/Nagi-1.5.1-linux-x86_64" download>
               <span class="dlMain">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                Nagi-1.5.1-linux-x86_64.tar.gz
+                Nagi-1.5.1-linux-x86_64
               </span>
-              <span class="dlMeta">20.9 MB</span>
+              <span class="dlMeta">53.3 MB</span>
             </a>
           </div>
           <details>
             <summary>起動コマンド・データ保存先</summary>
-            <pre>tar -xzf Nagi-1.5.1-linux-x86_64.tar.gz
-cd Nagi-1.5.1-linux-x86_64
-./nagi</pre>
+            <pre>chmod +x Nagi-1.5.1-linux-x86_64
+./Nagi-1.5.1-linux-x86_64</pre>
             <ul>
               <li>ファイル選択には <code>zenity</code> または <code>kdialog</code> を使用します。</li>
               <li>通常保存先は <code>~/.local/share/nagi</code>（同じ場所に <code>data</code> フォルダを作るとポータブル保存）。</li>
             </ul>
+            <p class="desc">初回起動時に、保存先に推論エンジンを自動で配置します（約 53 MB）。モデルは別途ご用意ください。</p>
           </details>
         </article>
 
@@ -711,14 +712,14 @@ cd Nagi-1.5.1-macos-source
               <td><button class="copyBtn" data-copy="eb33e006b4674f919d3d8ea18817a4cbd565254801946d8dfbc0513eebae5327">コピー</button></td>
             </tr>
             <tr>
-              <td class="hashFile">Nagi-1.5.1-windows-x86_64.zip</td>
-              <td class="hashVal">fafbff7d9a21436691e6d5a62bce865f8c288c125f8e512f27b9aada335436e6</td>
-              <td><button class="copyBtn" data-copy="fafbff7d9a21436691e6d5a62bce865f8c288c125f8e512f27b9aada335436e6">コピー</button></td>
+              <td class="hashFile">Nagi-1.5.1-windows-x86_64.exe</td>
+              <td class="hashVal">6bc1ac770e6f77c80f0e67e9e9fbb017b49bc8062c5d29e7795f46dd0c114f55</td>
+              <td><button class="copyBtn" data-copy="6bc1ac770e6f77c80f0e67e9e9fbb017b49bc8062c5d29e7795f46dd0c114f55">コピー</button></td>
             </tr>
             <tr>
-              <td class="hashFile">Nagi-1.5.1-linux-x86_64.tar.gz</td>
-              <td class="hashVal">9d6961ef9e8598db1828938daca0523e390633ca24961fdea26c933724e6d923</td>
-              <td><button class="copyBtn" data-copy="9d6961ef9e8598db1828938daca0523e390633ca24961fdea26c933724e6d923">コピー</button></td>
+              <td class="hashFile">Nagi-1.5.1-linux-x86_64</td>
+              <td class="hashVal">f4abc9eef816aee9ad792923863a33a5f7253328ef5388d3096f89b08c761e41</td>
+              <td><button class="copyBtn" data-copy="f4abc9eef816aee9ad792923863a33a5f7253328ef5388d3096f89b08c761e41">コピー</button></td>
             </tr>
             <tr>
               <td class="hashFile">Nagi-1.5.1-macos-source.tar.gz</td>

@@ -9,6 +9,8 @@ Nagi 1.5.1 配布ファイル一覧
 - Nagi-Lite（通信権限なし）にはダウンロード欄を表示しません。
 - 実ヘッダー検証で見つかった SD 2.x SGM 形式（sd_turbo.safetensors 等）および FLUX.2 Klein 4B（148 テンソル）の誤拒否バグを修正。
 
+Windows 版と Linux 版はどちらも単体で起動できます。初回起動時にアプリのデータ保存先に推論エンジンを自動配置します（約 53 MB）。モデルは別途必要です。
+
 【フォルダ構成】
 - Android/
   - Nagi-4B-1.5.1-unsigned.apk   : 4Bモデル初回取得対応版（jp.nagi.chat、未署名・16 KB 整列済み）
@@ -18,12 +20,15 @@ Nagi 1.5.1 配布ファイル一覧
      apksigner sign --ks /path/to/nagi.jks --out Nagi-Lite-1.5.1.apk Nagi-Lite-1.5.1-unsigned.apk
 
 - Windows/
-  - Nagi-1.5.1-windows-x86_64.zip
-    展開して Nagi.exe を起動するだけで使えます（外部DLL不要・静的リンク済み）。
+  - Nagi-1.5.1-windows-x86_64.exe
+    保存した .exe ファイルをダブルクリックします。未署名のため、実行前に SHA-256 を確認してください。
 
 - Linux/
-  - Nagi-1.5.1-linux-x86_64.tar.gz
-    展開後 ./nagi で起動します。./install-desktop.sh でアプリメニューへ登録できます。
+  - Nagi-1.5.1-linux-x86_64
+    保存先のフォルダで次のコマンドを実行します。1行目は初回のみ必要です。
+    chmod +x Nagi-1.5.1-linux-x86_64
+    ./Nagi-1.5.1-linux-x86_64
+    ファイル選択には zenity または kdialog が必要です。
 
 - macOS/
   - Nagi-1.5.1-macos-source.tar.gz / README-macOS.txt

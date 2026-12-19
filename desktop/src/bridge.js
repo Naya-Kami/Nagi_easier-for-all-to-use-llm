@@ -1,6 +1,7 @@
 'use strict';
 
 window.Native = {
+  desktop: true,
   setup4B: () => true,
   version: () => '1.5.0',
   images: () => true,

@@ -6,6 +6,7 @@ const paths = {
   layers: 'm12 3 10 5-10 5L2 8l10-5zM2 12l10 5 10-5M2 16l10 5 10-5',
   dice: 'M6 3h12a3 3 0 0 1 3 3v12a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3M8 8h.3M16 16h.3M12 12h.3M8 16h.3M16 8h.3',
   menu: 'M3 6h18M3 12h13M3 18h9',
+  sidebar: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16',
   compose:
     'M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M10 11l8.1-8.1a2.1 2.1 0 0 1 3 3L13 14l-4 1z',
   down: 'm6 9 6 6 6-6',
@@ -78,7 +79,9 @@ function button(act, k, title, id, cls) {
 const main = $('main'),
   input = $('input'),
   panel = $('panel'),
-  layer = $('layer');
+  layer = $('layer'),
+  sidebar = $('sidebar'),
+  desktopWidth = Native.desktop && window.matchMedia('(min-width: 960px)');
 let seq = 0,
   callbacks = {},
   state,
@@ -136,6 +139,10 @@ function drawHeader() {
   input.placeholder = isImage() ? '描きたい画像を入力' : 'メッセージを入力';
   $('send').innerHTML = icon(busy ? 'stop' : 'up');
   $('send').setAttribute('aria-label', busy ? '生成を停止' : '送信');
+  if (Native.desktop) {
+    $('send').title = $('send').getAttribute('aria-label');
+    $('picker').title = active().name;
+  }
 }
 const suggestions = [
   ['map', '旅行プラン', '春の京都を半日で巡るプランを考えて。'],
@@ -244,6 +251,7 @@ function bottom() {
 function draw(value, scroll) {
   if (value.setup) setupInfo = value.setup;
   state = value;
+  if (!sidebar.hidden) highlightChat();
   if (inMenu()) {
     drawStart();
     return;
@@ -346,9 +354,11 @@ async function send() {
     if (input.value === draft) {
       input.value = '';
       resize();
-      input.blur();
+      if (Native.desktop) input.focus();
+      else input.blur();
     }
     draw(out.view, true);
+    if (!sidebar.hidden) page(true).catch(report);
   } finally {
     submitting = false;
   }
@@ -371,6 +381,7 @@ function sheet(kind, title, content, left, back) {
     content;
   panel.setAttribute('aria-label', title);
   panel.focus();
+  sidebar.inert = true;
   (inMenu() ? startPage : $('app')).setAttribute('aria-hidden', 'true');
 }
 function close() {
@@ -379,10 +390,12 @@ function close() {
   resetLoraNavigation();
   mode = '';
   layer.hidden = true;
+  sidebar.inert = false;
   panel.innerHTML = '';
   $('app').removeAttribute('aria-hidden');
   startPage.removeAttribute('aria-hidden');
   if (previousFocus && previousFocus !== input) previousFocus.focus();
+  previousFocus = null;
 }
 window.back = () => {
   if (!mode) {
@@ -393,7 +406,7 @@ window.back = () => {
   if (transferInProgress) { stopTransfer(); return true; }
   if (locked) return true;
   if (mode === 'discard') { Promise.resolve(returnFromDiscard()).catch(report); return true; }
-  if (['rename', 'remove', 'options'].indexOf(mode) >= 0) historyPanel(true);
+  if (managingChat()) restoreHistory();
   else if (mode === 'forget' || mode === 'renameModel') showStorage().catch(report);
   else if (loraScreen()) backLora();
   else if (mode === 'storage' && panel.querySelector('[data-act="registered"]')) models();
@@ -402,6 +415,23 @@ window.back = () => {
   return true;
 };
 document.onkeydown = (e) => {
+  if (e.isComposing) return;
+  if (Native.desktop && !mode && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    if (locked || submitting || !state) return;
+    if (sidebar.hidden) action('history').catch(report);
+    if ($('search')) {
+      $('search').focus();
+      $('search').select();
+    }
+    return;
+  }
+  if (e.key === 'Escape' && !mode && sidebar.contains(e.target)) {
+    if (e.target !== $('search') || !e.target.value) {
+      (inMenu() ? $('menuManage') : input).focus();
+    }
+    return;
+  }
   if (e.key === 'Escape') window.back();
   if (mode && e.key === 'Tab') {
     const all = Array.from(panel.querySelectorAll('button,input,select,textarea')).filter(
@@ -502,8 +532,8 @@ function registration(kind) {
         : '<p class="hint">Qwen・Gemma・Llama・Mistralなどの会話用GGUF（単体）を選択してください。InstructのQ4がおすすめです。動作はモデルの形式と端末のメモリに依存します。</p>' +
           button('pick', 'folder', 'ファイルを選択', '', 'line') +
           '<div id="filename" class="hint"></div>') +
-      '<label for="name">表示名</label><input id="name" maxlength="60" placeholder="モデルの名前"><p class="hint">信頼できるファイルのみ選んでください。アプリ内にコピーするため、ファイルと同じ容量の空きが必要です。</p><button class="primary" id="install" data-act="install">登録して使う</button>' +
-      '<div id="imageLora">' + button('lora', 'layers', 'LoRAを追加・設定', type, 'line spaced') + '</div>' +
+      '<div><label for="name">表示名</label><input id="name" maxlength="60" placeholder="モデルの名前"><p class="hint">信頼できるファイルのみ選んでください。アプリ内にコピーするため、ファイルと同じ容量の空きが必要です。</p><button class="primary" id="install" data-act="install">登録して使う</button>' +
+      '<div id="imageLora">' + button('lora', 'layers', 'LoRAを追加・設定', type, 'line spaced') + '</div></div>' +
       '</div>',
   );
   if (art) renderFiles();
@@ -555,6 +585,75 @@ let rows = [],
   historyScroll = 0,
   revision = 0,
   searchTimer;
+// Both layouts use the same search, filters and paged results. Only one
+// instance of the list exists, even if a window is resized with a dialog open.
+const managingChat = () => ['rename', 'remove', 'options'].includes(mode);
+let collapsed = false;
+function layoutDesktop() {
+  const wide = desktopWidth.matches;
+  const nav = document.querySelector('.modelNav');
+  const bar = document.querySelector('.brandbar');
+  document.body.classList.toggle('wide', wide);
+  if (wide) bar.insertBefore(nav, bar.lastElementChild);
+  else document.querySelector('.catalog').prepend(nav);
+  document.querySelectorAll('header [data-act="history"]').forEach((el) => {
+    el.setAttribute('aria-controls', wide ? 'sidebar' : 'panel');
+    el.innerHTML = icon(wide ? 'sidebar' : 'menu');
+  });
+
+  const drawerOpen = mode === 'history';
+  if (drawerOpen) {
+    collapsed = false;
+    close();
+  }
+  sidebar.hidden = !wide || collapsed;
+  if (sidebar.hidden) {
+    clearTimeout(searchTimer);
+    revision++;
+    $('historyDock').replaceChildren();
+  } else {
+    // Keep the row being edited, including items beyond the first page.
+    historyPanel(managingChat(), favoritesOnly, query);
+    if (drawerOpen) $('search').focus();
+  }
+  if (state && inMenu()) drawStart();
+  resize();
+}
+function focusHistoryRow(event) {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+  const choices = [$('search'), ...sidebar.querySelectorAll('[data-act="open"]')];
+  const index = choices.indexOf(event.target);
+  if (index < 0) return;
+  const next = choices[index + (event.key === 'ArrowDown' ? 1 : -1)];
+  if (next) {
+    event.preventDefault();
+    next.focus();
+  }
+}
+function initDesktop() {
+  const head = sidebar.querySelector('.sidebarHead');
+  head.prepend(document.querySelector('.wordmark').cloneNode(true));
+  head.querySelector('button').innerHTML = icon('sidebar');
+  document.querySelectorAll('header button[aria-label], .sidebarHead button, .composer button')
+    .forEach((el) => (el.title = el.getAttribute('aria-label')));
+  const shortcut = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl';
+  sidebar.dataset.shortcut = shortcut + ' K';
+  sidebar.addEventListener('keydown', focusHistoryRow);
+  $('send').setAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
+  document.querySelector('.note').insertAdjacentHTML('beforeend',
+    '<span class="sendHint"><kbd>' + shortcut + '</kbd> + <kbd>Enter</kbd> で送信</span>');
+  desktopWidth.addEventListener('change', layoutDesktop);
+  layoutDesktop();
+}
+function highlightChat() {
+  const id = inMenu() ? '' : current();
+  sidebar.querySelectorAll('[data-act="open"]').forEach((el) => {
+    const selected = el.dataset.id === id;
+    el.parentElement.classList.toggle('active', selected);
+    el.setAttribute('aria-current', String(selected));
+  });
+}
 function dateLabel(time) {
   const d = new Date(time),
     today = new Date();
@@ -566,6 +665,8 @@ function dateLabel(time) {
 function drawList() {
   const list = $('historyList');
   if (!list) return;
+  const focused = !sidebar.hidden && list.contains(document.activeElement)
+    ? document.activeElement.dataset : null;
   let group = '';
   list.innerHTML =
     rows
@@ -580,7 +681,9 @@ function drawList() {
           '"><button data-act="open" aria-label="' +
           (r.favorite ? 'お気に入り、' : '') +
           esc(r.name) +
-          '" data-id="' +
+          '" ' +
+          (Native.desktop ? 'title="' + esc(r.name) + '" ' : '') +
+          'data-id="' +
           r.id +
           '">' +
           (r.favorite ? favoriteIcon(true) : icon(r.image ? 'image' : 'chat')) +
@@ -599,11 +702,19 @@ function drawList() {
         (query
           ? '一致する履歴がありません'
           : favoritesOnly
-            ? 'お気に入りはまだありません。<br>「すべて」で会話を長押しして追加できます。'
+            ? 'お気に入りはまだありません。<br>' + (Native.desktop
+              ? '履歴の「…」から追加できます。'
+              : '「すべて」で会話を長押しして追加できます。')
             : 'まだ履歴はありません') +
         '</div>'
       : '');
   list.scrollTop = historyScroll;
+  if (!sidebar.hidden) highlightChat();
+  // Paging redraws the buttons while the user is navigating with the keyboard.
+  if (focused && focused.id) {
+    const target = list.querySelector('[data-act="' + focused.act + '"][data-id="' + focused.id + '"]');
+    (target || $('search')).focus({ preventScroll: true });
+  }
 }
 async function page(reset) {
   if (!reset && (!hasMore || loading)) return;
@@ -615,7 +726,7 @@ async function page(reset) {
   }
   try {
     const out = await call('history', { start: rows.length, query, favoritesOnly });
-    if (version !== revision || mode !== 'history') return;
+    if (version !== revision || !$('historyList')) return;
     if (!reset) historyScroll = $('historyList').scrollTop;
     rows = rows.concat(out.rows);
     hasMore = out.more;
@@ -624,28 +735,36 @@ async function page(reset) {
     if (version === revision) loading = false;
   }
 }
-function historyPanel(restore, only = false) {
+function restoreHistory() {
+  if (sidebar.hidden) return historyPanel(true);
+  close();
+  drawList();
+}
+function historyPanel(restore, only = false, search = '') {
   clearTimeout(searchTimer);
   revision++;
   loading = false;
   if (!restore) {
     favoritesOnly = only;
     hasMore = false;
-    query = '';
+    query = search;
     historyScroll = 0;
   }
-  sheet(
-    'history',
-    '履歴',
+  const content =
     '<div class="pad">' +
-      (inMenu() ? '' : button('new', 'plus', 'モデルを選んで新規作成', '', 'primary')) +
+      (inMenu() || !sidebar.hidden ? '' : button('new', 'plus', 'モデルを選んで新規作成', '', 'primary')) +
       '<div class="search">' +
       icon('search') +
       '<input type="search" id="search" aria-label="履歴を検索" placeholder="履歴を検索" value="' +
       esc(query) +
-      '"></div><div class="choices" id="historyFilters"></div></div><div id="historyList"></div>',
-    true,
-  );
+      '"></div><div class="choices" id="historyFilters"></div></div><div id="historyList"></div>';
+  if (sidebar.hidden) {
+    sheet('history', '履歴', content, true);
+  } else {
+    $('historyDock').innerHTML = content;
+    $('search').setAttribute('aria-keyshortcuts', 'Control+k Meta+k');
+    $('search').insertAdjacentHTML('afterend', '<kbd aria-hidden="true">' + sidebar.dataset.shortcut + '</kbd>');
+  }
   updateFilters();
   $('search').oninput = (e) => {
     query = e.target.value;
@@ -654,7 +773,7 @@ function historyPanel(restore, only = false) {
     hasMore = false;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
-      if (mode === 'history') page(true).catch(report);
+      if ($('historyList')) page(true).catch(report);
     }, 120);
   };
   $('historyList').onscroll = (e) => {
@@ -666,7 +785,7 @@ function historyPanel(restore, only = false) {
   else page(true).catch(report);
 }
 function manage(act, id) {
-  if (mode === 'history') historyScroll = $('historyList').scrollTop;
+  if ($('historyList')) historyScroll = $('historyList').scrollTop;
   const item = rows.find((r) => r.id === id);
   if (!item) return;
   const label = esc(item.name);
@@ -831,7 +950,7 @@ function drawStart() {
   $('startTitle').textContent = state.models.length || isFourEdition() ? 'モデルを選択' : 'モデルを登録';
   $('categories').innerHTML = startCategory('chat') + startCategory('image');
   $('lastChat').innerHTML =
-    last && !data.favorites.some((item) => item.id === last.id)
+    last && (!sidebar.hidden || !data.favorites.some((item) => item.id === last.id))
       ? '<button class="resume" data-act="open" data-id="' +
         last.id +
         '">' +
@@ -845,7 +964,9 @@ function drawStart() {
   $('savedCount').textContent = data.count ? ' ' + data.count : '';
   $('favorites').innerHTML = data.count
     ? data.favorites.map(shortcut).join('')
-    : '<p class="guide">履歴の会話を長押しすると、ここに追加できます。</p>';
+    : '<p class="guide">' + (Native.desktop
+      ? '履歴の「…」からお気に入りに追加できます。'
+      : '履歴の会話を長押しすると、ここに追加できます。') + '</p>';
   $('allSaved').hidden = !data.count;
   $('allSaved').innerHTML = 'すべて見る' + icon('next');
   $('menuManage').textContent = 'モデル管理 (' + state.models.length + ')';
@@ -861,6 +982,7 @@ function showStart() {
   $('app').hidden = true;
   startPage.hidden = false;
   drawStart();
+  if (!sidebar.hidden) highlightChat();
   $('startScroll').scrollTop = 0;
 }
 function enterChat(value, fromHistory) {
@@ -876,6 +998,7 @@ function enterChat(value, fromHistory) {
   resize();
   draw(value, !same);
   if (same) main.scrollTop = savedPosition;
+  if (Native.desktop) input.focus({ preventScroll: true });
 }
 function paintStar() {
   $('app').classList.toggle('withChat', !!state.chat);
@@ -885,6 +1008,7 @@ function paintStar() {
   const on = !!state.chat.favorite;
   star.innerHTML = favoriteIcon(on);
   star.setAttribute('aria-label', on ? 'お気に入りから外す' : 'お気に入りに追加');
+  if (Native.desktop) star.title = star.getAttribute('aria-label');
   star.setAttribute('aria-pressed', String(on));
 }
 let marking = false;
@@ -898,12 +1022,13 @@ async function setFavorite(id, value, feedback) {
     if (feedback) call('haptic').catch(() => {});
     paintStar();
     if (inMenu()) drawStart();
-    if (mode === 'history' || mode === 'options') {
-      if (mode === 'history') historyScroll = $('historyList').scrollTop;
+    if ($('historyList') || mode === 'options') {
+      if ($('historyList')) historyScroll = $('historyList').scrollTop;
       const item = rows.find((r) => r.id === id);
       if (item) item.favorite = value;
       if (favoritesOnly && !value) rows = rows.filter((r) => r.id !== id);
-      if (mode === 'options') historyPanel(true);
+      if (mode === 'options') restoreHistory();
+      else if (!sidebar.hidden && (loading || (favoritesOnly && value && !item))) await page(true);
       else {
         drawList();
         updateFilters();
@@ -1016,6 +1141,7 @@ document.addEventListener(
 async function switchChat(id) {
   if (!inMenu() && id === current()) {
     close();
+    if (Native.desktop) input.focus({ preventScroll: true });
     return;
   }
   if (inMenu() && id === current() && state.models.some(m => m.id === state.active) &&
@@ -1040,6 +1166,8 @@ async function action(act, id) {
   if (
     busy &&
     [
+      'open',
+      'options',
       'models',
       'new',
       'history',
@@ -1060,7 +1188,13 @@ async function action(act, id) {
       showStart();
       break;
     case 'saved':
-      historyPanel(false, true);
+      if (desktopWidth && desktopWidth.matches) {
+        favoritesOnly = true;
+        query = '';
+        collapsed = false;
+        layoutDesktop();
+        $('search').focus();
+      } else historyPanel(false, true);
       break;
     case 'all':
     case 'onlySaved':
@@ -1132,10 +1266,15 @@ async function action(act, id) {
       await install();
       break;
     case 'history':
-      historyPanel(false);
+      if (desktopWidth && desktopWidth.matches) {
+        collapsed = !sidebar.hidden;
+        layoutDesktop();
+        if (collapsed) (inMenu() ? startPage : $('app')).querySelector('[data-act="history"]').focus();
+        else $('search').focus();
+      } else historyPanel(false);
       break;
     case 'restore':
-      historyPanel(true);
+      restoreHistory();
       break;
     case 'older':
       await page(false);
@@ -1163,11 +1302,12 @@ async function action(act, id) {
       }
       draw(v, false);
       {
-        if (rename) rows.find((r) => r.id === id).name = name;
+        const item = rows.find((r) => r.id === id);
+        if (rename && item) item.name = name;
         rows = rows.filter((r) =>
           rename ? r.name.toLowerCase().indexOf(query.trim().toLowerCase()) !== -1 : r.id !== id,
         );
-        historyPanel(true);
+        restoreHistory();
       }
       toast(rename ? '名前を変更しました' : '削除しました');
       break;
@@ -1232,13 +1372,16 @@ document.addEventListener(
       dy = t.clientY - start.clientY;
     start = null;
     if (Math.abs(dx) < 62 || Math.abs(dx) < 1.7 * Math.abs(dy)) return;
-    if (!mode && dx > 0 && !window.getSelection().toString()) action('history').catch(report);
+    if (!mode && sidebar.hidden && dx > 0 && !window.getSelection().toString()) action('history').catch(report);
     else if (mode === 'history' && dx < 0) close();
   },
   { passive: true },
 );
 call('menu')
-  .then((v) => draw(v, false))
+  .then((v) => {
+    if (Native.desktop) initDesktop();
+    draw(v, false);
+  })
   .catch((e) => {
     $('startScroll').textContent = e.message;
   });

@@ -168,7 +168,7 @@ function renderFiles() {
       ? (copyTotal === total ? 'コピーする容量　' : '合計容量　') + modelSpace(total)
       : '';
   $('imageFiles').innerHTML =
-    '<div class="imageLead"><b>画像生成の方式</b>' +
+    '<div class="imageMethods"><div class="imageLead"><b>画像生成の方式</b>' +
     (d.method
       ? '<button data-act="chooseFormat" data-id="">自動に戻す</button>'
       : '<span class="imageAuto">自動判定</span>') +
@@ -183,7 +183,7 @@ function renderFiles() {
         expCards +
         '</div>'
       : '') +
-    '<div class="imageSlotsWrap"><div class="imageSlotsHead"><b>ファイルを選択</b><span>' +
+    '</div><div class="imageSlotsWrap"><div class="imageSlotsHead"><b>ファイルを選択</b><span>' +
     (selected ? esc(selected.name) + ' · ' + parts.length + 'ファイル' : '本体から自動判定') +
     '</span></div><p class="hint imageHint">' +
     esc(info) +

@@ -13,6 +13,12 @@
     <link rel="stylesheet" href="images.css" />
   </head>
   <body>
+    <aside id="sidebar" aria-label="会話履歴" hidden>
+      <div class="sidebarHead">
+        <button data-act="history" aria-label="履歴を閉じる" aria-controls="sidebar" aria-expanded="true"></button>
+      </div>
+      <div id="historyDock"></div>
+    </aside>
     <div id="startPage">
       <header class="brandbar">
         <button data-act="history" aria-label="履歴を開く" data-icon="menu"></button>

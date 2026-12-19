@@ -33,6 +33,12 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 - 起動画面には最後に送信した日時が新しいお気に入りを最大3件表示します。「すべて見る」か履歴の「お気に入り」で全件を検索できます。履歴は20件ずつ読み込み、星を付けても日付順を保ちます。「…」から名前の変更や削除もできます。
 - チャット右上の作成ボタンや Android の戻る操作でメニューに戻れます。アプリの実行中、直前の会話に戻ると入力途中の文章とスクロール位置を引き継ぎます。新規会話の下書きはモデルごとにメモリ内だけで保持し、アプリの終了時に破棄します。
 
+### デスクトップ版の操作
+
+- ウィンドウ幅が 960 px 以上のときは、左に履歴、右にモデル選択や会話を表示します。履歴は左上のボタンで開閉できます。幅を狭めたときはメニューから開きます。
+- `Ctrl+K`（Mac は `⌘K`）で履歴を検索できます。サイドバーでは上下の矢印キーで会話を選び、`Enter` で開けます。「…」からお気に入りの変更、改名、削除ができます。
+- 入力欄では `Enter` で改行し、`Ctrl+Enter`（Mac は `⌘Enter`）で送信します。日本語の変換中は送信されません。
+
 ## モデルと生成
 - 追加できる会話モデルは llama.cpp v1.2.0 対応の単体 GGUF v2/v3 です。Instruct/Chat 用の軽い量子化モデルから試してください。モデルによって会話テンプレートの対応状況が異なります。Qwen3.5、Gemma 4、Llama、Mistral 等のテキスト生成を対象とし、機種のメモリや量子化形式によっては読み込めません。分割GGUFは事前に結合してください。画像認識用プロジェクター、HFのモデルディレクトリ、ONNX、MLXには対応していません。
 - 画像生成は SD 1.5・SD 2.x・SDXL・SD 3 / 3.5・FLUX.1・FLUX.2 Klein・Z-Image・Chroma・Anima・Qwen-Image の登録欄を用意しています。下の「画像モデルの登録」で方式ごとの必要ファイルを確認してください。
@@ -166,6 +172,8 @@ FOURB=1 CHROMIUM=/usr/bin/chromium node tests/ui.cjs
 CHROMIUM=/usr/bin/chromium node tests/studio.cjs
 CHROMIUM=/usr/bin/chromium node tests/transfers.cjs
 CHROMIUM=/usr/bin/chromium node tests/images.cjs
+cargo build --locked --manifest-path desktop/Cargo.toml --target-dir target
+CHROMIUM=/usr/bin/chromium node tests/desktop.cjs
 ./tests/verify-apk.sh
 ABIS=host ./engines.sh
 build/host/sd/nagi_sd

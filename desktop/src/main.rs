@@ -30,6 +30,7 @@ fn embedded_asset(name: &str) -> Option<(&'static str, &'static [u8])> {
         "style.css" => Some(("text/css; charset=utf-8", include_bytes!("../../assets/style.css"))),
         "studio.css" => Some(("text/css; charset=utf-8", include_bytes!("../../assets/studio.css"))),
         "images.css" => Some(("text/css; charset=utf-8", include_bytes!("../../assets/images.css"))),
+        "desktop.css" => Some(("text/css; charset=utf-8", include_bytes!("desktop.css"))),
         "nagi.webp" => Some(("image/webp", include_bytes!("../../assets/nagi.webp"))),
         "licenses.txt" => Some(("text/plain; charset=utf-8", include_bytes!("../../assets/licenses.txt"))),
         "desktop-bridge.js" => Some(("application/javascript; charset=utf-8", BRIDGE_JS)),
@@ -48,8 +49,8 @@ fn is_uuid_img(name: &str) -> bool {
 
 fn render_index_html() -> Vec<u8> {
     let head_injected = INDEX_HTML.replacen(
-        "<link rel=\"stylesheet\" href=\"style.css\" />",
-        "<link rel=\"icon\" href=\"icon.svg\" />\n    <link rel=\"stylesheet\" href=\"style.css\" />",
+        "</head>",
+        "<link rel=\"icon\" href=\"icon.svg\" />\n    <link rel=\"stylesheet\" href=\"desktop.css\" />\n  </head>",
         1,
     );
     head_injected

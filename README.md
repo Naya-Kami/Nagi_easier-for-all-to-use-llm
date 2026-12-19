@@ -1,10 +1,22 @@
 # Nagi-easier-for-all-to-use
 
-**Nagi 1.5.0 for Android**
+**Nagi 1.5.0**（Android / Windows / Linux / macOS）
 
-Android 9（API 28）以上を対象にしたオフラインのチャット・画像生成アプリです。4B版は初回モデル取得用にインターネット権限を持ちます。会話と画像生成は端末上で実行し、入力や履歴を送信しません。写真や端末全体へのアクセス許可も不要です。
+Android 9（API 28）およびデスクトップ環境を対象にしたオフラインのチャット・画像生成アプリです。4B版・デスクトップ版は初回モデル取得用にインターネット通信を行いますが、会話と画像生成は端末上で実行し、入力や履歴を外部に送信しません。写真や端末全体へのアクセス許可も不要です。
 
-## インストールと使い方
+## OS別ダウンロード（v1.5.0）
+
+| OS | リリース | 配布ファイル | 使い方 |
+| --- | --- | --- | --- |
+| **Android** | [v1.5.0-android](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/releases/tag/v1.5.0-android) | `Nagi-4B-1.5.0.apk` / `Nagi-Lite-1.5.0.apk` | APK を端末で開いてインストール（更新時は同じパッケージ・同じ署名） |
+| **Windows** (x86_64) | [v1.5.0-windows](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/releases/tag/v1.5.0-windows) | `Nagi-1.5.0-windows-x86_64.zip` | 展開して `Nagi.exe` をダブルクリック（外部DLL不要） |
+| **Linux** (x86_64) | [v1.5.0-linux](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/releases/tag/v1.5.0-linux) | `Nagi-1.5.0-linux-x86_64.tar.gz` | 展開して `./nagi` を実行（`./install-desktop.sh` でメニュー登録） |
+| **macOS** (Apple Silicon / Intel) | [v1.5.0-macos](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/releases/tag/v1.5.0-macos) | `Nagi-1.5.0-macos-source.tar.gz` / `README-macOS.txt` | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
+
+- デスクトップ版の保存先: Windows `%LOCALAPPDATA%\Nagi` / Linux `~/.local/share/nagi` / macOS `~/Library/Application Support/Nagi`（実行ファイルと同じフォルダに `data` フォルダを置くとポータブル保存になります）。
+- 各ファイルの SHA-256 チェックサムは各リリースの説明文に記載しています。
+
+## Android 版のインストールと使い方
 
 - **Nagi-4B.apk**（`jp.nagi.chat`）は arm64-v8a と x86_64 に対応します。最初の候補は Qwen3.5 4B です。「ダウンロードして使う」で [Unsloth の Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) を取得できます。空きを約 3 GB 以上確保してください。中断時は再開でき、モデル管理で一時データも削除できます。自分の GGUF を選べば通信は不要です。
 - **Nagi-Lite.apk**（`jp.nagi.chat.lite`）は別アプリです。ネットワーク権限を持ちません。手元のファイルを登録して使います。32 ビットの armeabi-v7a と x86 ではチャットのみ利用できます。通常版と履歴・設定を共有しません。

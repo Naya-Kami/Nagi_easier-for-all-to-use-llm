@@ -18,8 +18,8 @@ pub fn checked(v: &Value) -> Result<Value> {
     {
         return Err("幅と高さは256〜1,024の整数で入力してください。");
     }
-    if !matches!(v["steps"].as_u64(), Some(4..=50)) {
-        return Err("ステップ数は4〜50にしてください。");
+    if !matches!(v["steps"].as_u64(), Some(1..=100)) {
+        return Err("ステップ数は1〜100の整数で入力してください。");
     }
     let cfg = v["cfg"].as_f64().unwrap_or_default();
     if !(1.0..=15.0).contains(&cfg) || (cfg * 2.0).fract() != 0.0 {

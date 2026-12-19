@@ -185,6 +185,17 @@ const COMPONENTS: &[ComponentPreset] = &[
     },
 ];
 
+struct Guide {
+    steps: u32,
+    steps_min: u32,
+    steps_max: u32,
+    presets: [u32; 3],
+    cfg: f64,
+    cfg_min: f64,
+    cfg_max: f64,
+    note: &'static str,
+}
+
 struct Format {
     id: &'static str,
     name: &'static str,
@@ -193,6 +204,7 @@ struct Format {
     prepare_job: fn(&Format, &mut Value) -> Result<()>,
     lora: bool,
     clip: bool,
+    guide: Guide,
     // Name only the variant actually imported and run on Android.
     verified_on: Option<&'static str>,
 }
@@ -205,6 +217,16 @@ const FORMATS: &[Format] = &[
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
+        guide: Guide {
+            steps: 16,
+            steps_min: 12,
+            steps_max: 30,
+            presets: [8, 16, 28],
+            cfg: 7.0,
+            cfg_min: 5.0,
+            cfg_max: 9.0,
+            note: "標準は16〜28ステップ・CFG 7前後。LCM / Lightning LoRA時は4〜8ステップ・CFG 1〜2に下げます。",
+        },
         verified_on: Some("単体モデル"),
         parts: &[Part {
             role: "base",
@@ -224,6 +246,16 @@ const FORMATS: &[Format] = &[
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
+        guide: Guide {
+            steps: 20,
+            steps_min: 1,
+            steps_max: 35,
+            presets: [4, 20, 30],
+            cfg: 7.0,
+            cfg_min: 1.0,
+            cfg_max: 9.0,
+            note: "通常版は20〜30ステップ・CFG 7前後。SD-Turbo は1〜4ステップ・CFG 1.0が目安です。",
+        },
         verified_on: None,
         parts: &[Part {
             role: "base",
@@ -244,6 +276,16 @@ const FORMATS: &[Format] = &[
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
+        guide: Guide {
+            steps: 20,
+            steps_min: 1,
+            steps_max: 35,
+            presets: [4, 20, 30],
+            cfg: 6.0,
+            cfg_min: 1.0,
+            cfg_max: 8.0,
+            note: "通常版は20〜30ステップ・CFG 5〜7。SDXL-Turbo / Lightning は1〜8ステップ・CFG 1〜2が目安です。",
+        },
         verified_on: None,
         parts: &[Part {
             role: "base",
@@ -264,6 +306,16 @@ const FORMATS: &[Format] = &[
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
+        guide: Guide {
+            steps: 20,
+            steps_min: 16,
+            steps_max: 32,
+            presets: [12, 20, 28],
+            cfg: 4.5,
+            cfg_min: 3.5,
+            cfg_max: 7.0,
+            note: "通常は20〜28ステップ・CFG 4.5前後が目安です。",
+        },
         verified_on: None,
         parts: &[Part {
             role: "base",
@@ -283,6 +335,16 @@ const FORMATS: &[Format] = &[
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
+        guide: Guide {
+            steps: 20,
+            steps_min: 4,
+            steps_max: 32,
+            presets: [4, 20, 28],
+            cfg: 4.5,
+            cfg_min: 1.0,
+            cfg_max: 7.0,
+            note: "Medium / Large は20〜28ステップ・CFG 4〜5、Turbo は4ステップ・CFG 1.0が目安です。",
+        },
         verified_on: None,
         parts: &[
             Part {
@@ -335,6 +397,16 @@ const FORMATS: &[Format] = &[
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
+        guide: Guide {
+            steps: 16,
+            steps_min: 4,
+            steps_max: 28,
+            presets: [4, 16, 28],
+            cfg: 1.0,
+            cfg_min: 1.0,
+            cfg_max: 1.5,
+            note: "CFG 1.0推奨。schnell は4ステップ、dev は20〜28ステップが目安です。",
+        },
         verified_on: None,
         parts: &[
             Part {
@@ -387,6 +459,16 @@ const FORMATS: &[Format] = &[
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: false,
+        guide: Guide {
+            steps: 4,
+            steps_min: 4,
+            steps_max: 8,
+            presets: [4, 6, 8],
+            cfg: 1.0,
+            cfg_min: 1.0,
+            cfg_max: 1.5,
+            note: "蒸留版は4ステップ・CFG 1.0が目安です。非蒸留（base）版を使う場合は20〜30ステップへ上げてください。",
+        },
         verified_on: None,
         parts: &[
             Part {
@@ -435,6 +517,16 @@ const FORMATS: &[Format] = &[
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: false,
+        guide: Guide {
+            steps: 8,
+            steps_min: 4,
+            steps_max: 28,
+            presets: [4, 8, 20],
+            cfg: 1.0,
+            cfg_min: 1.0,
+            cfg_max: 4.0,
+            note: "Z-Image-Turbo は4〜8ステップ・CFG 1.0、通常版は20〜28ステップが目安です。",
+        },
         verified_on: None,
         parts: &[
             Part {
@@ -476,6 +568,16 @@ const FORMATS: &[Format] = &[
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: false,
+        guide: Guide {
+            steps: 26,
+            steps_min: 16,
+            steps_max: 40,
+            presets: [16, 26, 36],
+            cfg: 4.0,
+            cfg_min: 3.0,
+            cfg_max: 5.0,
+            note: "20〜36ステップ・CFG 3.5〜4.5前後が目安です。",
+        },
         verified_on: None,
         parts: &[
             Part {
@@ -517,6 +619,16 @@ const FORMATS: &[Format] = &[
         prepare_job: stable_diffusion_cpp,
         lora: false,
         clip: false,
+        guide: Guide {
+            steps: 20,
+            steps_min: 8,
+            steps_max: 35,
+            presets: [8, 20, 30],
+            cfg: 4.0,
+            cfg_min: 3.0,
+            cfg_max: 6.0,
+            note: "20〜30ステップ・CFG 4前後が目安です（動作確認では4〜8ステップでも生成可能）。",
+        },
         verified_on: Some("Base v1.0"),
         parts: &[
             Part {
@@ -559,6 +671,16 @@ const FORMATS: &[Format] = &[
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: false,
+        guide: Guide {
+            steps: 20,
+            steps_min: 12,
+            steps_max: 40,
+            presets: [12, 20, 32],
+            cfg: 4.0,
+            cfg_min: 2.5,
+            cfg_max: 5.0,
+            note: "20〜32ステップ・CFG 4前後が目安です（Lightning LoRA併用時は4〜8ステップ）。",
+        },
         verified_on: None,
         parts: &[
             Part {
@@ -1382,6 +1504,16 @@ pub fn catalog() -> Value {
     Value::Array(FORMATS.iter().map(|f|json!({
         "id":f.id, "name":f.name, "instructions":f.instructions, "verifiedOn":f.verified_on,
         "clip":f.clip, "lora":f.lora,
+        "guide":{
+            "steps":f.guide.steps,
+            "stepsMin":f.guide.steps_min,
+            "stepsMax":f.guide.steps_max,
+            "presets":f.guide.presets,
+            "cfg":f.guide.cfg,
+            "cfgMin":f.guide.cfg_min,
+            "cfgMax":f.guide.cfg_max,
+            "note":f.guide.note,
+        },
         "parts":f.parts.iter().map(|p|json!({"role":p.role,"title":p.title,"example":p.example,
             "suffix":suffix(p.role),"presets":p.presets})).collect::<Vec<_>>()
     })).collect())

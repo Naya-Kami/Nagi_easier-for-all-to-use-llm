@@ -152,6 +152,22 @@ fn picker_storage_and_generation_agree_for_each_format() {
             !id.is_empty() && ids.insert(id),
             "duplicate or empty format {id}"
         );
+        let guide = &format["guide"];
+        let smin = guide["stepsMin"].as_u64().unwrap();
+        let srec = guide["steps"].as_u64().unwrap();
+        let smax = guide["stepsMax"].as_u64().unwrap();
+        assert!(1 <= smin && smin <= srec && srec <= smax && smax <= 100, "invalid step guide for {id}");
+        let presets = guide["presets"].as_array().unwrap();
+        assert_eq!(presets.len(), 3, "expected 3 step presets for {id}");
+        for p in presets {
+            let n = p.as_u64().unwrap();
+            assert!((1..=100).contains(&n), "invalid step preset {n} for {id}");
+        }
+        let cmin = guide["cfgMin"].as_f64().unwrap();
+        let crec = guide["cfg"].as_f64().unwrap();
+        let cmax = guide["cfgMax"].as_f64().unwrap();
+        assert!(1.0 <= cmin && cmin <= crec && crec <= cmax && cmax <= 15.0, "invalid cfg guide for {id}");
+        assert!(!guide["note"].as_str().unwrap().is_empty(), "missing note for {id}");
         let model = json!({"id":ID, "imageFormat":id});
         let parts = format["parts"].as_array().unwrap();
         let paths = image_formats::paths(Path::new("models"), &model).unwrap();

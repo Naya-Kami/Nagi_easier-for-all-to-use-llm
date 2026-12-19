@@ -45,7 +45,7 @@ struct NagiPicture {
 
     bool configure(sd_opt_t* model, sd_opt_t* gen, const NagiImageInputs& inputs) const {
         if (!gen || !bindImageInputs(model, inputs) || width < 256 || width > 1024 || height < 256 ||
-            height > 1024 || steps < 4 || steps > 50 || clipSkip < 0 || clipSkip > 2 ||
+            height > 1024 || steps < 1 || steps > 100 || clipSkip < 0 || clipSkip > 2 ||
             seed < 0 || !std::isfinite(cfg) || cfg < 1 || cfg > 15) return false;
         if (adapters.size() > 3) return false;
         std::vector<sd_lora_t> loras;

@@ -219,21 +219,44 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
             if !matches!(a["budget"].as_u64(), Some(256 | 512 | 1024)) {
                 return Err("設定値をご確認ください。");
             }
-            let options = if a.get("imageSettings").is_some() {
-                picture::checked(&a["imageSettings"])?
-            } else if matches!(a["resolution"].as_u64(), Some(256 | 384 | 512)) {
-                picture::defaults(&a["resolution"])
+            let target_model = s(a, "modelId");
+            if a["clearModelSettings"] == true {
+                if target_model.is_empty() {
+                    return Err("設定値をご確認ください。");
+                }
+                let idx = pos(st, "models", target_model)?;
+                if st["models"][idx]["type"] != "image" {
+                    return Err("画像モデルを選んでください。");
+                }
+                if let Some(obj) = st["models"][idx].as_object_mut() {
+                    obj.remove("imageSettings");
+                }
+                st["budget"] = a["budget"].clone();
             } else {
-                return Err("画像設定をご確認ください。");
-            };
-            st["budget"] = a["budget"].clone();
-            // Retain a valid square fallback for earlier indexes and tools.
-            if options["width"] == options["height"]
-                && matches!(options["width"].as_u64(), Some(256 | 384 | 512))
-            {
-                st["resolution"] = options["width"].clone();
+                let options = if a.get("imageSettings").is_some() {
+                    picture::checked(&a["imageSettings"])?
+                } else if matches!(a["resolution"].as_u64(), Some(256 | 384 | 512)) {
+                    picture::defaults(&a["resolution"])
+                } else {
+                    return Err("画像設定をご確認ください。");
+                };
+                if !target_model.is_empty() {
+                    let idx = pos(st, "models", target_model)?;
+                    if st["models"][idx]["type"] != "image" {
+                        return Err("画像モデルを選んでください。");
+                    }
+                    st["models"][idx]["imageSettings"] = options;
+                } else {
+                    // Retain a valid square fallback for earlier indexes and tools.
+                    if options["width"] == options["height"]
+                        && matches!(options["width"].as_u64(), Some(256 | 384 | 512))
+                    {
+                        st["resolution"] = options["width"].clone();
+                    }
+                    st["imageSettings"] = options;
+                }
+                st["budget"] = a["budget"].clone();
             }
-            st["imageSettings"] = options;
         }
         "renameModel" => {
             let index = pos(st, "models", id)?;
@@ -308,7 +331,12 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
                 e["loras"] = m["loras"].clone();
             }
             if m["type"] == "image" {
-                e["imageSettings"] = picture::snapshot(&st["imageSettings"], id)?;
+                let source = if m["imageSettings"].is_object() {
+                    &m["imageSettings"]
+                } else {
+                    &st["imageSettings"]
+                };
+                e["imageSettings"] = picture::snapshot(source, id)?;
                 e["imageFormat"] = json!(image_formats::id(&m));
                 image_formats::apply_settings(&m, &mut e["imageSettings"])?;
             }

@@ -1,0 +1,27 @@
+Nagi 1.5.1 for macOS（Apple Silicon / Intel Mac 向けビルドキット）
+
+このフォルダには、Mac 上で Metal GPU 対応の `Nagi.app` を 1 コマンドで作成できるソース一式が入っています。
+（Linux ビルド環境には Apple の macOS SDK が含まれないため、Mac 実機上でビルドしてください。）
+
+【事前準備（初回のみ）】
+1. Xcode Command Line Tools を入れる:
+   xcode-select --install
+2. Homebrew で cmake / ninja を入れる:
+   brew install cmake ninja
+3. Rust を入れる（未導入の場合）:
+   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+
+【Nagi.app の作成手順】
+1. `Nagi-1.5.1-macos-source.tar.gz` を展開し、そのフォルダへ移動します:
+   tar -xzf Nagi-1.5.1-macos-source.tar.gz
+   cd Nagi-1.5.1-macos-source
+2. ビルドスクリプトを実行します:
+   ./build-macos-app.sh
+3. 完了すると以下にアプリと ZIP が生成されます:
+   - `build/release/macos/Nagi.app`
+   - `build/release/macos/Nagi-1.5.1-macos-<arm64 または x86_64>.zip`
+
+【起動方法】
+- 生成された `Nagi.app` を「アプリケーション」フォルダへコピーして開きます。
+- 初回起動時に警告が出る場合は、Control キーを押しながらクリック →「開く」を選んでください。
+- データの保存先は `~/Library/Application Support/Nagi` です（`Contents/MacOS/data` を作成するとポータブル保存にも対応します）。

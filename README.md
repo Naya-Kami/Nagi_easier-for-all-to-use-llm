@@ -4,19 +4,19 @@
 
 Android 9以降の端末（API 28）およびデスクトップ環境を対象にしたオフラインのチャット・画像生成アプリです。4B版・デスクトップ版は初回モデル取得用にインターネット通信を行いますが、会話と画像生成は端末上で実行し、入力や履歴を外部に送信しません。写真や端末全体へのアクセス許可も不要です。
 
-## OS別ダウンロード（v1.5.1）
+## OS別ダウンロード（v1.5.2）
 
 ダウンロードページ: https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/
 
 | OS | 配布ファイル | 使い方 |
 | --- | --- | --- |
-| **Android** | [Nagi-4B-1.5.1-unsigned.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.1/android/Nagi-4B-1.5.1-unsigned.apk) / [Nagi-Lite-1.5.1-unsigned.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.1/android/Nagi-Lite-1.5.1-unsigned.apk) | 未署名・16 KB 整列済み。上書き更新時は既存の `nagi.jks` で `apksigner` 署名してください（署名済み旧版は `v1.5.0`） |
-| **Windows** (x86_64) | [Nagi-1.5.1-windows-x86_64.zip](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.1/windows/Nagi-1.5.1-windows-x86_64.zip) | 展開して `Nagi.exe` をダブルクリック（外部DLL不要） |
-| **Linux** (x86_64) | [Nagi-1.5.1-linux-x86_64.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.1/linux/Nagi-1.5.1-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（`./install-desktop.sh` でメニュー登録） |
-| **macOS** (Apple Silicon / Intel) | [Nagi-1.5.1-macos-source.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.1/macos/Nagi-1.5.1-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.1/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
+| **Android** | [Nagi-4B-1.5.2-unsigned.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.2/android/Nagi-4B-1.5.2-unsigned.apk) / [Nagi-Lite-1.5.2-unsigned.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.2/android/Nagi-Lite-1.5.2-unsigned.apk) | 未署名・16 KB 整列済み。上書き更新時は既存の `nagi.jks` で `apksigner` 署名してください（署名済み旧版は `v1.5.0`） |
+| **Windows** (x86_64) | [Nagi-1.5.2-windows-x86_64.zip](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.2/windows/Nagi-1.5.2-windows-x86_64.zip) | 展開して `Nagi.exe` をダブルクリック（外部DLL不要） |
+| **Linux** (x86_64) | [Nagi-1.5.2-linux-x86_64.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.2/linux/Nagi-1.5.2-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（`./install-desktop.sh` でメニュー登録） |
+| **macOS** (Apple Silicon / Intel) | [Nagi-1.5.2-macos-source.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.2/macos/Nagi-1.5.2-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.2/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
 
 - デスクトップ版の保存先: Windows `%LOCALAPPDATA%\Nagi` / Linux `~/.local/share/nagi` / macOS `~/Library/Application Support/Nagi`（実行ファイルと同じフォルダに `data` フォルダを置くとポータブル保存になります）。
-- 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.1/SHA256SUMS.txt) またはダウンロードページで確認できます。
+- 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.2/SHA256SUMS.txt) またはダウンロードページで確認できます。
 
 ## Android 版のインストールと使い方
 

@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nagi 1.5.0 ダウンロード</title>
+    <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
+    <style>
+      :root {
+        --ink: #19343a;
+        --muted: #5b7276;
+        --jade: #007d70;
+        --jade-dark: #006459;
+        --line: #dfebe8;
+        --light: #e4f6f1;
+        --shade: #f4f8f7;
+        --violet-bg: #f2eaff;
+        --violet: #7c59b5;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        color: var(--ink);
+        font:
+          15px/1.65 -apple-system,
+          BlinkMacSystemFont,
+          'Hiragino Sans',
+          'Noto Sans CJK JP',
+          'Yu Gothic UI',
+          sans-serif;
+        background: linear-gradient(180deg, #ffffff 0%, #f5faf8 55%, #ffffff 100%);
+        min-height: 100vh;
+      }
+      a {
+        color: var(--jade);
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      .topbar {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 18px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .wordmark {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font:
+          700 22px/1.1 system-ui,
+          sans-serif;
+        letter-spacing: -0.04em;
+        color: var(--ink);
+        text-decoration: none;
+      }
+      .wordmark svg {
+        width: 32px;
+        height: 25px;
+      }
+      .repoLink {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 14px;
+        border-radius: 999px;
+        border: 1px solid var(--line);
+        background: #ffffff;
+        color: var(--ink);
+        font-size: 13px;
+        font-weight: 600;
+        transition:
+          border-color 0.14s,
+          background 0.14s;
+      }
+      .repoLink:hover {
+        border-color: var(--jade);
+        background: var(--shade);
+        text-decoration: none;
+      }
+      .wrap {
+        max-width: 980px;
+        margin: 0 auto;
+        padding: 8px 24px 64px;
+      }
+      .hero {
+        text-align: center;
+        padding: 10px 0 30px;
+      }
+      .hero img {
+        display: block;
+        width: 100%;
+        max-width: 360px;
+        height: auto;
+        margin: 0 auto 14px;
+      }
+      .versionPill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: var(--light);
+        color: var(--jade-dark);
+        font-size: 12px;
+        font-weight: 650;
+        margin-bottom: 10px;
+      }
+      .dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #18ac82;
+        display: inline-block;
+      }
+      h1 {
+        font-size: clamp(26px, 4vw, 34px);
+        line-height: 1.3;
+        margin: 0 0 8px;
+        letter-spacing: -0.01em;
+      }
+      .subtitle {
+        color: var(--muted);
+        font-size: 15px;
+        margin: 0 auto;
+        max-width: 620px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+        margin-top: 16px;
+      }
+      .card {
+        background: #ffffff;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 20px 22px;
+        box-shadow: 0 4px 14px rgba(21, 59, 50, 0.04);
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        transition:
+          border-color 0.16s,
+          box-shadow 0.16s;
+      }
+      .card.recommended {
+        border-color: #00937e;
+        box-shadow:
+          0 0 0 1px rgba(0, 147, 126, 0.25),
+          0 8px 24px rgba(0, 125, 112, 0.08);
+      }
+      .cardHead {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .osIcon {
+        width: 44px;
+        height: 44px;
+        border-radius: 14px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--light);
+        color: var(--jade);
+        flex-shrink: 0;
+      }
+      .osIcon.alt {
+        background: var(--violet-bg);
+        color: var(--violet);
+      }
+      .osIcon.blue {
+        background: #e8f1ff;
+        color: #366fb8;
+      }
+      .osIcon.amber {
+        background: #fff2e2;
+        color: #b86c1b;
+      }
+      .osIcon svg {
+        width: 23px;
+        height: 23px;
+      }
+      .cardTitle {
+        min-width: 0;
+        flex: 1;
+      }
+      .cardTitle h2 {
+        margin: 0;
+        font-size: 18px;
+        line-height: 1.3;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .cardTitle small {
+        display: block;
+        color: var(--muted);
+        font-size: 12.5px;
+      }
+      .badge {
+        display: inline-block;
+        padding: 2px 8px;
+        border-radius: 999px;
+        background: var(--jade);
+        color: #ffffff;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+      .badge.subtle {
+        background: var(--shade);
+        color: var(--muted);
+        border: 1px solid var(--line);
+      }
+      .desc {
+        margin: 0;
+        font-size: 13.5px;
+        color: var(--muted);
+        line-height: 1.65;
+      }
+      .actions {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        margin-top: auto;
+      }
+      .dlBtn {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        width: 100%;
+        padding: 11px 14px;
+        border-radius: 13px;
+        background: var(--jade);
+        color: #ffffff;
+        font-size: 14px;
+        font-weight: 600;
+        text-decoration: none;
+        transition:
+          background 0.14s,
+          transform 0.1s;
+      }
+      .dlBtn:hover {
+        background: var(--jade-dark);
+        text-decoration: none;
+      }
+      .dlBtn:active {
+        transform: scale(0.99);
+      }
+      .dlBtn.secondary {
+        background: var(--shade);
+        color: var(--ink);
+        border: 1px solid var(--line);
+      }
+      .dlBtn.secondary:hover {
+        background: #eaf3f1;
+        border-color: #c6dbd6;
+      }
+      .dlMain {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+      .dlMain svg {
+        width: 18px;
+        height: 18px;
+        flex-shrink: 0;
+      }
+      .dlMeta {
+        font-size: 12px;
+        font-weight: 500;
+        opacity: 0.9;
+        white-space: nowrap;
+      }
+      details {
+        border-top: 1px solid var(--line);
+        padding-top: 10px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 600;
+        color: var(--ink);
+        list-style: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        user-select: none;
+      }
+      summary::-webkit-details-marker {
+        display: none;
+      }
+      summary::after {
+        content: '+';
+        font-size: 16px;
+        color: var(--jade);
+        font-weight: 600;
+      }
+      details[open] summary::after {
+        content: '−';
+      }
+      details ol,
+      details ul {
+        margin: 8px 0 0;
+        padding-left: 18px;
+      }
+      details li {
+        margin: 4px 0;
+      }
+      code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.92em;
+        background: var(--shade);
+        padding: 1px 5px;
+        border-radius: 5px;
+        color: var(--ink);
+      }
+      pre {
+        margin: 8px 0 0;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: var(--shade);
+        border: 1px solid var(--line);
+        overflow-x: auto;
+        font:
+          12px/1.6 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          Consolas,
+          monospace;
+        color: var(--ink);
+      }
+      .sectionCard {
+        margin-top: 22px;
+        background: #ffffff;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 20px 22px;
+      }
+      .sectionHead {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 12px;
+      }
+      .sectionHead h3 {
+        margin: 0;
+        font-size: 16px;
+      }
+      .linksRow {
+        display: flex;
+        gap: 14px;
+        font-size: 13px;
+        font-weight: 600;
+      }
+      .formats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px;
+      }
+      .chip {
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 12px;
+        font-weight: 600;
+        background: var(--shade);
+        border: 1px solid var(--line);
+        color: var(--muted);
+      }
+      .chip.verified {
+        background: var(--light);
+        border-color: #bfe4da;
+        color: var(--jade-dark);
+      }
+      .hashTable {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 12.5px;
+      }
+      .hashTable td {
+        padding: 8px 6px;
+        border-top: 1px solid var(--line);
+        vertical-align: middle;
+      }
+      .hashTable tr:first-child td {
+        border-top: 0;
+      }
+      .hashFile {
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .hashVal {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        color: var(--muted);
+        word-break: break-all;
+        font-size: 11.5px;
+      }
+      .copyBtn {
+        border: 1px solid var(--line);
+        background: #ffffff;
+        color: var(--jade);
+        border-radius: 8px;
+        padding: 4px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .copyBtn:hover {
+        background: var(--shade);
+      }
+      .footer {
+        text-align: center;
+        color: var(--muted);
+        font-size: 12.5px;
+        margin-top: 32px;
+        padding-top: 18px;
+        border-top: 1px solid var(--line);
+      }
+      @media (max-width: 720px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+        .topbar,
+        .wrap {
+          padding-left: 16px;
+          padding-right: 16px;
+        }
+        .hashTable,
+        .hashTable tbody,
+        .hashTable tr,
+        .hashTable td {
+          display: block;
+          width: 100%;
+        }
+        .hashTable td {
+          border-top: 0;
+          padding: 3px 0;
+        }
+        .hashTable tr {
+          padding: 10px 0;
+          border-top: 1px solid var(--line);
+        }
+        .hashTable tr:first-child {
+          border-top: 0;
+        }
+      }
+      @media (max-width: 440px) {
+        .dlBtn {
+          padding: 10px 11px;
+          font-size: 13px;
+        }
+        .dlMeta {
+          font-size: 11px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="wordmark" href="./">
+        <svg viewBox="0 0 76 55" aria-hidden="true">
+          <path fill="#67c2a9" d="M30 45 25 4 49 29Z" />
+          <path fill="#007c70" d="M30 46 67 0 47 45 40 52Z M0 28 12 21 31 39 30 46 11 26Z" />
+          <path fill="#169a8d" d="M40 52 48 39 76 35Z" />
+        </svg>
+        Nagi
+      </a>
+      <a
+        class="repoLink"
+        href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm"
+        rel="noopener"
+      >
+        GitHub リポジトリ
+      </a>
+    </header>
+
+    <main class="wrap">
+      <section class="hero">
+        <img src="assets/nagi.webp" alt="Nagi" />
+        <div class="versionPill"><em class="dot"></em>v1.5.0 · ローカル実行</div>
+        <h1>Nagi ダウンロード</h1>
+        <p class="subtitle">
+          お使いの OS に合わせてファイルを選ぶだけですぐ使えます。会話と画像生成はすべて端末内で実行し、入力や履歴を外部へ送信しません。
+        </p>
+      </section>
+
+      <section class="grid" aria-label="OS別ダウンロード">
+        <article class="card" data-os="android">
+          <div class="cardHead">
+            <div class="osIcon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="6" y="3" width="12" height="18" rx="2.5" />
+                <path d="M10 17h4" />
+              </svg>
+            </div>
+            <div class="cardTitle">
+              <h2>Android <span class="badge" data-badge hidden>あなたの端末</span></h2>
+              <small>Android 9（API 28）以上</small>
+            </div>
+          </div>
+          <p class="desc">
+            4B版は初回に Qwen3.5 4B をアプリ内から取得できます。Lite版は通信権限なしの完全ローカル専用版です。
+          </p>
+          <div class="actions">
+            <a class="dlBtn" href="downloads/v1.5.0/android/Nagi-4B-1.5.0.apk" download>
+              <span class="dlMain">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
+                Nagi-4B-1.5.0.apk
+              </span>
+              <span class="dlMeta">37.8 MB</span>
+            </a>
+            <a class="dlBtn secondary" href="downloads/v1.5.0/android/Nagi-Lite-1.5.0.apk" download>
+              <span class="dlMain">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
+                Nagi-Lite-1.5.0.apk
+              </span>
+              <span class="dlMeta">通信なし · 43.0 MB</span>
+            </a>
+          </div>
+          <details>
+            <summary>インストール・更新のポイント</summary>
+            <ul>
+              <li>APK を開いてインストールしてください。更新時は同じパッケージ名・同じ署名（<code>CN=Nagi Android</code>）が必要です。</li>
+              <li>4B版（<code>jp.nagi.chat</code>）は arm64-v8a / x86_64 対応。空き約 3 GB 以上推奨です。</li>
+              <li>Lite版（<code>jp.nagi.chat.lite</code>）は 32bit 端末（armeabi-v7a / x86）でチャットのみ利用できます。</li>
+            </ul>
+          </details>
+        </article>
+
+        <article class="card" data-os="windows">
+          <div class="cardHead">
+            <div class="osIcon blue" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="13" rx="2" />
+                <path d="M8 21h8M12 17v4" />
+              </svg>
+            </div>
+            <div class="cardTitle">
+              <h2>Windows <span class="badge" data-badge hidden>あなたの端末</span></h2>
+              <small>Windows 10 / 11（x86_64）</small>
+            </div>
+          </div>
+          <p class="desc">
+            外部 DLL 不要・静的リンク済みのポータブル版です。展開して <code>Nagi.exe</code> を開くと Edge / Chrome の専用ウィンドウで起動します。
+          </p>
+          <div class="actions">
+            <a class="dlBtn" href="downloads/v1.5.0/windows/Nagi-1.5.0-windows-x86_64.zip" download>
+              <span class="dlMain">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
+                Nagi-1.5.0-windows-x86_64.zip
+              </span>
+              <span class="dlMeta">21.1 MB</span>
+            </a>
+          </div>
+          <details>
+            <summary>使い方・データ保存先</summary>
+            <ol>
+              <li>ZIP を展開し、任意のフォルダ（例: <code>C:\Apps\Nagi</code>）へ置きます。</li>
+              <li><code>Nagi.exe</code> をダブルクリックします（SmartScreen 警告時は「詳細情報」→「実行」）。</li>
+              <li>通常保存先は <code>%LOCALAPPDATA%\Nagi</code>。<code>Nagi.exe</code> と同じ場所に <code>data</code> フォルダを作るとポータブル保存になります。</li>
+            </ol>
+          </details>
+        </article>
+
+        <article class="card" data-os="linux">
+          <div class="cardHead">
+            <div class="osIcon amber" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="3" y="4" width="18" height="16" rx="2" />
+                <path d="m7 9 3 3-3 3M12 15h5" />
+              </svg>
+            </div>
+            <div class="cardTitle">
+              <h2>Linux <span class="badge" data-badge hidden>あなたの端末</span></h2>
+              <small>x86_64（ポータブル版）</small>
+            </div>
+          </div>
+          <p class="desc">
+            展開して <code>./nagi</code> を実行するだけで起動できます。アプリメニュー登録スクリプト（<code>install-desktop.sh</code>）とアイコンを同梱しています。
+          </p>
+          <div class="actions">
+            <a class="dlBtn" href="downloads/v1.5.0/linux/Nagi-1.5.0-linux-x86_64.tar.gz" download>
+              <span class="dlMain">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
+                Nagi-1.5.0-linux-x86_64.tar.gz
+              </span>
+              <span class="dlMeta">20.9 MB</span>
+            </a>
+          </div>
+          <details>
+            <summary>起動コマンド・データ保存先</summary>
+            <pre>tar -xzf Nagi-1.5.0-linux-x86_64.tar.gz
+cd Nagi-1.5.0-linux-x86_64
+./nagi</pre>
+            <ul>
+              <li>ファイル選択には <code>zenity</code> または <code>kdialog</code> を使用します。</li>
+              <li>通常保存先は <code>~/.local/share/nagi</code>（同じ場所に <code>data</code> フォルダを作るとポータブル保存）。</li>
+            </ul>
+          </details>
+        </article>
+
+        <article class="card" data-os="macos">
+          <div class="cardHead">
+            <div class="osIcon alt" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z" />
+                <path d="m12 12 8-4.5M12 12v9M12 12 4 7.5" />
+              </svg>
+            </div>
+            <div class="cardTitle">
+              <h2>
+                macOS
+                <span class="badge subtle">ソースキット</span>
+                <span class="badge" data-badge hidden>あなたの端末</span>
+              </h2>
+              <small>Apple Silicon / Intel Mac（Metal 対応）</small>
+            </div>
+          </div>
+          <p class="desc">
+            Linux 環境では macOS バイナリを直接生成できないため、Mac 上で 1 コマンドで <code>Nagi.app</code> を作れるビルドキットを配布しています。
+          </p>
+          <div class="actions">
+            <a class="dlBtn" href="downloads/v1.5.0/macos/Nagi-1.5.0-macos-source.tar.gz" download>
+              <span class="dlMain">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
+                Nagi-1.5.0-macos-source.tar.gz
+              </span>
+              <span class="dlMeta">278 KB</span>
+            </a>
+            <a class="dlBtn secondary" href="downloads/v1.5.0/macos/README-macOS.txt" download>
+              <span class="dlMain">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" /><path d="M14 3v5h5" /></svg>
+                README-macOS.txt
+              </span>
+              <span class="dlMeta">1.5 KB</span>
+            </a>
+          </div>
+          <details>
+            <summary>Mac でのビルド手順</summary>
+            <pre>tar -xzf Nagi-1.5.0-macos-source.tar.gz
+cd Nagi-1.5.0-macos-source
+./build-macos-app.sh</pre>
+            <ul>
+              <li>Xcode Command Line Tools・Homebrew（<code>cmake</code>, <code>ninja</code>）・Rust が必要です。</li>
+              <li>通常保存先は <code>~/Library/Application Support/Nagi</code>。</li>
+            </ul>
+          </details>
+        </article>
+      </section>
+
+      <section class="sectionCard">
+        <div class="sectionHead">
+          <h3>対応している画像生成方式（全 11 方式・OS 共通）</h3>
+        </div>
+        <div class="formats">
+          <span class="chip verified">SD 1.5（対応済み）</span>
+          <span class="chip verified">Anima Base v1.0（対応済み）</span>
+          <span class="chip">SD 2.x</span>
+          <span class="chip">SDXL</span>
+          <span class="chip">SD 3</span>
+          <span class="chip">SD 3.5</span>
+          <span class="chip">FLUX.1</span>
+          <span class="chip">FLUX.2 Klein</span>
+          <span class="chip">Z-Image</span>
+          <span class="chip">Chroma</span>
+          <span class="chip">Qwen-Image</span>
+        </div>
+        <p class="desc" style="margin-top: 10px">
+          チャットモデルは llama.cpp v1.2.0 対応の単体 GGUF v2/v3、画像モデルは Safetensors 形式に対応しています（アプリの重みは同梱していません）。
+        </p>
+      </section>
+
+      <section class="sectionCard">
+        <div class="sectionHead">
+          <h3>SHA-256 チェックサム（改ざん・破損確認）</h3>
+          <div class="linksRow">
+            <a href="downloads/v1.5.0/SHA256SUMS.txt" download>SHA256SUMS.txt</a>
+            <a href="downloads/v1.5.0/README.txt" download>README.txt</a>
+          </div>
+        </div>
+        <table class="hashTable">
+          <tbody>
+            <tr>
+              <td class="hashFile">Nagi-4B-1.5.0.apk</td>
+              <td class="hashVal">c8beb4e8fa49663ccf742e0bea1b4bf837cde196eedf18fdb2032dd1884e1f35</td>
+              <td><button class="copyBtn" data-copy="c8beb4e8fa49663ccf742e0bea1b4bf837cde196eedf18fdb2032dd1884e1f35">コピー</button></td>
+            </tr>
+            <tr>
+              <td class="hashFile">Nagi-Lite-1.5.0.apk</td>
+              <td class="hashVal">d70a1b3203c984fa88aefb85b76a18c36e5ed3c16b287d34628738ac7856e29b</td>
+              <td><button class="copyBtn" data-copy="d70a1b3203c984fa88aefb85b76a18c36e5ed3c16b287d34628738ac7856e29b">コピー</button></td>
+            </tr>
+            <tr>
+              <td class="hashFile">Nagi-1.5.0-windows-x86_64.zip</td>
+              <td class="hashVal">594853b0e2fea3c0575195b3f3d5d08294edce8695eedf7392007dfbd32e158e</td>
+              <td><button class="copyBtn" data-copy="594853b0e2fea3c0575195b3f3d5d08294edce8695eedf7392007dfbd32e158e">コピー</button></td>
+            </tr>
+            <tr>
+              <td class="hashFile">Nagi-1.5.0-linux-x86_64.tar.gz</td>
+              <td class="hashVal">34495a4a9d8d56e4e797dbad35c1a1211a5560657c66e41360ecc3e36304e375</td>
+              <td><button class="copyBtn" data-copy="34495a4a9d8d56e4e797dbad35c1a1211a5560657c66e41360ecc3e36304e375">コピー</button></td>
+            </tr>
+            <tr>
+              <td class="hashFile">Nagi-1.5.0-macos-source.tar.gz</td>
+              <td class="hashVal">cd6d7ce5a0e81eb2151f53a74418c3c7e547583522898bcdecb0899f173c44f7</td>
+              <td><button class="copyBtn" data-copy="cd6d7ce5a0e81eb2151f53a74418c3c7e547583522898bcdecb0899f173c44f7">コピー</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <footer class="footer">
+        Copyright (c) 2026 Naya-Kami. All rights reserved. ·
+        <a href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm" rel="noopener">GitHub</a>
+      </footer>
+    </main>
+
+    <script>
+      (() => {
+        const ua = navigator.userAgent.toLowerCase();
+        const os = ua.includes('android')
+          ? 'android'
+          : ua.includes('win')
+            ? 'windows'
+            : ua.includes('mac')
+              ? 'macos'
+              : ua.includes('linux')
+                ? 'linux'
+                : '';
+        if (os) {
+          const card = document.querySelector(`.card[data-os="${os}"]`);
+          if (card) {
+            card.classList.add('recommended');
+            const badge = card.querySelector('[data-badge]');
+            if (badge) badge.hidden = false;
+          }
+        }
+        document.querySelectorAll('.copyBtn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const val = btn.dataset.copy || '';
+            if (!navigator.clipboard) return;
+            navigator.clipboard.writeText(val).then(() => {
+              const prev = btn.textContent;
+              btn.textContent = 'コピー済み';
+              setTimeout(() => (btn.textContent = prev), 1400);
+            });
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>

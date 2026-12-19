@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="1.5.1"
+VERSION="1.5.2"
 ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/win-x86_64"
 PKG_NAME="Nagi-${VERSION}-windows-x86_64"
@@ -94,7 +94,7 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
 with open(sys.argv[2], "w", encoding="utf-8") as f:
     f.write(lic)
 
-readme = """Nagi 1.5.1 for Windows (x86_64)
+readme = """Nagi 1.5.2 for Windows (x86_64)
 
 【起動方法】
 1. このフォルダごと任意の場所（デスクトップや `C:\\Apps\\Nagi` 等）へ展開してください。

@@ -306,11 +306,11 @@ fn parse_args() -> CliArgs {
 fn main() {
     let args = parse_args();
     if args.show_version {
-        println!("Nagi Desktop 1.5.1");
+        println!("Nagi Desktop 1.5.2");
         return;
     }
     if args.show_help {
-        println!("Nagi Desktop 1.5.1\n  --data-dir <dir>   データの保存先を指定\n  --port <port>      ローカル待受ポートを指定\n  --no-browser       自動でウィンドウを開かない\n  --keep-alive       ウィンドウを閉じても終了しない");
+        println!("Nagi Desktop 1.5.2\n  --data-dir <dir>   データの保存先を指定\n  --port <port>      ローカル待受ポートを指定\n  --no-browser       自動でウィンドウを開かない\n  --keep-alive       ウィンドウを閉じても終了しない");
         return;
     }
 

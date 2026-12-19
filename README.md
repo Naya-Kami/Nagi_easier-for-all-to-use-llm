@@ -6,15 +6,17 @@ Android 9（API 28）およびデスクトップ環境を対象にしたオフ�
 
 ## OS別ダウンロード（v1.5.0）
 
-| OS | リリース | 配布ファイル | 使い方 |
-| --- | --- | --- | --- |
-| **Android** | [v1.5.0-android](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/releases/tag/v1.5.0-android) | `Nagi-4B-1.5.0.apk` / `Nagi-Lite-1.5.0.apk` | APK を端末で開いてインストール（更新時は同じパッケージ・同じ署名） |
-| **Windows** (x86_64) | [v1.5.0-windows](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/releases/tag/v1.5.0-windows) | `Nagi-1.5.0-windows-x86_64.zip` | 展開して `Nagi.exe` をダブルクリック（外部DLL不要） |
-| **Linux** (x86_64) | [v1.5.0-linux](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/releases/tag/v1.5.0-linux) | `Nagi-1.5.0-linux-x86_64.tar.gz` | 展開して `./nagi` を実行（`./install-desktop.sh` でメニュー登録） |
-| **macOS** (Apple Silicon / Intel) | [v1.5.0-macos](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/releases/tag/v1.5.0-macos) | `Nagi-1.5.0-macos-source.tar.gz` / `README-macOS.txt` | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
+ダウンロードページ: https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/
+
+| OS | 配布ファイル | 使い方 |
+| --- | --- | --- |
+| **Android** | [Nagi-4B-1.5.0.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.0/android/Nagi-4B-1.5.0.apk) / [Nagi-Lite-1.5.0.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.0/android/Nagi-Lite-1.5.0.apk) | APK を端末で開いてインストール（更新時は同じパッケージ・同じ署名） |
+| **Windows** (x86_64) | [Nagi-1.5.0-windows-x86_64.zip](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.0/windows/Nagi-1.5.0-windows-x86_64.zip) | 展開して `Nagi.exe` をダブルクリック（外部DLL不要） |
+| **Linux** (x86_64) | [Nagi-1.5.0-linux-x86_64.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.0/linux/Nagi-1.5.0-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（`./install-desktop.sh` でメニュー登録） |
+| **macOS** (Apple Silicon / Intel) | [Nagi-1.5.0-macos-source.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.0/macos/Nagi-1.5.0-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.0/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
 
 - デスクトップ版の保存先: Windows `%LOCALAPPDATA%\Nagi` / Linux `~/.local/share/nagi` / macOS `~/Library/Application Support/Nagi`（実行ファイルと同じフォルダに `data` フォルダを置くとポータブル保存になります）。
-- 各ファイルの SHA-256 チェックサムは各リリースの説明文に記載しています。
+- 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.0/SHA256SUMS.txt) またはダウンロードページで確認できます。
 
 ## Android 版のインストールと使い方
 

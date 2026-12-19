@@ -337,14 +337,18 @@ fn legacy_picture_preferences_and_atomic_validation() {
     v["clipSkip"] = json!(2);
     v["seed"] = json!(0);
     a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
+    v["steps"] = json!(1);
+    a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
+    v["steps"] = json!(100);
+    a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
     let before = fs::read(&file).unwrap();
     for (key, bad) in [
         ("width", json!(255)),
         ("height", json!(1025)),
         ("height", json!(320.5)),
         ("width", json!("450")),
-        ("steps", json!(3)),
-        ("steps", json!(51)),
+        ("steps", json!(0)),
+        ("steps", json!(101)),
         ("cfg", json!(15.5)),
         ("cfg", json!(2.3)),
         ("sampler", json!("unsupported")),
@@ -382,6 +386,40 @@ fn legacy_picture_preferences_and_atomic_validation() {
         second["view"]["chat"]["entries"][0]["imageSettings"]["width"],
         421
     );
+    // Optional per-model imageSettings: saved independently, falls back when absent, and can be cleared.
+    a.run(json!({"op":"register","type":"image","name":"SD2","id":id(8),"size":100}));
+    let global_before = a.run(json!({"op":"load"}))["imageSettings"].clone();
+    let mut custom = global_before.clone();
+    custom["steps"] = json!(4);
+    custom["cfg"] = json!(1.0);
+    a.run(json!({"op":"settings","budget":512,"imageSettings":custom,"modelId":id(7)}));
+    let loaded = a.run(json!({"op":"load"}));
+    assert_eq!(loaded["imageSettings"], global_before);
+    assert!(execute(
+        &a.0,
+        json!({"op":"settings","budget":512,"clearModelSettings":true})
+    )
+    .is_err());
+    assert!(execute(
+        &a.0,
+        json!({"op":"settings","budget":512,"imageSettings":custom,"modelId":"qwen"})
+    )
+    .is_err());
+    let sd2_job = a.send(3, "hills");
+    assert_eq!(sd2_job["job"]["imageSettings"]["steps"], global_before["steps"]);
+    a.finish(3, "");
+    a.run(json!({"op":"select","id":id(7)}));
+    let sd1_job = a.send(4, "hills");
+    assert_eq!(sd1_job["job"]["imageSettings"]["steps"], 4);
+    assert_eq!(sd1_job["job"]["imageSettings"]["cfg"], 1.0);
+    a.finish(4, "");
+    a.run(json!({"op":"settings","budget":512,"modelId":id(7),"clearModelSettings":true}));
+    let sd1_reset_job = a.send(5, "hills");
+    assert_eq!(
+        sd1_reset_job["job"]["imageSettings"]["steps"],
+        global_before["steps"]
+    );
+    a.finish(5, "");
 }
 
 #[test]

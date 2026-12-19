@@ -9,11 +9,22 @@ const ratios = [
   [9, 16, '壁紙', [512, 640, 768, 896, 1024]],
   [16, 9, 'ワイド', [512, 640, 768, 896, 1024]],
 ];
-const qualities = [
-  [8, '下書き'],
-  [16, '標準'],
-  [28, '高画質'],
+const qualityLabels = [
+  ['下書き', '構図を手早く確認'],
+  ['標準', '速さと描き込みのバランス'],
+  ['高画質', '時間をかけて描き込む'],
 ];
+const defaultGuide = {
+  steps: 16,
+  stepsMin: 12,
+  stepsMax: 30,
+  presets: [8, 16, 28],
+  cfg: 7,
+  cfgMin: 5,
+  cfgMax: 9,
+  note: '標準は16〜28ステップ・CFG 7前後。蒸留モデル（Turbo / Schnell 等）は1〜8ステップ・CFG 1〜2が目安です。',
+};
+const quickSteps = [1, 4, 8, 16, 20, 28, 40, 50];
 const samplers = {
   auto: '自動',
   euler_a: 'Euler a',
@@ -41,11 +52,97 @@ const imageDefaults = {
   negative: '',
 };
 let reuseEntry = null;
+let currentSettingsGuide = defaultGuide;
 
+function activeImageModel() {
+  const m = inMenu() ? null : active();
+  return m && m.type === 'image' && m.id ? m : null;
+}
+function formatNumber(n) {
+  return Number.isInteger(n) ? String(n) : String(n.toFixed(1));
+}
+function buildGuide(format, model) {
+  const base = (format && format.guide) || defaultGuide;
+  const label = format ? format.name : '';
+  const source = model
+    ? [model.name, model.fileName, model.files && model.files.base && model.files.base.fileName]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+    : '';
+  if (source) {
+    if (/(?:^|[^a-z0-9])(schnell|4[-_ ]?steps?)(?:$|[^a-z0-9])/.test(source)) {
+      return {
+        ...base,
+        steps: 4,
+        stepsMin: 2,
+        stepsMax: 8,
+        presets: [2, 4, 8],
+        cfg: 1,
+        cfgMin: 1,
+        cfgMax: 1.5,
+        label,
+        hint: '高速モデル（4ステップ目安）',
+      };
+    }
+    if (/z[-_ ]?image[-_ ]?turbo|(?:^|[^a-z0-9])8[-_ ]?steps?(?:$|[^a-z0-9])/.test(source)) {
+      return {
+        ...base,
+        steps: 8,
+        stepsMin: 4,
+        stepsMax: 12,
+        presets: [4, 8, 12],
+        cfg: 1,
+        cfgMin: 1,
+        cfgMax: 1.5,
+        label,
+        hint: '高速モデル（8ステップ目安）',
+      };
+    }
+    if (/turbo/.test(source)) {
+      return {
+        ...base,
+        steps: 4,
+        stepsMin: 1,
+        stepsMax: 6,
+        presets: [1, 2, 4],
+        cfg: 1,
+        cfgMin: 1,
+        cfgMax: 2,
+        label,
+        hint: 'Turbo系（1〜4ステップ目安）',
+      };
+    }
+    if (/(lightning|lcm|hyper)/.test(source)) {
+      return {
+        ...base,
+        steps: 6,
+        stepsMin: 4,
+        stepsMax: 8,
+        presets: [4, 6, 8],
+        cfg: 1.5,
+        cfgMin: 1,
+        cfgMax: 2,
+        label,
+        hint: '蒸留・高速系（4〜8ステップ目安）',
+      };
+    }
+  }
+  return { ...base, label, hint: '' };
+}
+function presetLabel(guide, steps) {
+  const idx = guide.presets.indexOf(steps);
+  return idx >= 0 ? qualityLabels[idx][0] : '';
+}
+function effectiveImageSettings(model) {
+  const m = model === undefined ? activeImageModel() : model;
+  return m && m.imageSettings ? m.imageSettings : state.imageSettings;
+}
 function summaryText(opts) {
-  const q = qualities.find((pair) => pair[0] === opts.steps);
+  const guide = buildGuide(activeFormat(), activeImageModel());
+  const q = presetLabel(guide, opts.steps);
   return (
-    opts.width + ' × ' + opts.height + ' px　' + (q ? q[1] + ' · ' : '') + opts.steps + 'ステップ'
+    opts.width + ' × ' + opts.height + ' px　' + (q ? q + ' · ' : '') + opts.steps + 'ステップ'
   );
 }
 function updatePictureShortcut() {
@@ -53,9 +150,10 @@ function updatePictureShortcut() {
   b.hidden = !isImage();
   $('app').classList.toggle('drawing', isImage());
   if (!b.hidden) {
+    const opts = effectiveImageSettings();
     b.innerHTML =
-      icon('settings') + '<span>' + esc(summaryText(state.imageSettings)) + '</span>' + icon('next');
-    b.setAttribute('aria-label', '画像の設定を変更　' + summaryText(state.imageSettings));
+      icon('settings') + '<span>' + esc(summaryText(opts)) + '</span>' + icon('next');
+    b.setAttribute('aria-label', '画像の設定を変更　' + summaryText(opts));
   }
 }
 function pressed(el, on) {
@@ -73,24 +171,72 @@ function optionLabels(items) {
     .map((k) => '<option value="' + esc(k) + '">' + items[k] + '</option>')
     .join('');
 }
+function modelScopeHtml(model) {
+  if (!model) return '';
+  if (model.imageSettings) {
+    return (
+      '<div class="scopeBar" id="modelScope"><span><b>このモデル専用の設定を使用中</b>' +
+      '<small>他のモデルや共通設定には影響しません。</small></span>' +
+      '<button type="button" class="scopeClear" data-act="clearModelSettings">共通設定に戻す</button></div>'
+    );
+  }
+  return (
+    '<label class="scopeCheck" id="modelScope"><input type="checkbox" id="savePerModel">' +
+    '<span><b>このモデル専用として保存（任意）</b>' +
+    '<small>オンにするとこのモデルだけに保存します。オフでも共通設定で使えます。</small></span></label>'
+  );
+}
 function settings(kind, entry) {
   const picture = kind === 'image' || (kind !== 'chat' && (inMenu() || isImage()));
   reuseEntry = entry || null;
   const cover = entry
     ? '<p class="callout">この画像の設定を読み込みました。シードを変えると、同じ文章で別の構図を試せます。</p>'
     : '';
-  const quality = qualities
+  const canDraw = !Native.images || Native.images();
+  const format = inMenu() ? null : activeFormat();
+  const model = activeImageModel();
+  const guide = buildGuide(format, model);
+  currentSettingsGuide = guide;
+  const quality = guide.presets
     .map(
-      (q) =>
+      (n, i) =>
         '<button data-act="quality" data-id="' +
-        q[0] +
+        n +
         '"><b>' +
-        q[1] +
+        qualityLabels[i][0] +
         '</b><small>' +
-        q[0] +
+        n +
         'ステップ</small></button>',
     )
     .join('');
+  const stepChipList = Array.from(new Set(quickSteps.concat(guide.presets, [guide.steps]))).sort(
+    (a, b) => a - b,
+  );
+  const stepChips = stepChipList
+    .map(
+      (n) =>
+        '<button type="button" class="stepChip" data-act="stepChip" data-id="' +
+        n +
+        '">' +
+        n +
+        '</button>',
+    )
+    .join('');
+  const guideHead = [guide.label, guide.hint].filter(Boolean).join(' · ');
+  const guideBar = guideHead
+    ? '<div class="guideBar" id="guideBar"><span><b>' +
+      esc(guideHead) +
+      '</b><small>目安 ' +
+      guide.stepsMin +
+      '〜' +
+      guide.stepsMax +
+      'ステップ / CFG ' +
+      formatNumber(guide.cfgMin) +
+      '〜' +
+      formatNumber(guide.cfgMax) +
+      '</small></span><button type="button" class="guideApply" data-act="applyGuide">推奨を適用</button></div>'
+    : '';
+  const scopeHtml = modelScopeHtml(model);
   const shapes = ratios
     .map((r, i) => {
       const unit = 23 / Math.max(r[0], r[1]);
@@ -115,8 +261,6 @@ function settings(kind, entry) {
       );
     })
     .join('');
-  const canDraw = !Native.images || Native.images();
-  const format = inMenu() ? null : activeFormat();
   const note = !canDraw
     ? '画像生成には64ビット端末が必要です。'
     : state.models.some((m) => m.type === 'image')
@@ -135,6 +279,7 @@ function settings(kind, entry) {
         ${cover}
         <div class="settingTitle"><h3>画質</h3><span id="stepInfo"></span></div>
         <div class="picks quality" role="group" aria-label="画質">${quality}</div>
+        ${guideBar}
         <div class="settingTitle"><h3>画像サイズ</h3><span id="ratioInfo"></span></div>
         <div class="picks ratios" role="group" aria-label="縦横比">${shapes}</div>
         <div class="resolutionLine">
@@ -155,12 +300,20 @@ function settings(kind, entry) {
           <span><b>詳細設定</b><small id="tuneInfo"></small></span>${icon('down')}
         </button>
         <div id="fineTune" hidden>
-          <label for="steps">ステップ数<output id="stepsValue"></output></label>
-          <input id="steps" type="range" min="4" max="50" step="1">
-          <p class="hint">まずは16前後がおすすめです。増やすと時間がかかります。</p>
+          <div class="stepControl">
+            <label for="stepsInput">ステップ数</label>
+            <div class="stepStepper">
+              <button type="button" data-act="stepDown" aria-label="ステップ数を1減らす">−</button>
+              <input id="stepsInput" type="text" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="ステップ数を入力">
+              <button type="button" data-act="stepUp" aria-label="ステップ数を1増やす">＋</button>
+            </div>
+          </div>
+          <input id="steps" type="range" min="1" max="100" step="1" aria-label="ステップ数のスライダー">
+          <div class="stepChips" role="group" aria-label="よく使うステップ数">${stepChips}</div>
+          <p class="hint" id="stepAdvice"></p>
           <label for="cfg">指示の強さ（CFG）<output id="cfgValue"></output></label>
           <input id="cfg" type="range" min="1" max="15" step="0.5">
-          <p class="hint">大きくすると指示に近づきますが、色が強く出ることがあります。</p>
+          <p class="hint" id="cfgAdvice">大きくすると指示に近づきますが、色が強く出ることがあります。</p>
           <label for="seed">シード</label>
           <div class="seedLine">
             <input id="seed" type="text" inputmode="numeric" maxlength="10" placeholder="毎回ランダム" autocomplete="off">
@@ -179,6 +332,7 @@ function settings(kind, entry) {
           <p class="hint">モデルに推奨値があれば合わせてください。迷ったら自動のままで使えます。</p>
         </div>
         ${note ? '<p class="hint supportNote">' + note + '</p>' : ''}
+        ${scopeHtml}
       </div>
       <div id="chatPanel" hidden>
         <label for="budget">返答の長さの上限</label>
@@ -195,7 +349,7 @@ function settings(kind, entry) {
     </div>`,
   );
   settingsSection(picture);
-  populateImage(entry ? entry.imageSettings : state.imageSettings);
+  populateImage(entry ? entry.imageSettings : effectiveImageSettings(model));
   $('pixelPreset').onchange = () => {
     if ($('pixelPreset').value === 'custom') {
       manualSize(true);
@@ -205,7 +359,16 @@ function settings(kind, entry) {
     const dims = $('pixelPreset').value.split('x');
     setDimensions(dims[0], dims[1]);
   };
-  ['widthPx', 'heightPx', 'steps', 'cfg', 'seed', 'negative'].forEach(
+  $('steps').oninput = () => {
+    $('stepsInput').value = $('steps').value;
+    refreshStudio();
+  };
+  $('stepsInput').oninput = () => {
+    const n = num('stepsInput');
+    if (validSteps(n)) $('steps').value = n;
+    refreshStudio();
+  };
+  ['widthPx', 'heightPx', 'cfg', 'seed', 'negative'].forEach(
     (id) => ($(id).oninput = refreshStudio),
   );
   ['sampler', 'schedule', 'clipSkip'].forEach((id) => ($(id).onchange = refreshStudio));
@@ -216,6 +379,7 @@ function populateImage(opts) {
   ['steps', 'cfg', 'sampler', 'schedule', 'negative', 'clipSkip'].forEach(
     (id) => ($(id).value = opts[id]),
   );
+  $('stepsInput').value = opts.steps;
   $('seed').value = opts.seed === null ? '' : opts.seed;
   refreshStudio();
   manualSize(
@@ -232,11 +396,14 @@ function num(id) {
   const s = unicodeDigits($(id).value);
   return /^[0-9]+$/.test(s) ? Number(s) : -1;
 }
+function validSteps(n) {
+  return Number.isInteger(n) && n >= 1 && n <= 100;
+}
 function readStudio() {
   return {
     width: num('widthPx'),
     height: num('heightPx'),
-    steps: +$('steps').value,
+    steps: num('stepsInput'),
     cfg: +$('cfg').value,
     seed: $('seed').value.trim() === '' ? null : num('seed'),
     negative: $('negative').value.trim(),
@@ -275,25 +442,41 @@ function validDimension(n) {
 function progressTrack(el) {
   el.style.setProperty('--progress', ((+el.value - el.min) / (el.max - el.min)) * 100 + '%');
 }
+function setSteps(value) {
+  const n = Math.max(1, Math.min(100, Math.round(Number(value) || currentSettingsGuide.steps)));
+  $('steps').value = n;
+  $('stepsInput').value = n;
+  refreshStudio();
+}
 function refreshStudio() {
   progressTrack($('steps'));
   progressTrack($('cfg'));
   const o = readStudio();
-  const valid = validDimension(o.width) && validDimension(o.height);
-  const aspect = valid ? ratios.find((r) => r[0] * o.height === r[1] * o.width) : null;
-  const q = qualities.find((pair) => pair[0] === o.steps);
+  const guide = currentSettingsGuide;
+  const dimValid = validDimension(o.width) && validDimension(o.height);
+  const stepsValid = validSteps(o.steps);
+  const aspect = dimValid ? ratios.find((r) => r[0] * o.height === r[1] * o.width) : null;
+  const qIdx = stepsValid ? guide.presets.indexOf(o.steps) : -1;
   panel
     .querySelectorAll('[data-act="quality"]')
-    .forEach((el) => pressed(el, +el.dataset.id === o.steps));
+    .forEach((el) => pressed(el, stepsValid && +el.dataset.id === o.steps));
+  panel
+    .querySelectorAll('[data-act="stepChip"]')
+    .forEach((el) => pressed(el, stepsValid && +el.dataset.id === o.steps));
   panel
     .querySelectorAll('[data-act="ratio"]')
     .forEach((el) => pressed(el, ratios[el.dataset.id] === aspect));
-  $('stepInfo').textContent = q
-    ? { 8: '構図を手早く確認', 16: '速さと描き込みのバランス', 28: '時間をかけて描き込む' }[q[0]]
-    : 'カスタム · ' + o.steps + 'ステップ';
+  const stepOutOfRange = stepsValid && (o.steps < guide.stepsMin || o.steps > guide.stepsMax);
+  const cfgOutOfRange = o.cfg < guide.cfgMin || o.cfg > guide.cfgMax;
+  $('stepInfo').textContent = !stepsValid
+    ? '1〜100の整数を入力'
+    : qIdx >= 0
+      ? qualityLabels[qIdx][1]
+      : 'カスタム · ' + o.steps + 'ステップ' + (stepOutOfRange ? '（推奨外）' : '');
+  $('stepInfo').classList.toggle('warnText', !stepsValid || stepOutOfRange);
   $('ratioInfo').textContent = aspect ? aspect[2] : 'カスタム';
   const presets = aspect ? aspect[3].map((n) => dimensions(aspect, n)) : [];
-  if (!aspect && valid) presets.push([o.width, o.height]);
+  if (!aspect && dimValid) presets.push([o.width, o.height]);
   if (aspect && !aspect[3].includes(Math.max(o.width, o.height)))
     presets.unshift([o.width, o.height]);
   const preset = $('pixelPreset');
@@ -301,19 +484,47 @@ function refreshStudio() {
     presets
       .map((p) => '<option value="' + p.join('x') + '">' + p.join(' × ') + ' px</option>')
       .join('') + '<option value="custom">サイズを指定</option>';
-  preset.value = valid ? o.width + 'x' + o.height : 'custom';
-  $('stepsValue').textContent = o.steps;
+  preset.value = dimValid ? o.width + 'x' + o.height : 'custom';
   $('cfgValue').textContent = o.cfg.toFixed(1);
+  const stepAdvice = $('stepAdvice');
+  stepAdvice.classList.toggle('warnText', !stepsValid || stepOutOfRange);
+  stepAdvice.textContent = !stepsValid
+    ? '1〜100の整数で入力してください。'
+    : (stepOutOfRange
+        ? '推奨範囲（' + guide.stepsMin + '〜' + guide.stepsMax + '）の外です。'
+        : '') + guide.note;
+  const cfgAdvice = $('cfgAdvice');
+  cfgAdvice.classList.toggle('warnText', cfgOutOfRange);
+  cfgAdvice.textContent = cfgOutOfRange
+    ? 'この方式の推奨CFGは ' +
+      formatNumber(guide.cfgMin) +
+      '〜' +
+      formatNumber(guide.cfgMax) +
+      ' です。大きくすると指示に近づきますが、崩れや色の飽和が起きることがあります。'
+    : '大きくすると指示に近づきますが、色が強く出ることがあります。';
+  const guideBar = $('guideBar');
+  if (guideBar) {
+    const out = !stepsValid || stepOutOfRange || cfgOutOfRange;
+    const matched = stepsValid && o.steps === guide.steps && o.cfg === guide.cfg;
+    guideBar.classList.toggle('warn', out);
+    const applyBtn = guideBar.querySelector('.guideApply');
+    if (applyBtn) {
+      applyBtn.textContent = matched ? '推奨値を使用中' : '推奨 ' + guide.steps + ' / CFG ' + formatNumber(guide.cfg);
+      applyBtn.disabled = matched;
+    }
+  }
   const changed = o.negative || o.sampler !== 'auto' || o.schedule !== 'auto' || o.clipSkip;
   $('tuneInfo').textContent =
+    (stepsValid ? o.steps + 'ステップ　' : 'ステップ未確認　') +
     'CFG ' +
     o.cfg +
     '　' +
     (o.seed === null ? 'シード自動' : 'シード固定') +
     (changed ? '　調整あり' : '');
+  const effSteps = stepsValid ? o.steps : 1;
   const area = Math.ceil(o.width / 64) * Math.ceil(o.height / 64);
-  const load = area * o.steps * (o.sampler === 'heun' ? 2 : 1);
-  const grade = !valid
+  const load = area * effSteps * (o.sampler === 'heun' ? 2 : 1);
+  const grade = !dimValid || !stepsValid
     ? 'invalid'
     : area > 96 || load > 2400
       ? 'high'
@@ -323,7 +534,9 @@ function refreshStudio() {
   const info = $('effort');
   info.className = grade;
   const tips = {
-    invalid: '幅と高さを256〜1,024の整数にしてください。',
+    invalid: !dimValid
+      ? '幅と高さを256〜1,024の整数にしてください。'
+      : 'ステップ数を1〜100の整数にしてください。',
     high: '負荷が高めです。メモリ不足のときは512 px以下でお試しください。',
     medium: '生成に時間がかかります。小さくすると負荷が下がります。',
     normal:
@@ -331,7 +544,8 @@ function refreshStudio() {
         ? '端末への負荷を抑えた設定です。'
         : 'サイズやステップ数に応じて生成時間が延びます。',
   };
-  if (Math.min(o.width, o.height) < 384 || o.steps < 8) {
+  const minGoodSteps = Math.min(8, guide.stepsMin);
+  if (dimValid && stepsValid && (Math.min(o.width, o.height) < 384 || o.steps < minGoodSteps)) {
     tips.normal = '形が崩れるときは384 × 384 px・「標準」をお試しください。';
   }
   info.querySelector('span').textContent = tips[grade];
@@ -343,7 +557,7 @@ function tune(open, scroll) {
 }
 function focusField(id) {
   settingsSection(true);
-  if (id === 'seed') tune(true, false);
+  if (id === 'seed' || id === 'stepsInput') tune(true, false);
   else manualSize(true);
   $(id).focus();
   $(id).scrollIntoView({ block: 'center' });
@@ -355,14 +569,23 @@ async function saveStudio() {
     toast('幅と高さは256〜1,024の整数で入力してください');
     return;
   }
+  if (!validSteps(o.steps)) {
+    focusField('stepsInput');
+    toast('ステップ数は1〜100の整数で入力してください');
+    return;
+  }
   if (o.seed !== null && (o.seed < 0 || o.seed > 2147483647)) {
     focusField('seed');
     toast('シードは0〜2,147,483,647の整数で入力してください');
     return;
   }
+  const model = activeImageModel();
+  const perModel = !!(model && (model.imageSettings || ($('savePerModel') && $('savePerModel').checked)));
   locked = true;
   try {
-    const v = await call('settings', { budget: +$('budget').value, imageSettings: o });
+    const payload = { budget: +$('budget').value, imageSettings: o };
+    if (perModel) payload.modelId = model.id;
+    const v = await call('settings', payload);
     const source = reuseEntry;
     locked = false;
     close();
@@ -370,8 +593,8 @@ async function saveStudio() {
     if (source && isImage() && !input.value) {
       input.value = source.text;
       resize();
-      toast('設定とプロンプトを入力欄に戻しました');
-    } else toast('設定を保存しました');
+      toast(perModel ? 'このモデル専用の設定とプロンプトを戻しました' : '設定とプロンプトを入力欄に戻しました');
+    } else toast(perModel ? 'このモデル専用の設定として保存しました' : '設定を保存しました');
   } finally {
     locked = false;
   }
@@ -429,9 +652,47 @@ async function studioAction(act, id) {
       settingsSection(false);
       break;
     case 'quality':
-      $('steps').value = id;
-      refreshStudio();
+    case 'stepChip':
+      setSteps(id);
       break;
+    case 'stepDown': {
+      const cur = num('stepsInput');
+      setSteps(validSteps(cur) ? cur - 1 : currentSettingsGuide.steps);
+      break;
+    }
+    case 'stepUp': {
+      const cur = num('stepsInput');
+      setSteps(validSteps(cur) ? cur + 1 : currentSettingsGuide.steps);
+      break;
+    }
+    case 'applyGuide':
+      $('steps').value = currentSettingsGuide.steps;
+      $('stepsInput').value = currentSettingsGuide.steps;
+      $('cfg').value = currentSettingsGuide.cfg;
+      refreshStudio();
+      toast('推奨設定を反映しました。保存すると確定します');
+      break;
+    case 'clearModelSettings': {
+      const model = activeImageModel();
+      if (!model) break;
+      locked = true;
+      let v;
+      try {
+        v = await call('settings', {
+          budget: +$('budget').value,
+          modelId: model.id,
+          clearModelSettings: true,
+        });
+      } finally {
+        locked = false;
+      }
+      draw(v, false);
+      const scope = $('modelScope');
+      if (scope) scope.outerHTML = modelScopeHtml(activeImageModel());
+      populateImage(state.imageSettings);
+      toast('共通設定に戻しました');
+      break;
+    }
     case 'ratio':
       chooseRatio(+id);
       break;

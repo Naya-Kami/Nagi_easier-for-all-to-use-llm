@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Nagi 1.5.2 ダウンロード</title>
+    <title>Nagi 1.5.3 ダウンロード</title>
     <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
     <style>
       :root {
@@ -495,7 +495,7 @@
     <main class="wrap">
       <section class="hero">
         <img src="assets/nagi.webp" alt="Nagi" />
-        <div class="versionPill"><em class="dot"></em>v1.5.2 · ローカル実行</div>
+        <div class="versionPill"><em class="dot"></em>v1.5.3 · バックグラウンド対応</div>
         <h1>Nagi ダウンロード</h1>
         <p class="subtitle">
           お使いの OS に合わせてファイルを選ぶだけですぐ使えます。会話と画像生成はすべて端末内で実行し、入力や履歴を外部へ送信しません。
@@ -520,26 +520,26 @@
             4B版は初回に Qwen3.5 4B をアプリ内から取得できます。Lite版は通信権限なしの完全ローカル専用版です。
           </p>
           <div class="actions">
-            <a class="dlBtn" href="downloads/v1.5.2/android/Nagi-4B-1.5.2-unsigned.apk" download>
+            <a class="dlBtn" href="downloads/v1.5.3/android/Nagi-4B-1.5.3.apk" download>
               <span class="dlMain">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                Nagi-4B-1.5.2-unsigned.apk
+                Nagi-4B-1.5.3.apk
               </span>
-              <span class="dlMeta">未署名 · 37.8 MB</span>
+              <span class="dlMeta">署名済み · 37.8 MB</span>
             </a>
-            <a class="dlBtn secondary" href="downloads/v1.5.2/android/Nagi-Lite-1.5.2-unsigned.apk" download>
+            <a class="dlBtn secondary" href="downloads/v1.5.3/android/Nagi-Lite-1.5.3.apk" download>
               <span class="dlMain">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                Nagi-Lite-1.5.2-unsigned.apk
+                Nagi-Lite-1.5.3.apk
               </span>
-              <span class="dlMeta">未署名 · 通信なし · 43.0 MB</span>
+              <span class="dlMeta">署名済み · 通信なし · 43.0 MB</span>
             </a>
           </div>
           <details>
             <summary>インストール・更新のポイント</summary>
             <ul>
-              <li>v1.5.2 の APK は未署名・16 KB 整列済みです。既存アプリを上書き更新するには手元の <code>nagi.jks</code>（<code>CN=Nagi Android</code>）で署名してください。</li>
-              <li>署名コマンド例: <code>apksigner sign --ks /path/to/nagi.jks --out Nagi-4B-1.5.2.apk Nagi-4B-1.5.2-unsigned.apk</code>（Lite も同様）。</li>
+              <li>v1.5.3 の APK は <code>v1.5.0</code> と同一の鍵（<code>CN=Nagi Android</code>）で署名済み・16 KB 整列済みです。そのまま上書き更新できます。</li>
+              <li>バックグラウンド実行（フォアグラウンドサービス＋WakeLock・通知から停止）に対応しました。Lite 版も通信権限は持ちません。</li>
               <li>署名済み旧版が必要な場合は <a href="downloads/v1.5.0/android/Nagi-4B-1.5.0.apk" download>Nagi-4B-1.5.0.apk</a> / <a href="downloads/v1.5.0/android/Nagi-Lite-1.5.0.apk" download>Nagi-Lite-1.5.0.apk</a> を利用できます。</li>
               <li>4B版（<code>jp.nagi.chat</code>）は arm64-v8a / x86_64 対応。空き約 3 GB 以上推奨です。</li>
               <li>Lite版（<code>jp.nagi.chat.lite</code>）は 32bit 端末（armeabi-v7a / x86）でチャットのみ利用できます。</li>
@@ -564,10 +564,10 @@
             外部 DLL 不要・静的リンク済みのポータブル版です。展開して <code>Nagi.exe</code> を開くと Edge / Chrome の専用ウィンドウで起動します。
           </p>
           <div class="actions">
-            <a class="dlBtn" href="downloads/v1.5.2/windows/Nagi-1.5.2-windows-x86_64.zip" download>
+            <a class="dlBtn" href="downloads/v1.5.3/windows/Nagi-1.5.3-windows-x86_64.zip" download>
               <span class="dlMain">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                Nagi-1.5.2-windows-x86_64.zip
+                Nagi-1.5.3-windows-x86_64.zip
               </span>
               <span class="dlMeta">21.2 MB</span>
             </a>
@@ -577,6 +577,7 @@
             <ol>
               <li>ZIP を展開し、任意のフォルダ（例: <code>C:\Apps\Nagi</code>）へ置きます。</li>
               <li><code>Nagi.exe</code> をダブルクリックします（SmartScreen 警告時は「詳細情報」→「実行」）。</li>
+              <li>ウィンドウを閉じてもバックグラウンド常駐し、再起動すると再接続します。終了は「モデル管理」→「Nagiを終了」または <code>Nagi.exe --quit</code>（<code>--exit-on-close</code> で自動終了）。</li>
               <li>通常保存先は <code>%LOCALAPPDATA%\Nagi</code>。<code>Nagi.exe</code> と同じ場所に <code>data</code> フォルダを作るとポータブル保存になります。</li>
             </ol>
           </details>
@@ -599,21 +600,22 @@
             展開して <code>./nagi</code> を実行するだけで起動できます。アプリメニュー登録スクリプト（<code>install-desktop.sh</code>）とアイコンを同梱しています。
           </p>
           <div class="actions">
-            <a class="dlBtn" href="downloads/v1.5.2/linux/Nagi-1.5.2-linux-x86_64.tar.gz" download>
+            <a class="dlBtn" href="downloads/v1.5.3/linux/Nagi-1.5.3-linux-x86_64.tar.gz" download>
               <span class="dlMain">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                Nagi-1.5.2-linux-x86_64.tar.gz
+                Nagi-1.5.3-linux-x86_64.tar.gz
               </span>
               <span class="dlMeta">20.9 MB</span>
             </a>
           </div>
           <details>
             <summary>起動コマンド・データ保存先</summary>
-            <pre>tar -xzf Nagi-1.5.2-linux-x86_64.tar.gz
-cd Nagi-1.5.2-linux-x86_64
+            <pre>tar -xzf Nagi-1.5.3-linux-x86_64.tar.gz
+cd Nagi-1.5.3-linux-x86_64
 ./nagi</pre>
             <ul>
               <li>ファイル選択には <code>zenity</code> または <code>kdialog</code> を使用します。</li>
+              <li>ウィンドウを閉じてもバックグラウンド常駐し、再起動すると再接続します。終了は「モデル管理」→「Nagiを終了」または <code>./nagi --quit</code>。</li>
               <li>通常保存先は <code>~/.local/share/nagi</code>（同じ場所に <code>data</code> フォルダを作るとポータブル保存）。</li>
             </ul>
           </details>
@@ -640,28 +642,29 @@ cd Nagi-1.5.2-linux-x86_64
             Linux 環境では macOS バイナリを直接生成できないため、Mac 上で 1 コマンドで <code>Nagi.app</code> を作れるビルドキットを配布しています。
           </p>
           <div class="actions">
-            <a class="dlBtn" href="downloads/v1.5.2/macos/Nagi-1.5.2-macos-source.tar.gz" download>
+            <a class="dlBtn" href="downloads/v1.5.3/macos/Nagi-1.5.3-macos-source.tar.gz" download>
               <span class="dlMain">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                Nagi-1.5.2-macos-source.tar.gz
+                Nagi-1.5.3-macos-source.tar.gz
               </span>
-              <span class="dlMeta">295 KB</span>
+              <span class="dlMeta">297 KB</span>
             </a>
-            <a class="dlBtn secondary" href="downloads/v1.5.2/macos/README-macOS.txt" download>
+            <a class="dlBtn secondary" href="downloads/v1.5.3/macos/README-macOS.txt" download>
               <span class="dlMain">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l5 5v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z" /><path d="M14 3v5h5" /></svg>
                 README-macOS.txt
               </span>
-              <span class="dlMeta">1.5 KB</span>
+              <span class="dlMeta">1.9 KB</span>
             </a>
           </div>
           <details>
             <summary>Mac でのビルド手順</summary>
-            <pre>tar -xzf Nagi-1.5.2-macos-source.tar.gz
-cd Nagi-1.5.2-macos-source
+            <pre>tar -xzf Nagi-1.5.3-macos-source.tar.gz
+cd Nagi-1.5.3-macos-source
 ./build-macos-app.sh</pre>
             <ul>
               <li>Xcode Command Line Tools・Homebrew（<code>cmake</code>, <code>ninja</code>）・Rust が必要です。</li>
+              <li>ウィンドウを閉じてもバックグラウンド常駐し、再起動すると再接続します。終了は「モデル管理」→「Nagiを終了」または <code>--quit</code>。</li>
               <li>通常保存先は <code>~/Library/Application Support/Nagi</code>。</li>
             </ul>
           </details>
@@ -694,36 +697,36 @@ cd Nagi-1.5.2-macos-source
         <div class="sectionHead">
           <h3>SHA-256 チェックサム（改ざん・破損確認）</h3>
           <div class="linksRow">
-            <a href="downloads/v1.5.2/SHA256SUMS.txt" download>SHA256SUMS.txt</a>
-            <a href="downloads/v1.5.2/README.txt" download>README.txt</a>
+            <a href="downloads/v1.5.3/SHA256SUMS.txt" download>SHA256SUMS.txt</a>
+            <a href="downloads/v1.5.3/README.txt" download>README.txt</a>
           </div>
         </div>
         <table class="hashTable">
           <tbody>
             <tr>
-              <td class="hashFile">Nagi-4B-1.5.2-unsigned.apk</td>
-              <td class="hashVal">02415338fb7de42fa4f682fbc05291b1819ebf9ad9fd549bb1c9bac71dc5aa63</td>
-              <td><button class="copyBtn" data-copy="02415338fb7de42fa4f682fbc05291b1819ebf9ad9fd549bb1c9bac71dc5aa63">コピー</button></td>
+              <td class="hashFile">Nagi-4B-1.5.3.apk</td>
+              <td class="hashVal">a941e11ed1e6be5caf7f373fc7c152f032f9f619255e739f78cc2bfd7dcd9384</td>
+              <td><button class="copyBtn" data-copy="a941e11ed1e6be5caf7f373fc7c152f032f9f619255e739f78cc2bfd7dcd9384">コピー</button></td>
             </tr>
             <tr>
-              <td class="hashFile">Nagi-Lite-1.5.2-unsigned.apk</td>
-              <td class="hashVal">2dedf03d048885fa21b075862a64d7de480372da2bfc65cce662a6b3779fcbbb</td>
-              <td><button class="copyBtn" data-copy="2dedf03d048885fa21b075862a64d7de480372da2bfc65cce662a6b3779fcbbb">コピー</button></td>
+              <td class="hashFile">Nagi-Lite-1.5.3.apk</td>
+              <td class="hashVal">0f576af7d2848ce95b67ee92b44906f18489123b026273d268ba7c889f4da622</td>
+              <td><button class="copyBtn" data-copy="0f576af7d2848ce95b67ee92b44906f18489123b026273d268ba7c889f4da622">コピー</button></td>
             </tr>
             <tr>
-              <td class="hashFile">Nagi-1.5.2-windows-x86_64.zip</td>
-              <td class="hashVal">0bcadee2b61ab02c69d13f9e1870eaab3531d7ef81ea0f340479b0b2f75fa5b0</td>
-              <td><button class="copyBtn" data-copy="0bcadee2b61ab02c69d13f9e1870eaab3531d7ef81ea0f340479b0b2f75fa5b0">コピー</button></td>
+              <td class="hashFile">Nagi-1.5.3-windows-x86_64.zip</td>
+              <td class="hashVal">ebe34c181e305f7f31b09fdc28091fb4841078415915a560f57e35191e01e638</td>
+              <td><button class="copyBtn" data-copy="ebe34c181e305f7f31b09fdc28091fb4841078415915a560f57e35191e01e638">コピー</button></td>
             </tr>
             <tr>
-              <td class="hashFile">Nagi-1.5.2-linux-x86_64.tar.gz</td>
-              <td class="hashVal">b382a7c1be42a66374093a3a9686e938a06f04fd3c499d3f2199696763d2e995</td>
-              <td><button class="copyBtn" data-copy="b382a7c1be42a66374093a3a9686e938a06f04fd3c499d3f2199696763d2e995">コピー</button></td>
+              <td class="hashFile">Nagi-1.5.3-linux-x86_64.tar.gz</td>
+              <td class="hashVal">49db2b25ea75a4c7a1c21ca2b135d81da14bb2a474d810d01cf43d4a96a27e2e</td>
+              <td><button class="copyBtn" data-copy="49db2b25ea75a4c7a1c21ca2b135d81da14bb2a474d810d01cf43d4a96a27e2e">コピー</button></td>
             </tr>
             <tr>
-              <td class="hashFile">Nagi-1.5.2-macos-source.tar.gz</td>
-              <td class="hashVal">587c3c7d2792cef74a43a3d341bc40fcf70ecaea79b32808d227d1ef36d7694b</td>
-              <td><button class="copyBtn" data-copy="587c3c7d2792cef74a43a3d341bc40fcf70ecaea79b32808d227d1ef36d7694b">コピー</button></td>
+              <td class="hashFile">Nagi-1.5.3-macos-source.tar.gz</td>
+              <td class="hashVal">5bfe880979d67e44c94df279b35ebf81be2c46a4d5e0cf7155055e19b7720477</td>
+              <td><button class="copyBtn" data-copy="5bfe880979d67e44c94df279b35ebf81be2c46a4d5e0cf7155055e19b7720477">コピー</button></td>
             </tr>
           </tbody>
         </table>

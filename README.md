@@ -10,7 +10,7 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 
 | OS | 配布ファイル | 使い方 |
 | --- | --- | --- |
-| **Android** | [Nagi-4B-1.5.3.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/android/Nagi-4B-1.5.3.apk) / [Nagi-Lite-1.5.3.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/android/Nagi-Lite-1.5.3.apk) | 署名済み・16 KB 整列済み（`v1.5.0` と同一署名で上書き更新可能） |
+| **Android** | [Nagi-4B-1.5.3.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/android/Nagi-4B-1.5.3.apk) / [Nagi-Lite-1.5.3.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/android/Nagi-Lite-1.5.3.apk) | 署名済み・16 KB 整列済み
 | **Windows** (x86_64) | [Nagi-1.5.3-windows-x86_64.zip](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/windows/Nagi-1.5.3-windows-x86_64.zip) | 展開して `Nagi.exe` をダブルクリック（外部DLL不要） |
 | **Linux** (x86_64) | [Nagi-1.5.3-linux-x86_64.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/linux/Nagi-1.5.3-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（`./install-desktop.sh` でメニュー登録） |
 | **macOS** (Apple Silicon / Intel) | [Nagi-1.5.3-macos-source.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/macos/Nagi-1.5.3-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |

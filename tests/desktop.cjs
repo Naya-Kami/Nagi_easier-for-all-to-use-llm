@@ -14,7 +14,7 @@ const dir = fs.mkdtempSync(path.join(process.env.CAPTURES || os.tmpdir(), 'nagi-
 const chat = randomUUID(), art = randomUUID();
 function core(commands) {
   const input = commands.map((cmd) => JSON.stringify({ fourB: true, ...cmd })).join('\n') + '\n';
-  const output = execFileSync('./target/debug/examples/bridge', [dir], { input });
+  const output = execFileSync('./target/debug/examples/bridge', [dir], { input, maxBuffer: 16 * 1024 * 1024 });
   const results = output.toString().trim().split('\n').map((v) => JSON.parse(v));
   for (const result of results) assert(!result.failure, result.failure);
   return results.at(-1);

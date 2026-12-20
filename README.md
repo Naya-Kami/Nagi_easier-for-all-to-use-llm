@@ -61,16 +61,16 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 | 方式 | 状態 | 登録欄と選ぶファイル（`.safetensors`） |
 | --- | --- | --- |
 | SD 1.5 | 対応済み | 単体モデル: UNet・CLIP・VAE を含む SD 1.4 / 1.5（例 `v1-5-pruned-emaonly.safetensors`） |
-| SD 2.x | 試験中 | 単体モデル: SD 2.0 / 2.1・SD-Turbo（例 `v2-1_512-ema-pruned.safetensors`、`sd_turbo.safetensors`） |
-| SDXL | 試験中 | 単体モデル: SDXL 1.0・Turbo・SSD-1B・Vega 等（例 `sd_xl_base_1.0.safetensors`） |
-| SD 3 | 試験中 | 単体モデル: CLIP 内蔵の SD 3 / 3.5（例 `sd3_medium_incl_clips_t5xxlfp8.safetensors`） |
-| SD 3.5 | 試験中 | 本体（例 `sd3.5_medium.safetensors`）＋ CLIP-L ＋ CLIP-G ＋ T5-XXL の4個 |
-| FLUX.1 | 試験中 | FLUX.1 dev / schnell 本体 ＋ CLIP-L ＋ T5-XXL ＋ FLUX VAE（`ae.safetensors`）の4個 |
-| FLUX.2 Klein | 試験中 | FLUX.2 Klein 4B / 9B 本体 ＋ 画像用 Qwen3（4B / 8B）＋ FLUX.2 VAE（`flux2-vae.safetensors`）の3個 |
-| Z-Image | 試験中 | Z-Image / Turbo 本体 ＋ 画像用 Qwen3 4B ＋ FLUX VAE（`ae.safetensors`）の3個 |
-| Chroma | 試験中 | Chroma 本体 ＋ T5-XXL ＋ FLUX VAE（`ae.safetensors`）の3個 |
+| SD 2.x | Linux 検証済（SD-Turbo） | 単体モデル: SD 2.0 / 2.1・SD-Turbo（例 `v2-1_512-ema-pruned.safetensors`、`sd_turbo.safetensors`） |
+| SDXL | Linux 検証済（SDXL-Turbo） | 単体モデル: SDXL 1.0・Turbo・SSD-1B・Vega 等（例 `sd_xl_base_1.0.safetensors`）※ヘッダー非アラインの公式版は下記注記を参照 |
+| SD 3 | Linux 検証済（3.5M 一体） | 単体モデル: CLIP 内蔵の SD 3 / 3.5（例 `sd3_medium_incl_clips_t5xxlfp8.safetensors`） |
+| SD 3.5 | Linux 検証済（3.5M 分割） | 本体（例 `sd3.5_medium.safetensors`）＋ CLIP-L ＋ CLIP-G ＋ T5-XXL の4個 |
+| FLUX.1 | Linux 検証済（schnell） | FLUX.1 dev / schnell 本体 ＋ CLIP-L ＋ T5-XXL ＋ FLUX VAE（`ae.safetensors`）の4個 |
+| FLUX.2 Klein | Linux 検証済（4B FP8） | FLUX.2 Klein 4B / 9B 本体 ＋ 画像用 Qwen3（4B / 8B）＋ FLUX.2 VAE（`flux2-vae.safetensors`）の3個 |
+| Z-Image | Linux 検証済（Turbo） | Z-Image / Turbo 本体 ＋ 画像用 Qwen3 4B ＋ FLUX VAE（`ae.safetensors`）の3個 |
+| Chroma | Linux 検証済（HD FP8） | Chroma 本体 ＋ T5-XXL ＋ FLUX VAE（`ae.safetensors`）の3個 |
 | Anima | Base v1.0 対応済み | Anima 本体（`anima-base-v1.0.safetensors` 等）＋ `qwen_3_06b_base.safetensors` ＋ `qwen_image_vae.safetensors` の3個 |
-| Qwen-Image | 試験中 | Qwen-Image 本体 ＋ Qwen2.5-VL 7B ＋ `qwen_image_vae.safetensors` の3個 |
+| Qwen-Image | Linux 検証済（FP8） | Qwen-Image 本体 ＋ Qwen2.5-VL 7B ＋ `qwen_image_vae.safetensors` の3個 |
 
 1. 起動画面の「画像モデルを登録」か、「＋ 登録」→「画像生成」を開きます。
 2. 「モデル本体」を押して端末のファイルを選びます。Safetensors のヘッダーを読み、テンソル名と形状から方式を判定します。自動判定できない場合は方式を選んで再確認できます。手動選択でも検証は省略されません。
@@ -82,7 +82,8 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 
 - ファイルの役割違い、足りない部品、ヘッダーの破損、重みの範囲・サイズ不整合は日本語で案内します。生成前にもアプリ内のファイルを再検査します。全要素の内容や配布元の真正性までは判定できません。
 - 動画生成モデル（SVD・Wan・HunyuanVideo 等）、修復用（Inpaint）・編集専用（Pix2Pix / FLUX Fill / Control / SDXL Refiner 単体）、FLUX.2 dev（24B）、LoRA 単体での生成は未対応です。Anima では LoRA と CLIP スキップを使用せず、FLUX.2 Klein・Z-Image・Chroma・Qwen-Image では CLIP スキップを使用しません。
-- 「試験中」方式も登録・検証・`stable-diffusion.cpp`（`master-1254-25168e5`）の推論オプション割り当てまで実装済みです。実ヘッダー検証で見つかった SD 2.x SGM 形式（`sd_turbo.safetensors` 等）と FLUX.2 Klein 4B（148 テンソル）の判定バグは修正済みです。Android 上での登録・生成完了まで `verified_on` は `None`（試験中）を維持します。
+- SD 2.x〜Qwen-Image の 9 方式は Linux x86_64（`stable-diffusion.cpp` `master-1254-25168e5`＋`native/image_options.h`）で実モデルの登録・検証・256 × 256 px 生成を確認したため UI の「試験中」表示を解除し、カード上に `· Linux` を付けて Android 確認済みの SD 1.5 / Anima と区別しています。Android 上での登録・生成完了は未確認です。
+- 公式配布の `sd_xl_turbo_1.0_fp16.safetensors`（ヘッダー末尾 `mod8=1`）と `sd_xl_base_1.0.safetensors`（`mod8=4`）は非アラインのため、そのままでは `enable_mmap=true` 時にコピーフォールバックが発生します。Android 版・デスクトップ版とも、モデル取り込み時にヘッダー末尾へ空白を追加して 16 バイト境界へ自動パディングするようになりました（元ファイルは変更しません）。
 - 対応範囲と未検証のモデルは下の「検証結果」を参照してください。
 
 ## モデルの表示名を変える
@@ -243,6 +244,17 @@ NAGI_AUTO=1 NAGI_PROMPT='a single bright red apple on a plain white background' 
 - Android で PNG 保存まで確認したのは 4B 版です。追加で Lite 版でも SD 1.5 の自動判定・登録・標準画質での推論開始を確認し、途中で検証を終了しました。Lite 版の 384 × 384 px、16 ステップでの生成完了は未確認です。
 - 検証用 4B 版・Lite 版の署名証明書は、手元の旧通常版・4B 版 1.3.0・旧 Lite 版と一致しました。パッケージ名が異なる 4B 版と Lite 版の間では上書きできません。
 - Aesthetic v1.1 は配信先で HTTP 403 となり本体を取得できず、実ファイルの判定・登録・生成は未検証です。物理端末と ARM64 での動作も未検証です。
+- Linux x86_64（4 CPU、RAM 15 GiB + Swap 8 GiB、`stable-diffusion.cpp` `master-1254-25168e5`＋`native/image_options.h`）で、これまで「試験中」だった 9 方式すべての実モデルに対して Rust 側の `register` / `check` / `bind` 検証と 256 × 256 px 生成（プロンプト `a single bright red apple on a plain white background`、シード 123、`auto` サンプラー／スケジューラー）を実施し、全 9 方式で白い背景に赤いリンゴの描画（低ステップの Chroma・Qwen-Image はシルエット）を確認しました。Android 上での登録・生成完了は未確認です。
+  - SD 2.x（`sd_turbo.safetensors`、5.21 GB）：2 ステップ・CFG 1.0 → 24.53 秒
+  - SDXL（`sd_xl_turbo_1.0_fp16.safetensors`、6.94 GB）：2 ステップ・CFG 1.0 → 原本（ヘッダー `mod8=1`）は mmap コピーフォールバックによりロード途中でハング／切断したため、ヘッダー末尾に空白 7 バイトを追加して 16 バイト境界に揃えた版で 36.12 秒
+  - SD 3（`sd3.5_medium_incl_clips_t5xxlfp8scaled.safetensors`、11.64 GB）：4 ステップ・CFG 4.5 → 195.24 秒
+  - SD 3.5（`sd3.5_medium.safetensors`＋`clip_l`＋`clip_g`＋`t5xxl_fp8`、11.64 GB）：4 ステップ・CFG 4.5 → 176.56 秒
+  - FLUX.1（`flux1-schnell-fp8-e4m3fn.safetensors`＋`clip_l`＋`t5xxl_fp8`＋`ae`、17.37 GB）：2 ステップ・CFG 1.0 → 408.03 秒
+  - FLUX.2 Klein（`flux-2-klein-4b-fp8.safetensors`＋`qwen_3_4b`＋`flux2-vae`、12.45 GB）：4 ステップ・CFG 1.0 → 361.13 秒
+  - Z-Image（`z_image_turbo_bf16.safetensors`＋`qwen_3_4b`＋`ae`、20.69 GB）：4 ステップ・CFG 1.0 → 199.97 秒
+  - Chroma（`Chroma1-HD-fp8mixed.safetensors`＋`t5xxl_fp8`＋`ae`、14.42 GB）：1 ステップ・CFG 1.0 → 305.98 秒（4 ステップ・CFG 4.0 は CPU で 10 分超のため 1 ステップ・CFG 1.0 で確認）
+  - Qwen-Image（`qwen_image_fp8_e4m3fn.safetensors`＋`qwen_2.5_vl_7b_fp8_scaled`＋`qwen_image_vae`、30.07 GB）：1 ステップ・CFG 1.0 → 228.82 秒
+  - 共有部品 `t5xxl_fp8_e4m3fn`・`qwen_3_4b`・`qwen_2.5_vl_7b_fp8_scaled` は `src/image_formats.rs` 記載の SHA-256 と一致確認済み。`z_image_turbo_int8_convrot.safetensors` と `flux-2-klein-4b.safetensors`（BF16）はヘッダー判定のみ確認。
 
 ## 権利表示
 

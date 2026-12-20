@@ -3,7 +3,7 @@ use std::io::{BufReader, Read};
 use std::path::Path;
 
 const MAX_HEADER: u64 = 128 << 20;
-const SAFETENSORS_MAX_HEADER: u64 = 16 << 20;
+pub const SAFETENSORS_MAX_HEADER: u64 = 16 << 20;
 const BAD: &str = "モデルの形式またはファイルサイズが正しくありません。";
 
 const WIDTHS: [u64; 13] = [1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8];
@@ -309,6 +309,18 @@ pub fn read_safetensors_header(path: &Path) -> Result<(Vec<u8>, u64), String> {
     f.read_exact(&mut header)
         .map_err(|_| "ファイルが途中で切れています。再取得してください。".to_string())?;
     Ok((header, size))
+}
+
+pub fn safetensors_pad(header_len: u64) -> u64 {
+    if header_len < 2 || header_len > SAFETENSORS_MAX_HEADER {
+        return 0;
+    }
+    let p = (16 - ((8 + header_len) % 16)) % 16;
+    if header_len + p <= SAFETENSORS_MAX_HEADER {
+        p
+    } else {
+        0
+    }
 }
 
 pub fn inspect_model_file(path: &Path, image: bool, lora: bool) -> Result<bool, String> {

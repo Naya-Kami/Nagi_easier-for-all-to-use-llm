@@ -25,6 +25,7 @@ struct ImageSelection {
     matches: HashSet<String>,
     issues: Value,
     size: u64,
+    pad: u64,
     is_component: bool,
 }
 
@@ -309,6 +310,34 @@ impl AppState {
         Ok(copied)
     }
 
+    // Stream-copy a Safetensors file while padding its JSON header with trailing
+    // spaces so (8 + header_len) is 16-byte aligned for mmap in stable-diffusion.cpp.
+    fn copy_safetensors_aligned(
+        &self,
+        src: &Path,
+        dst: &Path,
+        offset: u64,
+        total: u64,
+        raw_expected: u64,
+        expected_pad: u64,
+    ) -> Result<u64, String> {
+        let mut input = File::open(src)
+            .map_err(|_| "ファイルを開けません。端末内のファイルをご確認ください。".to_string())?;
+        let mut out = File::create(dst)
+            .map_err(|_| "ファイルを保存できません。空き容量をご確認ください。".to_string())?;
+        self.emit_progress(offset, total, false);
+        let written = copy_safetensors_stream(
+            &mut input,
+            &mut out,
+            raw_expected,
+            expected_pad,
+            || self.transfer_cancelled.load(Ordering::Relaxed),
+            |done| self.emit_progress(offset + done, total, false),
+        )?;
+        self.emit_progress(offset + written, total, true);
+        Ok(written)
+    }
+
     fn emit_progress(&self, done: u64, total: u64, verifying: bool) {
         if let Some(t) = self.active_transfer.lock().unwrap().as_mut() {
             t.done = done;
@@ -413,6 +442,7 @@ impl AppState {
                     "token": token,
                     "componentId": cid,
                 });
+                let pad = inspect::safetensors_pad(header.len() as u64);
                 let sel = ImageSelection {
                     path,
                     token,
@@ -420,6 +450,7 @@ impl AppState {
                     matches,
                     issues: probe["issues"].clone(),
                     size,
+                    pad,
                     is_component: true,
                 };
                 self.image_slots.lock().unwrap().insert(slot, sel);
@@ -490,6 +521,7 @@ impl AppState {
                     item["size"] = json!(probe["size"].as_u64().unwrap_or(size));
                     item["probe"] = probe.clone();
                     item["token"] = json!(token);
+                    let pad = inspect::safetensors_pad(header.len() as u64);
                     let sel = ImageSelection {
                         path,
                         token,
@@ -497,6 +529,7 @@ impl AppState {
                         matches,
                         issues: probe["issues"].clone(),
                         size: item["size"].as_u64().unwrap_or(size),
+                        pad,
                         is_component: false,
                     };
                     self.image_slots.lock().unwrap().insert(slot, sel);
@@ -831,6 +864,8 @@ impl AppState {
             name: String,
             src: PathBuf,
             dst: PathBuf,
+            raw_size: u64,
+            pad: u64,
             size: u64,
             is_component: bool,
         }
@@ -859,16 +894,20 @@ impl AppState {
             if item.matches.is_empty() && role != "base" {
                 return Err(format!("{title}の構成を確認できません。"));
             }
+            let aligned_size = item
+                .size
+                .checked_add(item.pad)
+                .ok_or_else(|| "ファイルサイズが大きすぎます。".to_string())?;
             meta.insert(
                 role.to_string(),
-                json!({"fileName": item.name, "size": item.size}),
+                json!({"fileName": item.name, "size": aligned_size}),
             );
             total = total
-                .checked_add(item.size)
+                .checked_add(aligned_size)
                 .ok_or_else(|| "ファイルサイズが大きすぎます。".to_string())?;
-            if !item.is_component {
+            if !item.is_component || item.pad > 0 {
                 copy_bytes = copy_bytes
-                    .checked_add(item.size)
+                    .checked_add(aligned_size)
                     .ok_or_else(|| "ファイルサイズが大きすぎます。".to_string())?;
             }
             planned.push(PlannedPart {
@@ -876,7 +915,9 @@ impl AppState {
                 name: item.name.clone(),
                 src: item.path.clone(),
                 dst: self.data_dir.join(format!("{id}{suffix}")),
-                size: item.size,
+                raw_size: item.size,
+                pad: item.pad,
+                size: aligned_size,
                 is_component: item.is_component,
             });
         }
@@ -899,7 +940,7 @@ impl AppState {
                 if self.transfer_cancelled.load(Ordering::Relaxed) {
                     return Err("コピーを中止しました".to_string());
                 }
-                if p.is_component {
+                if p.is_component && p.pad == 0 {
                     if fs::hard_link(&p.src, &p.dst).is_ok() {
                         copied += p.size;
                         self.emit_progress(copied, total, false);
@@ -909,9 +950,18 @@ impl AppState {
                     let free_now = platform::free_disk_space(&self.data_dir);
                     download::check_space(free_now, p.size)?;
                 }
-                match self.copy_with_progress(&p.src, &p.dst, copied, total, Some(p.size)) {
+                match self.copy_safetensors_aligned(
+                    &p.src, &p.dst, copied, total, p.raw_size, p.pad,
+                ) {
                     Ok(n) => copied += n,
-                    Err(e) if e.contains("中止") => return Err(e),
+                    Err(e)
+                        if e.contains("中止")
+                            || e.contains("変更")
+                            || e.contains("GGUF")
+                            || e.contains("ヘッダー") =>
+                    {
+                        return Err(e);
+                    }
                     Err(e) if e.contains("途中で切れて") => {
                         return Err(format!(
                             "{}（{}）が途中で切れています。ファイルを再取得してください。",
@@ -965,5 +1015,168 @@ impl AppState {
             let _ = fs::remove_file(&marker);
         }
         attempt
+    }
+}
+
+fn copy_safetensors_stream<R: Read, W: Write>(
+    input: &mut R,
+    out: &mut W,
+    raw_expected: u64,
+    expected_pad: u64,
+    is_cancelled: impl Fn() -> bool,
+    mut on_progress: impl FnMut(u64),
+) -> Result<u64, String> {
+    if expected_pad >= 16 || raw_expected < 10 {
+        return Err("ファイルが途中で切れています。再取得してください。".to_string());
+    }
+    let expected_total = raw_expected
+        .checked_add(expected_pad)
+        .ok_or_else(|| "ファイルサイズが大きすぎます。".to_string())?;
+    if expected_total > MAX_BYTES {
+        return Err("ファイルが大きすぎます。".to_string());
+    }
+    if is_cancelled() {
+        return Err("コピーを中止しました".to_string());
+    }
+    let mut len_buf = [0u8; 8];
+    input
+        .read_exact(&mut len_buf)
+        .map_err(|_| "ファイルが途中で切れています。再取得してください。".to_string())?;
+    let hlen = u64::from_le_bytes(len_buf);
+    if (hlen as u32) == 0x4655_4747 {
+        return Err("GGUFは会話用です。画像用の .safetensors を選んでください。".to_string());
+    }
+    if !(2..=inspect::SAFETENSORS_MAX_HEADER).contains(&hlen) || hlen >= raw_expected - 8 {
+        return Err("Safetensorsのヘッダーが不正か、ファイルが不完全です。".to_string());
+    }
+    let pad = inspect::safetensors_pad(hlen);
+    if pad != expected_pad {
+        return Err("ファイルが変更されています。選び直してください。".to_string());
+    }
+    out.write_all(&(hlen + pad).to_le_bytes())
+        .map_err(|_| "ファイルを保存できません。空き容量をご確認ください。".to_string())?;
+
+    let mut copied = 8u64;
+    let mut hdr_remaining = hlen;
+    let mut padded = pad == 0;
+    let mut buf = vec![0u8; download::BLOCK];
+    let mut last_report = Instant::now();
+    loop {
+        if is_cancelled() {
+            return Err("コピーを中止しました".to_string());
+        }
+        let ask = if hdr_remaining > 0 {
+            buf.len().min(hdr_remaining as usize)
+        } else {
+            buf.len()
+        };
+        let n = input
+            .read(&mut buf[..ask])
+            .map_err(|_| "ファイルを読み込めませんでした。".to_string())?;
+        if n == 0 {
+            break;
+        }
+        let pending_pad = if padded { 0 } else { pad };
+        if (n as u64) > expected_total - copied - pending_pad {
+            return Err("ファイルのサイズが一致しません。".to_string());
+        }
+        out.write_all(&buf[..n])
+            .map_err(|_| "ファイルを保存できません。空き容量をご確認ください。".to_string())?;
+        copied += n as u64;
+        if hdr_remaining > 0 {
+            hdr_remaining -= n as u64;
+            if hdr_remaining == 0 && !padded {
+                let spaces = vec![b' '; pad as usize];
+                out.write_all(&spaces)
+                    .map_err(|_| "ファイルを保存できません。空き容量をご確認ください。".to_string())?;
+                copied += pad;
+                padded = true;
+            }
+        }
+        if last_report.elapsed().as_millis() >= 120 {
+            on_progress(copied);
+            last_report = Instant::now();
+        }
+    }
+    out.flush()
+        .map_err(|_| "ファイルを保存できません。空き容量をご確認ください。".to_string())?;
+    if !padded || copied != expected_total {
+        return Err("ファイルが途中で切れています。再取得してください。".to_string());
+    }
+    Ok(copied)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn safetensors_stream_pads_misaligned_and_preserves_aligned() {
+        assert_eq!(inspect::safetensors_pad(2), 6);
+        assert_eq!(inspect::safetensors_pad(8), 0);
+        assert_eq!(inspect::safetensors_pad(404_161), 7);
+        assert_eq!(inspect::safetensors_pad(402_436), 4);
+        assert_eq!(
+            inspect::safetensors_pad(inspect::SAFETENSORS_MAX_HEADER),
+            0
+        );
+
+        let header = br#"{"a":1}"#; // len 7 -> (8+7)%16=15 -> pad 1
+        let payload = [10u8, 20, 30, 40];
+        let mut src = Vec::new();
+        src.extend_from_slice(&(header.len() as u64).to_le_bytes());
+        src.extend_from_slice(header);
+        src.extend_from_slice(&payload);
+
+        let pad = inspect::safetensors_pad(header.len() as u64);
+        assert_eq!(pad, 1);
+        let mut dst = Vec::new();
+        let written = copy_safetensors_stream(
+            &mut Cursor::new(&src),
+            &mut dst,
+            src.len() as u64,
+            pad,
+            || false,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(written, (src.len() as u64) + pad);
+        let new_len = u64::from_le_bytes(dst[..8].try_into().unwrap());
+        assert_eq!(new_len, header.len() as u64 + pad);
+        assert_eq!((8 + new_len) % 16, 0);
+        assert_eq!(dst[8 + header.len()], b' ');
+        assert_eq!(&dst[8 + new_len as usize..], &payload);
+
+        // Already-aligned file stays byte-for-byte identical.
+        let aligned_header = br#"{"ab":1}"#; // len 8 -> (8+8)%16=0
+        let mut asrc = Vec::new();
+        asrc.extend_from_slice(&(aligned_header.len() as u64).to_le_bytes());
+        asrc.extend_from_slice(aligned_header);
+        asrc.extend_from_slice(&payload);
+        let mut adst = Vec::new();
+        let awritten = copy_safetensors_stream(
+            &mut Cursor::new(&asrc),
+            &mut adst,
+            asrc.len() as u64,
+            0,
+            || false,
+            |_| {},
+        )
+        .unwrap();
+        assert_eq!(awritten, asrc.len() as u64);
+        assert_eq!(adst, asrc);
+
+        // Mismatched expected_pad rejects changed file.
+        let err = copy_safetensors_stream(
+            &mut Cursor::new(&src),
+            &mut Vec::new(),
+            src.len() as u64,
+            0,
+            || false,
+            |_| {},
+        )
+        .unwrap_err();
+        assert!(err.contains("変更"), "unexpected error: {err}");
     }
 }

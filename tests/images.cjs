@@ -87,15 +87,15 @@ async function run() {
     const method = (id) => page.locator('#imageFiles [data-act=chooseFormat][data-id="' + id + '"]');
     assert.match(await method('sd15').textContent(), /1ファイル.*対応済み/);
     assert.match(await method('anima').textContent(), /3ファイル.*Base v1\.0 対応済み/);
-    assert.match(await method('sd2').textContent(), /1ファイル.*試験中/);
-    assert.match(await method('sdxl').textContent(), /1ファイル.*試験中/);
-    assert.match(await method('sd3').textContent(), /1ファイル.*試験中/);
-    assert.match(await method('sd35').textContent(), /4ファイル.*試験中/);
-    assert.match(await method('flux1').textContent(), /4ファイル.*試験中/);
-    assert.match(await method('flux2klein').textContent(), /3ファイル.*試験中/);
-    assert.match(await method('zimage').textContent(), /3ファイル.*試験中/);
-    assert.match(await method('chroma').textContent(), /3ファイル.*試験中/);
-    assert.match(await method('qwenimage').textContent(), /3ファイル.*試験中/);
+    assert.match(await method('sd2').textContent(), /1ファイル.*SD-Turbo · Linux.*対応済み/);
+    assert.match(await method('sdxl').textContent(), /1ファイル.*Turbo · Linux.*対応済み/);
+    assert.match(await method('sd3').textContent(), /1ファイル.*3\.5M 一体 · Linux.*対応済み/);
+    assert.match(await method('sd35').textContent(), /4ファイル.*3\.5M 分割 · Linux.*対応済み/);
+    assert.match(await method('flux1').textContent(), /4ファイル.*schnell · Linux.*対応済み/);
+    assert.match(await method('flux2klein').textContent(), /3ファイル.*4B FP8 · Linux.*対応済み/);
+    assert.match(await method('zimage').textContent(), /3ファイル.*Turbo · Linux.*対応済み/);
+    assert.match(await method('chroma').textContent(), /3ファイル.*HD FP8 · Linux.*対応済み/);
+    assert.match(await method('qwenimage').textContent(), /3ファイル.*FP8 · Linux.*対応済み/);
     for (const f of await page.evaluate(() => state.imageFormats)) {
       const label = await method(f.id).textContent();
       assert.equal(label.includes('対応済み'), !!f.verifiedOn);

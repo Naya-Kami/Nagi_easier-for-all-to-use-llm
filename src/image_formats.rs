@@ -205,7 +205,7 @@ struct Format {
     lora: bool,
     clip: bool,
     guide: Guide,
-    // Name only the variant actually imported and run on Android.
+    // Name only the variant actually checked with real weights (mark "· Linux" when host-only).
     verified_on: Option<&'static str>,
 }
 
@@ -256,7 +256,7 @@ const FORMATS: &[Format] = &[
             cfg_max: 9.0,
             note: "通常版は20〜30ステップ・CFG 7前後。SD-Turbo は1〜4ステップ・CFG 1.0が目安です。",
         },
-        verified_on: None,
+        verified_on: Some("SD-Turbo · Linux"),
         parts: &[Part {
             role: "base",
             title: "単体モデル",
@@ -286,7 +286,7 @@ const FORMATS: &[Format] = &[
             cfg_max: 8.0,
             note: "通常版は20〜30ステップ・CFG 5〜7。SDXL-Turbo / Lightning は1〜8ステップ・CFG 1〜2が目安です。",
         },
-        verified_on: None,
+        verified_on: Some("Turbo · Linux"),
         parts: &[Part {
             role: "base",
             title: "単体モデル",
@@ -316,7 +316,7 @@ const FORMATS: &[Format] = &[
             cfg_max: 7.0,
             note: "通常は20〜28ステップ・CFG 4.5前後が目安です。",
         },
-        verified_on: None,
+        verified_on: Some("3.5M 一体 · Linux"),
         parts: &[Part {
             role: "base",
             title: "単体モデル",
@@ -345,7 +345,7 @@ const FORMATS: &[Format] = &[
             cfg_max: 7.0,
             note: "Medium / Large は20〜28ステップ・CFG 4〜5、Turbo は4ステップ・CFG 1.0が目安です。",
         },
-        verified_on: None,
+        verified_on: Some("3.5M 分割 · Linux"),
         parts: &[
             Part {
                 role: "base",
@@ -407,7 +407,7 @@ const FORMATS: &[Format] = &[
             cfg_max: 1.5,
             note: "CFG 1.0推奨。schnell は4ステップ、dev は20〜28ステップが目安です。",
         },
-        verified_on: None,
+        verified_on: Some("schnell · Linux"),
         parts: &[
             Part {
                 role: "base",
@@ -469,7 +469,7 @@ const FORMATS: &[Format] = &[
             cfg_max: 1.5,
             note: "蒸留版は4ステップ・CFG 1.0が目安です。非蒸留（base）版を使う場合は20〜30ステップへ上げてください。",
         },
-        verified_on: None,
+        verified_on: Some("4B FP8 · Linux"),
         parts: &[
             Part {
                 role: "base",
@@ -527,7 +527,7 @@ const FORMATS: &[Format] = &[
             cfg_max: 4.0,
             note: "Z-Image-Turbo は4〜8ステップ・CFG 1.0、通常版は20〜28ステップが目安です。",
         },
-        verified_on: None,
+        verified_on: Some("Turbo · Linux"),
         parts: &[
             Part {
                 role: "base",
@@ -578,7 +578,7 @@ const FORMATS: &[Format] = &[
             cfg_max: 5.0,
             note: "20〜36ステップ・CFG 3.5〜4.5前後が目安です。",
         },
-        verified_on: None,
+        verified_on: Some("HD FP8 · Linux"),
         parts: &[
             Part {
                 role: "base",
@@ -681,7 +681,7 @@ const FORMATS: &[Format] = &[
             cfg_max: 5.0,
             note: "20〜32ステップ・CFG 4前後が目安です（Lightning LoRA併用時は4〜8ステップ）。",
         },
-        verified_on: None,
+        verified_on: Some("FP8 · Linux"),
         parts: &[
             Part {
                 role: "base",

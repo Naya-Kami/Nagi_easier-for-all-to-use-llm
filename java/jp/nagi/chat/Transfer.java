@@ -83,4 +83,82 @@ final class Transfer {
             release();
         }
     }
+
+    // Stream-copy a Safetensors file while padding its JSON header with trailing
+    // spaces so (8 + headerLen) is 16-byte aligned for mmap in stable-diffusion.cpp.
+    long copySafetensors(InputStream in, File dest, long rawTotal, int expectedPad) throws IOException {
+        if (in == null || expectedPad < 0 || expectedPad >= 16) throw new IOException();
+        if (rawTotal < 10) throw new EOFException();
+        long expectedTotal;
+        try {
+            expectedTotal = Math.addExact(rawTotal, expectedPad);
+        } catch (ArithmeticException e) {
+            throw new Problem("ファイルのサイズが大きすぎます。");
+        }
+        track(in);
+        try {
+            File dir = dest.getParentFile();
+            checkSpace(dir.getUsableSpace(), expectedTotal);
+            byte[] lenBuf = new byte[8];
+            int lenRead = 0;
+            while (lenRead < 8) {
+                check();
+                int n = in.read(lenBuf, lenRead, 8 - lenRead);
+                if (n < 0) throw new EOFException();
+                lenRead += n;
+            }
+            long hlen = 0;
+            for (int i = 7; i >= 0; i--) hlen = (hlen << 8) | (lenBuf[i] & 0xFFL);
+            if ((int) hlen == 0x46554747)
+                throw new Problem("GGUFは会話用です。画像用の .safetensors を選んでください。");
+            if (hlen < 2 || hlen > ImageHeader.MAX_HEADER || hlen >= rawTotal - 8)
+                throw new Problem("Safetensorsのヘッダーが不正か、ファイルが不完全です。");
+            int pad = ImageHeader.pad(hlen);
+            if (pad != expectedPad)
+                throw new Problem("ファイルが変更されています。選び直してください。");
+            long newHlen = hlen + pad;
+            byte[] outLenBuf = new byte[8];
+            for (int i = 0; i < 8; i++) outLenBuf[i] = (byte) ((newHlen >>> (i * 8)) & 0xFFL);
+            long done = 0, next = 0;
+            long hdrRemaining = hlen;
+            boolean padded = pad == 0;
+            byte[] buffer = new byte[BLOCK];
+            try (FileOutputStream out = new FileOutputStream(dest, false)) {
+                out.write(outLenBuf);
+                done = 8;
+                while (true) {
+                    check();
+                    if (done >= next) {
+                        checkSpace(dir.getUsableSpace(), expectedTotal - done);
+                        update(done, expectedTotal, false);
+                        next = done + 8 * 1024 * 1024;
+                    }
+                    int ask = hdrRemaining > 0 ? (int) Math.min(buffer.length, hdrRemaining) : buffer.length;
+                    int n = in.read(buffer, 0, ask);
+                    if (n < 0) break;
+                    check();
+                    if (n > expectedTotal - done - (padded ? 0 : pad))
+                        throw new Problem("ファイルのサイズが一致しません。");
+                    out.write(buffer, 0, n);
+                    done += n;
+                    if (hdrRemaining > 0) {
+                        hdrRemaining -= n;
+                        if (hdrRemaining == 0 && !padded) {
+                            byte[] spaces = new byte[pad];
+                            java.util.Arrays.fill(spaces, (byte) ' ');
+                            out.write(spaces);
+                            done += pad;
+                            padded = true;
+                        }
+                    }
+                }
+                if (!padded || done != expectedTotal) throw new EOFException();
+                out.getFD().sync();
+                update(done, expectedTotal, false);
+                return done;
+            }
+        } finally {
+            release();
+        }
+    }
 }

@@ -354,56 +354,30 @@ pub fn free_disk_space(dir: &Path) -> u64 {
     }
 }
 
-pub fn total_ram() -> u64 {
-    #[cfg(target_os = "linux")]
-    {
-        if let Ok(text) = std::fs::read_to_string("/proc/meminfo") {
-            for line in text.lines() {
-                if let Some(rest) = line.strip_prefix("MemTotal:") {
-                    if let Some(kb) = rest.split_whitespace().next().and_then(|s| s.parse::<u64>().ok()) {
-                        return kb.saturating_mul(1024);
-                    }
-                }
-            }
-        }
-        0
+#[cfg(target_os = "windows")]
+pub fn physical_memory() -> Option<(u64, u64)> {
+    #[repr(C)]
+    struct MemoryStatusEx {
+        dw_length: u32,
+        dw_memory_load: u32,
+        ull_total_phys: u64,
+        ull_avail_phys: u64,
+        ull_total_page_file: u64,
+        ull_avail_page_file: u64,
+        ull_total_virtual: u64,
+        ull_avail_virtual: u64,
+        ull_avail_extended_virtual: u64,
     }
-    #[cfg(target_os = "macos")]
-    {
-        if let Ok(out) = Command::new("sysctl").args(["-n", "hw.memsize"]).output() {
-            if let Ok(text) = String::from_utf8(out.stdout) {
-                if let Ok(bytes) = text.trim().parse::<u64>() {
-                    return bytes;
-                }
-            }
-        }
-        0
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
     }
-    #[cfg(target_os = "windows")]
-    {
-        #[repr(C)]
-        struct MemoryStatusEx {
-            dw_length: u32,
-            dw_memory_load: u32,
-            ull_total_phys: u64,
-            ull_avail_phys: u64,
-            ull_total_page_file: u64,
-            ull_avail_page_file: u64,
-            ull_total_virtual: u64,
-            ull_avail_virtual: u64,
-            ull_avail_extended_virtual: u64,
-        }
-        #[link(name = "kernel32")]
-        extern "system" {
-            fn GlobalMemoryStatusEx(lp_buffer: *mut MemoryStatusEx) -> i32;
-        }
-        let mut status: MemoryStatusEx = unsafe { std::mem::zeroed() };
-        status.dw_length = std::mem::size_of::<MemoryStatusEx>() as u32;
-        if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
-            status.ull_total_phys
-        } else {
-            0
-        }
+    let mut status: MemoryStatusEx = unsafe { std::mem::zeroed() };
+    status.dw_length = std::mem::size_of::<MemoryStatusEx>() as u32;
+    if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
+        Some((status.ull_total_phys, status.ull_avail_phys))
+    } else {
+        None
     }
 }
 

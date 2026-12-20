@@ -70,12 +70,20 @@ fn shortcuts(state: &Value) -> Value {
         .or_else(|| chats.first());
     json!({"favorites":favorites,"count":count,"last":last.map(summary)})
 }
+fn compute_mode(state: &Value) -> Option<&str> {
+    match s(state, "compute") {
+        mode @ ("auto" | "integrated" | "discrete" | "cpu") => Some(mode),
+        _ => None,
+    }
+}
+
 fn view(state: &Value) -> Value {
     let models = &state["models"];
     let chat = pos(state, "chats", s(state, "current"))
         .ok()
         .map(|i| &state["chats"][i]);
     json!({"models":models,"loras":state["loras"],"active":state["active"],"chat":chat,"budget":state["budget"],
+           "compute":compute_mode(state).unwrap_or("auto"),
            "imageFormats":image_formats::catalog(),
            "imageComponents":image_formats::component_catalog(),
            "resolution":state["resolution"],"imageSettings":state["imageSettings"],"shortcuts":shortcuts(state)})
@@ -113,7 +121,8 @@ fn job(model: &Value, chat: &Value, st: &Value) -> Value {
         }
         messages.reverse();
     }
-    json!({"model":model["id"],"loras":model["loras"].as_array().cloned().unwrap_or_default(),"turns":messages,"image":model["type"]=="image","budget":st["budget"],"imageSettings":entries.last().unwrap()["imageSettings"]})
+    json!({"model":model["id"],"loras":model["loras"].as_array().cloned().unwrap_or_default(),"turns":messages,"image":model["type"]=="image","budget":st["budget"],
+           "compute":compute_mode(st).unwrap_or("auto"),"imageSettings":entries.last().unwrap()["imageSettings"]})
 }
 fn safe_id(id: &str) -> bool {
     id.len() == 36 && id.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
@@ -218,6 +227,12 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
         "settings" => {
             if !matches!(a["budget"].as_u64(), Some(256 | 512 | 1024)) {
                 return Err("設定値をご確認ください。");
+            }
+            if let Some(mode) = a.get("compute") {
+                if compute_mode(a).is_none() {
+                    return Err("処理デバイスを選んでください。");
+                }
+                st["compute"] = mode.clone();
             }
             let target_model = s(a, "modelId");
             if a["clearModelSettings"] == true {

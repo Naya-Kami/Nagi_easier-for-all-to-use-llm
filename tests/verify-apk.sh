@@ -7,7 +7,7 @@ for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
  zipalign -c -P 16 4 "$apk"
  unzip -tq "$apk"
  aapt dump badging "$apk" | grep -E '^(package|sdkVersion|targetSdkVersion|native-code|launchable-activity)'
- for asset in assets/{index.html,app.js,images.js,transfers.js,studio.js,lora.js,style.css,studio.css,images.css,nagi.webp,licenses.txt}; do
+ for asset in assets/{index.html,app.js,images.js,transfers.js,hardware.js,studio.js,lora.js,style.css,studio.css,images.css,nagi.webp,licenses.txt}; do
   unzip -p "$apk" "$asset" | cmp "$asset" -
  done
  abis="arm64-v8a x86_64 armeabi-v7a x86"
@@ -38,6 +38,10 @@ for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
   llvm-nm -D "$path/libnagi_llama.so" | grep ' T Java_jp_nagi_chat_Inference_chat$'
   if [[ $abi == arm64-v8a || $abi == x86_64 ]]; then
    llvm-nm -D "$path/libnagi_sd.so" | grep ' T Java_jp_nagi_chat_Inference_image$'
+   if [[ ${NAGI_VULKAN:-ON} == ON ]]; then
+    llvm-nm -D "$path/libnagi_llama_vk.so" | grep " T Java_jp_nagi_chat_Inference_chat$"
+    llvm-nm -D "$path/libnagi_sd_vk.so" | grep " T Java_jp_nagi_chat_Inference_image$"
+   fi
    for f in "$path"/*.so; do
     llvm-readelf -l "$f" |awk '/^  LOAD/{if ($NF != "0x4000" && $NF != "0x10000") exit 1}'
    done

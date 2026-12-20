@@ -36,6 +36,12 @@ async function main() {
       deviceScaleFactor: +process.env.ART_SCALE || 1,
     });
     page.setDefaultTimeout(5000);
+    let modelReads = 0, memoryReads = 0, availableGiB = 3;
+    let hardware = {
+      cpu: 'Qualcomm Snapdragon 8 Gen 3',
+      gpus: [{ kind: 'integrated', name: 'Adreno (TM) 750' }],
+      ramModels: [],
+    };
     let pick = {},
       job;
     const errors = [];
@@ -45,6 +51,14 @@ async function main() {
     });
     await page.exposeFunction('bridge', async (n, raw) => {
       const a = JSON.parse(raw);
+      if (a.op === 'hardware' || a.op === 'memory') {
+        if (a.op === 'hardware') modelReads++;
+        else memoryReads++;
+        const info = a.op === 'hardware'
+          ? hardware : { total: 8 * 2 ** 30, available: availableGiB * 2 ** 30 };
+        await page.evaluate(([n, v]) => window.receive(n, JSON.stringify(v)), [n, info]);
+        return;
+      }
       if (['register', 'registerLora', 'send'].includes(a.op)) {
         a.id = randomUUID();
         a.time = Date.now();
@@ -160,6 +174,73 @@ async function main() {
     await wait('settings');
     await shot('Image-Settings');
     await layouts('settings');
+    assert.equal(memoryReads, 0);
+    await page.selectOption('#compute', 'cpu');
+    await click('hardware');
+    await wait('hardware');
+    await page.waitForFunction(() => document.getElementById('ramUsed').textContent === '5.00');
+    assert.equal(await page.textContent('#cpuModel'), hardware.cpu);
+    assert.match(await page.textContent('#gpuModels'), /内蔵Adreno/);
+    assert.match(await page.textContent('#ramModels'), /取得できません/);
+    assert.match(await page.textContent('#ramTotal'), /8.00 GiB/);
+    assert.equal(await page.locator('#hardwareInfo progress').count(), 1);
+    await shot('Hardware');
+    availableGiB = 2;
+    await page.waitForFunction(() => document.getElementById('ramBar').value === 75);
+    assert.equal(modelReads, 1);
+    assert.equal(await page.textContent('#ramUsed'), '6.00');
+    const setHidden = (hidden) => page.evaluate((hidden) => {
+      if (hidden) Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      else delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+    await setHidden(true);
+    const pausedAt = memoryReads;
+    availableGiB = 0;
+    await page.waitForTimeout(2200);
+    assert.equal(memoryReads, pausedAt);
+    await setHidden(false);
+    await page.waitForFunction(() => document.getElementById('ramBar').value === 100);
+    assert.equal(modelReads, 1);
+    assert.equal(await page.textContent('#ramUsed'), '8.00');
+    await back();
+    await wait('settings');
+    const count = memoryReads;
+    assert.equal(await page.inputValue('#compute'), 'cpu');
+    await page.waitForTimeout(2200);
+    assert.equal(memoryReads, count);
+    hardware = {
+      cpu: 'Test <b>CPU</b>',
+      gpus: [{kind:'integrated', name:'Intel(R) Iris(R) Xe Graphics'},
+        {kind:'discrete', name:'NVIDIA GeForce RTX 4060 Laptop GPU'}],
+      ramModels: ['MT62F1G64D4AH-031 XT', 'X'.repeat(65)],
+    };
+    availableGiB = 4;
+    await click('hardware');
+    await wait('hardware');
+    await page.waitForSelector('#gpuModels div + div');
+    assert.equal(await page.textContent('#cpuModel'), hardware.cpu);
+    assert.equal(await page.locator('#cpuModel b').count(), 0);
+    assert.match(await page.textContent('#gpuModels'), /専用NVIDIA/);
+    assert.equal(await page.textContent('#ramModels'), hardware.ramModels.join('\n'));
+    await layouts('hardware');
+    await click('close');
+    await wait('settings');
+    assert.equal(await page.inputValue('#compute'), 'cpu');
+    hardware = {};
+    availableGiB = 10;
+    await click('hardware');
+    await wait('hardware');
+    await page.waitForFunction(() => document.getElementById('ramUsed').textContent === '取得できません');
+    assert.equal(await page.isVisible('#ramBar'), false);
+    assert.equal(await page.textContent('#ramPercent'), '');
+    availableGiB = 8;
+    await page.waitForSelector('#ramBar:visible');
+    assert.equal(await page.textContent('#ramUsed'), '0.00');
+    assert.equal(await page.textContent('#ramPercent'), '0%');
+    await click('cancel');
+    await wait('settings');
+    await page.selectOption('#compute', 'auto');
     await page.selectOption('#pixelPreset', '256x256');
     assert.match(await page.textContent('#effort'), /384 × 384 px.*標準/);
     await page.selectOption('#pixelPreset', '384x384');
@@ -222,6 +303,8 @@ async function main() {
     assert.equal(await page.inputValue('#widthPx'), '６４９');
     assert.equal(await page.inputValue('#negative'), 'blurry, watermark, text');
     await click('tabChat');
+    assert.equal(await page.inputValue('#compute'), 'auto');
+    await page.selectOption('#compute', 'integrated');
     await page.selectOption('#budget', '1024');
     await click('tabImage');
     await click('saveSettings');
@@ -229,6 +312,7 @@ async function main() {
     await page.reload();
     await page.waitForSelector('[data-act="begin"]');
     const saved = await dispatch({ op: 'load' });
+    assert.equal(saved.compute, 'integrated');
     assert.equal(saved.budget, 1024);
     assert.deepEqual(saved.imageSettings, {
       width: 649,

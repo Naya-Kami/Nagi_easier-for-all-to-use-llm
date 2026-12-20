@@ -10,6 +10,7 @@ STAGE_PARENT="$ROOT/build/release/linux"
 STAGE="$STAGE_PARENT/$PKG_NAME"
 ARCHIVE="$STAGE_PARENT/${PKG_NAME}.tar.gz"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
+export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$JOBS}"
 
 if [[ ! -d "$ENGINES/llama" || ! -d "$ENGINES/sd" ]]; then
   "$ROOT/fetch-engines.sh"
@@ -18,11 +19,18 @@ fi
 mkdir -p "$BUILD_DIR/llama" "$BUILD_DIR/sd"
 
 for engine in llama sd; do
-  cmake -S "$ROOT/desktop/native" -B "$BUILD_DIR/$engine" -G Ninja \
-    -DENGINE="$engine" \
-    -DENGINES="$ENGINES" \
-    -DCMAKE_BUILD_TYPE=Release
-  cmake --build "$BUILD_DIR/$engine" --target "nagi-$engine" -j"$JOBS"
+  variants=(cpu)
+  if [[ ${NAGI_VULKAN:-ON} == ON ]]; then variants+=(vk); fi
+  for variant in "${variants[@]}"; do
+    dir="$BUILD_DIR/$engine"
+    vulkan=OFF
+    if [[ $variant == vk ]]; then dir="$dir-vk"; vulkan=ON; fi
+    cmake -S "$ROOT/desktop/native" -B "$dir" -G Ninja \
+      -DNAGI_VULKAN="$vulkan" -DENGINE="$engine" \
+      -DENGINES="$ENGINES" \
+      -DCMAKE_BUILD_TYPE=Release
+    cmake --build "$dir" --target "nagi-$engine" -j"$JOBS"
+  done
 done
 
 cargo build --release --manifest-path "$ROOT/desktop/Cargo.toml" --target-dir "$ROOT/target"
@@ -34,6 +42,13 @@ cp "$ROOT/target/release/nagi" "$STAGE/nagi"
 cp "$BUILD_DIR/llama/nagi-llama" "$STAGE/nagi-llama"
 cp "$BUILD_DIR/sd/nagi-sd" "$STAGE/nagi-sd"
 strip "$STAGE/nagi" "$STAGE/nagi-llama" "$STAGE/nagi-sd"
+if [[ ${NAGI_VULKAN:-ON} == ON ]]; then
+  for engine in llama sd; do
+    cp "$BUILD_DIR/$engine-vk/nagi-$engine" "$STAGE/nagi-$engine-vk"
+    strip "$STAGE/nagi-$engine-vk"
+    chmod 755 "$STAGE/nagi-$engine-vk"
+  done
+fi
 chmod 755 "$STAGE/nagi" "$STAGE/nagi-llama" "$STAGE/nagi-sd"
 
 cp "$ROOT/desktop/icon.svg" "$STAGE/icon.svg"

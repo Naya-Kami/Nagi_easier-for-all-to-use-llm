@@ -10,6 +10,7 @@ STAGE_PARENT="$ROOT/build/release/windows"
 STAGE="$STAGE_PARENT/$PKG_NAME"
 ARCHIVE="$STAGE_PARENT/${PKG_NAME}.zip"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
+export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$JOBS}"
 
 if [[ ! -d "$ENGINES/llama" || ! -d "$ENGINES/sd" ]]; then
   "$ROOT/fetch-engines.sh"
@@ -61,16 +62,23 @@ cp "$ROOT/desktop/win/nagi.rc" "$BUILD_DIR/nagi.rc"
 (cd "$BUILD_DIR" && x86_64-w64-mingw32-windres -O coff nagi.rc -o nagi.res.o)
 
 for engine in llama sd; do
-  cmake -S "$ROOT/desktop/native" -B "$BUILD_DIR/$engine" -G Ninja \
-    -DENGINE="$engine" \
-    -DENGINES="$ENGINES" \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_SYSTEM_NAME=Windows \
-    -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
-    -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc-posix \
-    -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix \
-    -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres
-  cmake --build "$BUILD_DIR/$engine" --target "nagi-$engine" -j"$JOBS"
+  variants=(cpu)
+  if [[ ${NAGI_VULKAN:-ON} == ON ]]; then variants+=(vk); fi
+  for variant in "${variants[@]}"; do
+    dir="$BUILD_DIR/$engine"
+    vulkan=OFF
+    if [[ $variant == vk ]]; then dir="$dir-vk"; vulkan=ON; fi
+    cmake -S "$ROOT/desktop/native" -B "$dir" -G Ninja \
+      -DNAGI_VULKAN="$vulkan" -DENGINE="$engine" \
+      -DENGINES="$ENGINES" \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_SYSTEM_NAME=Windows \
+      -DCMAKE_SYSTEM_PROCESSOR=x86_64 \
+      -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc-posix \
+      -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix \
+      -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres
+    cmake --build "$dir" --target "nagi-$engine" -j"$JOBS"
+  done
 done
 
 # Ensure static libgcc / pthread linkage in Rust PE binary alongside nagi.res.o.
@@ -86,6 +94,12 @@ cp "$ROOT/target/x86_64-pc-windows-gnu/release/nagi.exe" "$STAGE/Nagi.exe"
 cp "$BUILD_DIR/llama/nagi-llama.exe" "$STAGE/nagi-llama.exe"
 cp "$BUILD_DIR/sd/nagi-sd.exe" "$STAGE/nagi-sd.exe"
 x86_64-w64-mingw32-strip "$STAGE/Nagi.exe" "$STAGE/nagi-llama.exe" "$STAGE/nagi-sd.exe"
+if [[ ${NAGI_VULKAN:-ON} == ON ]]; then
+  for engine in llama sd; do
+    cp "$BUILD_DIR/$engine-vk/nagi-$engine.exe" "$STAGE/nagi-$engine-vk.exe"
+    x86_64-w64-mingw32-strip "$STAGE/nagi-$engine-vk.exe"
+  done
+fi
 
 python3 - "$ROOT/LICENSE" "$STAGE/LICENSE.txt" "$STAGE/README.txt" <<'PY'
 import sys

@@ -54,6 +54,29 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 - 履歴は端末内のアプリ専用領域に保存し、自動バックアップは無効です。追加モデルの削除では元ファイルや過去の会話は消えません。履歴を削除すると関連画像も削除します。アンインストールでアプリ内のデータは失われます。残す画像は「画像を保存」からPNGで書き出してください。クリップボードや外部保存先は端末の設定に従います。
 - モデルは誤った内容を出力することがあります。重要な情報は必ず確認してください。
 
+## 処理デバイスの切り替え（ソースビルド版）
+
+左下の「生成設定」→「処理デバイス（全モデル共通）」で選び、「設定を保存」を押します。次のチャット・画像生成から適用され、再起動後も保持されます。読み込み中の表示で選択結果を確認できます。
+
+| 選択 | 動作 |
+| --- | --- |
+| 自動（初期値） | 対応する専用GPU、内蔵GPU、CPUの順で選択 |
+| 内蔵GPU | スマートフォンやPCの内蔵GPUを選択。見つからなければCPU |
+| 専用GPU | グラフィックボードなどの専用GPUを選択。見つからなければCPU |
+| CPUのみ | GPUを使わずに推論 |
+
+- 64ビットAndroid・Windows・LinuxではVulkan 1.2以上と、各エンジンが対応するGPU機能・ドライバーが必要です。32ビットAndroidのチャットはCPUで実行します。
+- macOSではMetalが公開するシステム既定のGPUを使います。Apple Siliconは内蔵GPU扱いです。既定以外のGPUを直接指定することはできません。
+- 同種のGPUが複数ある場合は最初の1台を選びます。GPUを選んでも一部の計算はCPUで行います。GPUメモリ不足やドライバーの問題で生成に失敗する場合は「CPUのみ」に切り替えてください。
+
+## 端末情報（ソースビルド版）
+
+「生成設定」→「端末情報」で、CPU（AndroidではCPUまたはSoC）、GPU、メモリの型番を確認できます。生成中は返答欄の「端末情報」からも開けます。確認のために生成を止めたり、編集中の設定を保存したりする必要はありません。
+
+- GPUが複数ある場合は検出した機種を一覧表示し、判別できたものに「内蔵」「専用」などの表示を付けます。推論に使えるかどうかはエンジンとドライバーにも依存します。
+- 使用量を表示するのは端末全体のメモリ（RAM）だけです。総容量から利用可能な容量を引いた目安をGiBと使用率で示し、画面を表示している間だけ約2秒ごとに更新します。macOSでは空きページと非アクティブなページから利用可能な容量を推定します。
+- Androidなど、OSがメモリの型番を公開していない端末では「取得できません」と表示します。型番が不明でも容量と使用量は個別に取得します。端末情報の確認に追加の権限や外部通信は必要ありません。
+
 ## 画像モデルの登録
 
 画像生成は 64 ビットの Android で実行します。重みは利用条件を確認した上で端末に用意してください。
@@ -78,7 +101,7 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
    - **共有部品（VAE・テキストエンコーダ）のダウンロード**: 4B 版・デスクトップ版では、各部品欄から Hugging Face の公開・非ゲート版（固定コミット・SHA-256 検証・中断再開・ハードリンク再利用対応）を直接取得できます。Git や APK には重み本体を同梱せず、Nagi-Lite には表示しません。不要になった共有部品は「モデル管理」から削除できます。
    - **収録プリセット**: VAE（検閲機能なし）は `ae.safetensors` / `flux2-vae.safetensors` / `qwen_image_vae.safetensors`、テキストエンコーダは `clip_l` / `clip_g` / `t5xxl_fp8` / `qwen_3_06b_base` / `qwen_3_4b`（標準＋Heretic 無検閲版 `BennyDaBall/Qwen3-4b-Z-Image-Turbo-AbliteratedV1`）/ `qwen_3_8b`（8.19 GB FP8 無検閲版・FP8 標準版＋16.38 GB BF16 標準版）/ `qwen_2.5_vl_7b`（FP8 標準＋BF16 Heretic 無検閲版 `martossien/qwen_2.5_vl_7b_uncensored_comfy_ready`）です。
 4. 表示名と合計容量を確認し「登録して使う」を押します。アプリ内のコピー用に、元ファイルとは別に合計サイズと 64 MB 以上の空きが必要です（ダウンロード済みの共有部品は同一ファイルシステム上でハードリンクし、追加容量を消費しません）。指定の Anima 3個は合計約 5.63 GB です。画像保存用の空きも確保してください。
-5. 生成設定を開き、画質とサイズを選んで「設定を保存」します。入力欄に英語などで絵の内容を入力し、↑ を押します。まずは 256 × 256 px の「下書き」で動作を確認できます。CPU で推論するため、端末のメモリや設定によって生成できない場合があります。
+5. 生成設定を開き、画質とサイズを選んで「設定を保存」します。入力欄に英語などで絵の内容を入力し、↑ を押します。まずは 256 × 256 px の「下書き」で動作を確認できます。端末のメモリや設定によって生成できない場合があります。
 
 - ファイルの役割違い、足りない部品、ヘッダーの破損、重みの範囲・サイズ不整合は日本語で案内します。生成前にもアプリ内のファイルを再検査します。全要素の内容や配布元の真正性までは判定できません。
 - 動画生成モデル（SVD・Wan・HunyuanVideo 等）、修復用（Inpaint）・編集専用（Pix2Pix / FLUX Fill / Control / SDXL Refiner 単体）、FLUX.2 dev（24B）、LoRA 単体での生成は未対応です。Anima では LoRA と CLIP スキップを使用せず、FLUX.2 Klein・Z-Image・Chroma・Qwen-Image では CLIP スキップを使用しません。
@@ -131,7 +154,7 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 | パス | 内容 |
 | --- | --- |
 | src/ | Rust のアプリロジック。入力検証、モデル選択、会話文脈の構築、履歴の索引・本文・ファイル管理、JNI |
-| native/ | llama.cpp と stable-diffusion.cpp の CPU 推論ラッパー。異なる ggml のシンボルを分離 |
+| native/ | llama.cpp と stable-diffusion.cpp の CPU・GPU 推論ラッパー。異なる ggml のシンボルを分離 |
 | java/jp/nagi/chat/ | Android のファイル選択、ローカル WebView、別プロセスの推論サービス、停止・ストリーミング・PNG保存 |
 | assets/ | 同梱 HTML / CSS / JavaScript とイラスト、ライセンス。外部ページの読み込みは無効 |
 | tests/ | Rust の永続化テストと Playwright によるサイズ・操作テスト |
@@ -145,6 +168,8 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 `src/tensors.rs` は Safetensors の構造を検査し、`ImageImport.java` は端末の選択結果を部品ごとに管理します。`Inference.java` と `native/image_options.h` は `stable-diffusion.cpp`（`master-1254-25168e5`）の C API へ渡します。新しい入力や別エンジンが要る場合は、ネイティブ側の許可リストと処理も追加します。登録・生成に成功するまで `verified_on` は `None` とし、成功した構成名だけを設定すると「対応済み」と表示されます。
 
 ## Linux x86-64 でのビルド
+
+Android・Windows・Linuxの標準ビルドは、CPU版に加えてVulkan版の推論エンジンも同梱します。ビルドホストにVulkan SDK（Vulkan-Hpp、SPIRV-HeadersのCMake設定、glslcを含む）を用意してください。Debian 13では `libvulkan-dev spirv-headers glslc` を使用できます。llama.cppが初回ビルド時にShaderc関連のソースを取得します。Windows向けのクロスビルドではMinGWのdlltoolとKhronosのエクスポート定義も使用します。CPU版だけを作る場合は、エンジンのビルドからパッケージ作成・検証まで `export NAGI_VULKAN=OFF` を設定してください。
 
 JDK 21、Android Platform 35、Build Tools 35、NDK r27c、Rust 1.87、CMake 3.31、Ninja、zip、curl、GNU tar、bash を利用します。署名用鍵は配布物に含めません。以下の例では各自の鍵を生成します。同じパッケージを上書き更新するには前回と同じ署名鍵が必要です。
 
@@ -171,6 +196,14 @@ EDITIONS="Nagi-4B Nagi-Lite" tests/verify-apk.sh
 
 ```bash
 cargo test --locked
+cargo test --locked --manifest-path desktop/Cargo.toml
+mkdir -p build
+javac --release 8 -cp "$ANDROID_JAR" -d build/check-java java/jp/nagi/chat/HardwareInfo.java tests/HardwareInfoCheck.java
+java -cp "build/check-java:$ANDROID_JAR" jp.nagi.chat.HardwareInfoCheck
+for engine in llama sd; do
+  c++ -std=c++17 -Inative -I"$ENGINES/$engine/ggml/include" tests/compute.cpp -o build/test-compute
+  build/test-compute
+done
 cargo build --example bridge --locked
 npm install --no-save --package-lock=false playwright
 CHROMIUM=/usr/bin/chromium node tests/ui.cjs

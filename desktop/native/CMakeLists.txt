@@ -64,6 +64,7 @@ if(MINGW)
   endif()
 endif()
 
+include(../../native/gpu.cmake)
 add_subdirectory("${ENGINES}/${ENGINE}" core)
 
 if(MINGW)
@@ -88,3 +89,10 @@ if(ENGINE STREQUAL "sd")
 endif()
 
 target_link_libraries(nagi-${ENGINE} PRIVATE ${link_lib})
+
+if(APPLE)
+  enable_language(OBJCXX)
+  target_sources(nagi-${ENGINE} PRIVATE metal_device.mm)
+  set_source_files_properties(metal_device.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  target_link_libraries(nagi-${ENGINE} PRIVATE "-framework Metal")
+endif()

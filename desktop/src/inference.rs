@@ -5,14 +5,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 pub struct RunnerHandles {
     pub active_child: Arc<Mutex<Option<Child>>>,
     pub cancelled: Arc<AtomicBool>,
 }
 
-fn find_worker(exe_dir: &Path, base_name: &str) -> Result<PathBuf, String> {
+pub(crate) fn find_worker(exe_dir: &Path, base_name: &str) -> Result<PathBuf, String> {
     let bin = if cfg!(windows) {
         format!("{base_name}.exe")
     } else {
@@ -29,6 +29,61 @@ fn find_worker(exe_dir: &Path, base_name: &str) -> Result<PathBuf, String> {
         }
     }
     Err("この環境では推論エンジンが見つかりませんでした。".to_string())
+}
+
+fn probe_gpu(path: &Path, mode: &str, cancelled: &AtomicBool) -> bool {
+    let mut probe = Command::new(path);
+    platform::no_window(&mut probe);
+    let Ok(mut child) = probe
+        .arg("--probe")
+        .env("NAGI_COMPUTE", mode)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let start = Instant::now();
+    while !cancelled.load(Ordering::Relaxed) && start.elapsed() < Duration::from_secs(10) {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    false
+}
+
+fn select_worker(
+    exe_dir: &Path,
+    base: &str,
+    mode: &str,
+    cancelled: &AtomicBool,
+) -> Result<PathBuf, String> {
+    // Probe in a separate process so a broken Vulkan loader cannot take down the app.
+    if !cfg!(target_os = "macos") && mode != "cpu" {
+        if let Ok(path) = find_worker(exe_dir, &format!("{base}-vk")) {
+            if probe_gpu(&path, mode, cancelled) {
+                return Ok(path);
+            }
+        }
+    }
+    if cancelled.load(Ordering::Relaxed) {
+        return Err("生成を停止しました。".into());
+    }
+    find_worker(exe_dir, base)
+}
+
+fn device_status(line: &str) -> Option<&'static str> {
+    match line.trim_end() {
+        "D cpu" => Some("モデルを読み込み中（CPU）"),
+        "D integrated" => Some("モデルを読み込み中（内蔵GPU）"),
+        "D discrete" => Some("モデルを読み込み中（専用GPU）"),
+        _ => None,
+    }
 }
 
 fn write_field(w: &mut impl Write, key: &str, val: &[u8]) -> std::io::Result<()> {
@@ -91,6 +146,7 @@ pub fn run_job<S, D>(
         on_done(&raw);
     };
 
+    let mode = job["compute"].as_str().unwrap_or("auto");
     let model_id = job["model"].as_str().unwrap_or("");
     let model_file = data_dir.join(format!("{model_id}.model"));
     if !is_image && !model_file.is_file() {
@@ -130,7 +186,7 @@ pub fn run_job<S, D>(
             finish_error("この画像生成エンジンは利用できません。", &mut on_done);
             return;
         }
-        let worker = match find_worker(exe_dir, "nagi-sd") {
+        let worker = match select_worker(exe_dir, "nagi-sd", mode, &handles.cancelled) {
             Ok(w) => w,
             Err(e) => {
                 finish_error(&e, &mut on_done);
@@ -174,7 +230,8 @@ pub fn run_job<S, D>(
 
         let mut cmd = Command::new(&worker);
         platform::no_window(&mut cmd);
-        cmd.stdin(Stdio::piped())
+        cmd.env("NAGI_COMPUTE", mode)
+            .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
 
@@ -261,7 +318,9 @@ pub fn run_job<S, D>(
             let mut reader = BufReader::new(out);
             let mut line = String::new();
             while reader.read_line(&mut line).unwrap_or(0) > 0 {
-                if let Some(rest) = line.trim_end_matches(&['\r', '\n'][..]).strip_prefix("S ") {
+                if let Some(msg) = device_status(&line) {
+                    on_stream(entry_id, 1, msg);
+                } else if let Some(rest) = line.trim_end_matches(&['\r', '\n'][..]).strip_prefix("S ") {
                     let mut nums = rest.split_whitespace();
                     if let (Some(done_s), Some(tot_s)) = (nums.next(), nums.next()) {
                         if let (Ok(d), Ok(t)) = (done_s.parse::<i64>(), tot_s.parse::<i64>()) {
@@ -305,7 +364,7 @@ pub fn run_job<S, D>(
     }
 
     // Chat inference path
-    let worker = match find_worker(exe_dir, "nagi-llama") {
+    let worker = match select_worker(exe_dir, "nagi-llama", mode, &handles.cancelled) {
         Ok(w) => w,
         Err(e) => {
             finish_error(&e, &mut on_done);
@@ -322,7 +381,8 @@ pub fn run_job<S, D>(
 
     let mut cmd = Command::new(&worker);
     platform::no_window(&mut cmd);
-    cmd.stdin(Stdio::piped())
+    cmd.env("NAGI_COMPUTE", mode)
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
 
@@ -370,7 +430,9 @@ pub fn run_job<S, D>(
         let mut line = String::new();
         while reader.read_line(&mut line).unwrap_or(0) > 0 {
             let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
-            if let Some(rest) = trimmed.strip_prefix("P ") {
+            if let Some(msg) = device_status(trimmed) {
+                on_stream(entry_id, 1, msg);
+            } else if let Some(rest) = trimmed.strip_prefix("P ") {
                 let mut nums = rest.split_whitespace();
                 if let (Some(ds), Some(ts)) = (nums.next(), nums.next()) {
                     if let (Ok(d), Ok(t)) = (ds.parse::<i64>(), ts.parse::<i64>()) {
@@ -447,5 +509,37 @@ pub fn run_job<S, D>(
         finish_error("返答を生成できません。軽いモデルや短い質問をお試しください。", &mut on_done);
     } else {
         finish_ok(&full_reply, if code == 4 { "limit" } else { "done" }, &mut on_done);
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn worker_selection_handles_missing_or_unusable_gpu() {
+        let dir = std::env::temp_dir().join(format!("nagi-probe-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let cpu = dir.join("test-worker");
+        let gpu = dir.join("test-worker-vk");
+        let cancelled = AtomicBool::new(false);
+        let choose = |mode| select_worker(&dir, "test-worker", mode, &cancelled);
+        fs::write(&cpu, "").unwrap();
+        assert_eq!(choose("auto").unwrap(), cpu);
+        fs::write(
+            &gpu,
+            "#!/bin/sh\n[ \"$1\" = --probe ] && [ \"$NAGI_COMPUTE\" != discrete ]\n",
+        )
+        .unwrap();
+        fs::set_permissions(&gpu, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(choose("auto").unwrap(), gpu);
+        assert_eq!(choose("integrated").unwrap(), gpu);
+        assert_eq!(choose("discrete").unwrap(), cpu);
+        assert_eq!(choose("cpu").unwrap(), cpu);
+        cancelled.store(true, Ordering::Relaxed);
+        assert!(choose("auto").is_err());
+        fs::remove_dir_all(dir).unwrap();
     }
 }

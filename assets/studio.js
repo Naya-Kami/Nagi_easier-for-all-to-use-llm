@@ -176,14 +176,14 @@ function modelScopeHtml(model) {
   if (model.imageSettings) {
     return (
       '<div class="scopeBar" id="modelScope"><span><b>このモデル専用の設定を使用中</b>' +
-      '<small>他のモデルや共通設定には影響しません。</small></span>' +
+      '<small>画像設定だけが対象です。処理デバイスは全モデル共通です。</small></span>' +
       '<button type="button" class="scopeClear" data-act="clearModelSettings">共通設定に戻す</button></div>'
     );
   }
   return (
     '<label class="scopeCheck" id="modelScope"><input type="checkbox" id="savePerModel">' +
     '<span><b>このモデル専用として保存（任意）</b>' +
-    '<small>オンにするとこのモデルだけに保存します。オフでも共通設定で使えます。</small></span></label>'
+    '<small>オンにすると画像設定をこのモデルだけに保存します。処理デバイスは全モデル共通です。</small></span></label>'
   );
 }
 function settings(kind, entry) {
@@ -275,6 +275,17 @@ function settings(kind, entry) {
       <button id="tabChat" data-act="tabChat">${icon('chat')}チャット</button>
     </div>
     <div class="scroll" id="settingsScroll">
+      <label for="compute">処理デバイス（全モデル共通）</label>
+      <select id="compute" aria-describedby="computeHint">
+        <option value="auto">自動（専用GPU → 内蔵GPU → CPU）</option>
+        <option value="integrated">内蔵GPU</option>
+        <option value="discrete">専用GPU（グラフィックボード）</option>
+        <option value="cpu">CPUのみ</option>
+      </select>
+      <p class="hint" id="computeHint">次の生成から適用します。指定したGPUが見つからない場合はCPUを使います。</p>
+      <button class="hardwareLink" data-act="hardware" aria-haspopup="dialog">
+        ${icon('chip')}<b>端末情報</b><span>CPU・GPU・メモリ</span>${icon('next')}
+      </button>
       <div id="imagePanel">
         ${cover}
         <div class="settingTitle"><h3>画質</h3><span id="stepInfo"></span></div>
@@ -349,6 +360,7 @@ function settings(kind, entry) {
       <button class="primary" data-act="saveSettings">${icon('check')}設定を保存</button>
     </div>`,
   );
+  $('compute').value = state.compute || 'auto';
   settingsSection(picture);
   populateImage(entry ? entry.imageSettings : effectiveImageSettings(model));
   $('pixelPreset').onchange = () => {
@@ -584,7 +596,7 @@ async function saveStudio() {
   const perModel = !!(model && (model.imageSettings || ($('savePerModel') && $('savePerModel').checked)));
   locked = true;
   try {
-    const payload = { budget: +$('budget').value, imageSettings: o };
+    const payload = { compute: $('compute').value, budget: +$('budget').value, imageSettings: o };
     if (perModel) payload.modelId = model.id;
     const v = await call('settings', payload);
     const source = reuseEntry;
@@ -595,7 +607,7 @@ async function saveStudio() {
       input.value = source.text;
       resize();
       toast(perModel ? 'このモデル専用の設定とプロンプトを戻しました' : '設定とプロンプトを入力欄に戻しました');
-    } else toast(perModel ? 'このモデル専用の設定として保存しました' : '設定を保存しました');
+    } else toast(perModel ? '画像設定をこのモデル専用に保存しました' : '設定を保存しました');
   } finally {
     locked = false;
   }
@@ -719,6 +731,7 @@ async function studioAction(act, id) {
       refreshStudio();
       break;
     case 'resetSettings':
+      $('compute').value = 'auto';
       if ($('imagePanel').hidden) $('budget').value = '512';
       else {
         populateImage(imageDefaults);

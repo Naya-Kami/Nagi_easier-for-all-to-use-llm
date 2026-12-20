@@ -1,3 +1,4 @@
+#include "compute.h"
 #include <llama.h>
 #include "adapters.h"
 #include "protocol.h"
@@ -20,12 +21,11 @@ static int generate(const string& file, const vector<string>& turns, int budget,
                     const NagiAdapters& adapters = {}) {
     llama_log_set([](ggml_log_level, const char*, void*) {}, nullptr);
     llama_backend_init();
+    auto device = nagiSelectDevice(nagiComputeMode());
+    nagiReportDevice(device);
     auto mp = llama_model_default_params();
-#ifdef __APPLE__
-    mp.n_gpu_layers = 99;
-#else
-    mp.n_gpu_layers = 0;
-#endif
+    mp.devices = device.devices;
+    mp.n_gpu_layers = device.devices[0] ? -1 : 0;
     mp.load_mode = LLAMA_LOAD_MODE_MMAP;
     unique_ptr<llama_model, decltype(&llama_model_free)> model(
         llama_model_load_from_file(file.c_str(), mp), llama_model_free);
@@ -132,7 +132,11 @@ static int generate(const string& file, const vector<string>& turns, int budget,
     return 4;
 }
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && !std::strcmp(argv[1], "--devices")) return nagiListGpus();
+    if (argc == 2 && !std::strcmp(argv[1], "--probe")) {
+        return nagiProbeGpu();
+    }
     nagiBinaryStdio();
     vector<NagiJobField> fields;
     if (!readJobFields(cin, fields)) return 1;

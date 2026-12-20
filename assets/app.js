@@ -15,6 +15,7 @@ const paths = {
   close: 'm6 6 12 12M6 18 18 6',
   plus: 'M5 12h14M12 5v14',
   check: 'm4 12 5 5L20 6',
+  chip: 'M5 5h14v14H5zM9 9h6v6H9zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3',
   settings:
     'M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
   map: 'm3 5 6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16M15 5v16',
@@ -203,8 +204,10 @@ function format(t) {
 function entry(e) {
   let result = '',
     actions = '';
-  if (e.id === busy) result = '<span class="status" id="progress"><i class="pulse"></i>準備中</span>';
-  else if (e.error) {
+  if (e.id === busy) {
+    result = '<span class="status" id="progress"><i class="pulse"></i>準備中</span>';
+    actions = button('hardware', 'chip', '端末情報', '', 'reuse');
+  } else if (e.error) {
     result = '<span class="status">' + esc(e.reason || '前回の生成が中断されました。') + '</span>';
     actions = button('reuse', 'retry', '入力欄に戻す', e.id, 'reuse');
   } else if (e.file) {
@@ -364,6 +367,7 @@ async function send() {
   }
 }
 function sheet(kind, title, content, left, back) {
+  if (mode === 'hardware') stopHardware();
   $('toast').hidden = true;
   if (!mode) previousFocus = document.activeElement;
   mode = kind;
@@ -386,6 +390,7 @@ function sheet(kind, title, content, left, back) {
 }
 function close() {
   if (locked) return;
+  if (mode === 'hardware') stopHardware();
   pendingText = '';
   resetLoraNavigation();
   mode = '';
@@ -408,6 +413,7 @@ window.back = () => {
   if (mode === 'discard') { Promise.resolve(returnFromDiscard()).catch(report); return true; }
   if (managingChat()) restoreHistory();
   else if (mode === 'forget' || mode === 'renameModel') showStorage().catch(report);
+  else if (mode === 'hardware' && parkedSettings) restoreStudio();
   else if (loraScreen()) backLora();
   else if (mode === 'storage' && panel.querySelector('[data-act="registered"]')) models();
   else if (mode === 'register' && !inMenu() && state.models.length) models();
@@ -1225,8 +1231,11 @@ async function action(act, id) {
     case 'send':
       await send();
       break;
+    case 'hardware':
+      showHardware();
+      break;
     case 'close':
-      if (loraScreen() && parkedSettings) return restoreStudio();
+      if ((loraScreen() || mode === 'hardware') && parkedSettings) return restoreStudio();
       close();
       break;
     case 'cancel':

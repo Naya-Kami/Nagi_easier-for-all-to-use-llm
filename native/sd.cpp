@@ -1,3 +1,4 @@
+#include "compute.h"
 #include <jni.h>
 #include "image_options.h"
 
@@ -49,10 +50,14 @@ extern "C" JNIEXPORT jbyteArray JNICALL Java_jp_nagi_chat_Inference_image(
             env->ReleaseStringUTFChars(item, raw);
             env->DeleteLocalRef(item);
         }
+        auto device = nagiSelectDevice(nagiComputeMode());
+        nagiReportDevice(env, me, device);
+        if (!model || sd_opt_set_string(model.get(), "backend", device.backend()) ||
+            sd_opt_set_string(model.get(), "params_backend", device.backend())) return nullptr;
         if (!picture.configure(model.get(), gen.get(), inputs)) return nullptr;
 #ifdef NAGI_EMULATOR_GLES
         // One ggml worker keeps the GLES context on its owning thread.
-        if (nagiStartEmulatorGemm()) {
+        if (!device.devices[0] && !strcmp(nagiComputeMode(), "auto") && nagiStartEmulatorGemm()) {
             if (sd_opt_set_int(model.get(), "n_threads", 1)) return nullptr;
             // On a small canvas standard attention exposes both matrix
             // products to GLES. Keep the engine's memory policy at larger sizes.

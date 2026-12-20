@@ -1,0 +1,141 @@
+package jp.nagi.chat;
+
+import android.app.ActivityManager;
+import android.content.Context;
+import android.opengl.*;
+import android.os.Build;
+import java.io.*;
+import java.util.*;
+import org.json.*;
+
+// Only return model names and physical memory. No hardware identifiers or
+// permissions are needed. Most Android devices do not expose DRAM part numbers.
+final class HardwareInfo {
+    private static String cachedModels;
+
+    static String memory(Context context) {
+        ActivityManager manager = context.getSystemService(ActivityManager.class);
+        if (manager == null) return "{}";
+        ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+        manager.getMemoryInfo(info);
+        return "{\"total\":" + info.totalMem + ",\"available\":" + info.availMem + "}";
+    }
+
+    static synchronized String models() {
+        if (cachedModels != null) return cachedModels;
+        JSONObject result = new JSONObject();
+        try {
+            result.put("cpu", cpu());
+            result.put("ramModels", new JSONArray(memoryParts(new File("/sys/firmware/devicetree/base"))));
+            String gpu = renderer();
+            if (!gpu.isEmpty()) {
+                JSONObject card = new JSONObject().put("name", gpu).put("kind", rendererKind(gpu));
+                result.put("gpus", new JSONArray().put(card));
+            }
+        } catch (JSONException | RuntimeException | LinkageError ignored) {
+            // Retain the fields that are available on this device.
+        }
+        cachedModels = result.toString();
+        return cachedModels;
+    }
+
+    private static String name(String value) {
+        if (value == null) return "";
+        value = value.trim();
+        if (value.matches("0+") || "unknown".equalsIgnoreCase(value)
+            || "none".equalsIgnoreCase(value) || "n/a".equalsIgnoreCase(value)
+            || "not specified".equalsIgnoreCase(value)) return "";
+        return value;
+    }
+
+    static String rendererKind(String gpu) {
+        String lower = gpu.toLowerCase(Locale.ROOT);
+        if (lower.contains("swiftshader") || lower.contains("llvmpipe")) return "software";
+        if (lower.startsWith("adreno") || lower.startsWith("mali-")
+                || lower.startsWith("immortalis-") || lower.startsWith("samsung xclipse"))
+            return "integrated";
+        return null;
+    }
+
+    private static String cpu() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            String soc = socName(Build.SOC_MANUFACTURER, Build.SOC_MODEL);
+            if (!soc.isEmpty()) return soc;
+        }
+        try (BufferedReader reader = new BufferedReader(new FileReader("/proc/cpuinfo"))) {
+            return cpuName(reader);
+        } catch (IOException | SecurityException ignored) {
+            return "";
+        }
+    }
+
+    static String socName(String manufacturer, String chip) {
+        String model = name(chip), maker = name(manufacturer);
+        if (model.isEmpty() || maker.isEmpty() || model.regionMatches(true, 0, maker, 0, maker.length()))
+            return model;
+        return maker + " " + model;
+    }
+
+    static String cpuName(BufferedReader reader) throws IOException {
+        String model = "";
+        String line;
+        while ((line = reader.readLine()) != null) {
+            int sep = line.indexOf(':');
+            if (sep <= 0) continue;
+            String key = line.substring(0, sep).trim();
+            String value = name(line.substring(sep + 1));
+            if ("Hardware".equals(key) && !value.isEmpty()) return value;
+            if (model.isEmpty() && ("model name".equals(key) || "Processor".equals(key))) model = value;
+        }
+        return model;
+    }
+
+    static Set<String> memoryParts(File tree) {
+        Set<String> parts = new LinkedHashSet<>();
+        try {
+            File[] nodes = tree.listFiles();
+            if (nodes == null) return parts;
+            for (File node : nodes) {
+                if (!node.getName().matches("memory(@[0-9a-fA-F,]+)?")) continue;
+                try (BufferedReader r = new BufferedReader(new FileReader(new File(node, "part-number")))) {
+                    String part = name(r.readLine());
+                    if (!part.isEmpty()) parts.add(part);
+                } catch (IOException ignored) {}
+            }
+        } catch (SecurityException ignored) {}
+        return parts;
+    }
+
+    // A tiny off-screen ES context gives the platform's renderer name even
+    // before a model has been installed. Run on a dedicated background thread.
+    private static String renderer() {
+        EGLDisplay display = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY);
+        int[] version = new int[2];
+        if (display == EGL14.EGL_NO_DISPLAY || !EGL14.eglInitialize(display, version, 0, version, 1))
+            return "";
+        EGLContext context = EGL14.EGL_NO_CONTEXT;
+        EGLSurface surface = EGL14.EGL_NO_SURFACE;
+        try {
+            int[] attrs = { EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+                EGL14.EGL_SURFACE_TYPE, EGL14.EGL_PBUFFER_BIT, EGL14.EGL_NONE };
+            EGLConfig[] configs = new EGLConfig[1];
+            int[] count = new int[1];
+            if (!EGL14.eglChooseConfig(display, attrs, 0, configs, 0, 1, count, 0) || count[0] == 0)
+                return "";
+            context = EGL14.eglCreateContext(display, configs[0], EGL14.EGL_NO_CONTEXT,
+                new int[] { EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE }, 0);
+            if (context == EGL14.EGL_NO_CONTEXT) return "";
+            surface = EGL14.eglCreatePbufferSurface(display, configs[0],
+                new int[] { EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE }, 0);
+            if (surface == EGL14.EGL_NO_SURFACE ||
+                    !EGL14.eglMakeCurrent(display, surface, surface, context)) return "";
+            return name(GLES20.glGetString(GLES20.GL_RENDERER));
+        } finally {
+            EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
+            if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface);
+            if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context);
+            EGL14.eglTerminate(display);
+            EGL14.eglReleaseThread();
+        }
+    }
+}

@@ -4,6 +4,7 @@ import android.app.Notification;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.os.*;
@@ -340,6 +341,31 @@ public final class Inference extends Service {
         return file;
     }
 
+    // The service process exits after one job, so both native engines can read
+    // the same preference without keeping state in the activity.
+    private void loadEngine(String library, JSONObject job) throws android.system.ErrnoException {
+        String mode = job.optString("compute", "auto");
+        android.system.Os.setenv("NAGI_COMPUTE", mode, true);
+        final int vulkan12 = (1 << 22) | (2 << 12);
+        if (!"cpu".equals(mode) && android.os.Process.is64Bit() &&
+                getPackageManager().hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, vulkan12)) {
+            try {
+                System.loadLibrary(library + "_vk");
+                return;
+            } catch (UnsatisfiedLinkError unavailable) {
+                // CPU-only packages and devices without a working Vulkan loader.
+            }
+        }
+        System.loadLibrary(library);
+    }
+
+    // Called from JNI after the engine enumerates supported devices.
+    private void device(String kind) {
+        String label = "integrated".equals(kind) ? "内蔵GPU" :
+                       "discrete".equals(kind) ? "専用GPU" : "CPU";
+        notifyUi(1, "モデルを読み込み中（" + label + "）");
+    }
+
     private void runJob(String raw) {
         try {
             JSONObject job = new JSONObject(raw);
@@ -372,7 +398,7 @@ public final class Inference extends Service {
                     notifyUi(5, "この画像生成エンジンは利用できません。");
                     return;
                 }
-                System.loadLibrary("nagi_sd");
+                loadEngine("nagi_sd", job);
                 JSONObject options = job.getJSONObject("imageSettings");
                 int width = options.getInt("width"), height = options.getInt("height");
                 JSONArray parts = job.getJSONArray("imageInputs");
@@ -412,7 +438,7 @@ public final class Inference extends Service {
                 }
                 notifyUi(3, "");
             } else {
-                System.loadLibrary("nagi_llama");
+                loadEngine("nagi_llama", job);
                 int code = chat(file.getPath(), messages, job.getInt("budget"), paths, weights);
                 if (code == 1)
                     notifyUi(5, "このGGUFを開けません。対応形式やファイルの破損をご確認ください。");

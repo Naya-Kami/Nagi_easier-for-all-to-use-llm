@@ -133,7 +133,9 @@ fn model_boundaries_and_cleanup() {
     a.run(json!({"op":"register","name":"画像","type":"image","id":id(8),"size":100}));
     let model = a.0.join(format!("{}.model", id(8)));
     fs::write(&model, "data").unwrap();
+    a.run(json!({"op":"settings","resolution":256,"budget":512,"compute":"integrated"}));
     let v = a.send(2, "sunrise");
+    assert_eq!(v["job"]["compute"], "integrated");
     assert_eq!(v["job"]["turns"], json!(["sunrise"]));
     assert_eq!(v["job"]["image"], true);
     let image = a.0.join(format!("{}.img", id(2)));
@@ -148,6 +150,20 @@ fn model_boundaries_and_cleanup() {
     assert_eq!(a.send(3, "別の会話")["job"]["turns"], json!(["別の会話"]));
     a.run(json!({"op":"remove","id":id(1)}));
     assert!(!image.exists());
+}
+#[test]
+fn compute_preference() {
+    let a = app();
+    assert_eq!(a.run(json!({"op":"load"}))["compute"], "auto");
+    for mode in ["integrated", "cpu", "auto", "discrete"] {
+        let view = a.run(json!({"op":"settings","resolution":256,"budget":512,"compute":mode}));
+        assert_eq!(view["compute"], mode);
+    }
+    for bad in [json!(null), json!(123), json!("gpu0")] {
+        assert!(execute(&a.0, json!({"op":"settings","resolution":256,"budget":512,"compute":bad})).is_err());
+    }
+    a.run(json!({"op":"settings","resolution":256,"budget":512}));
+    assert_eq!(a.send(10, "OK")["job"]["compute"], "discrete");
 }
 #[test]
 fn validation() {

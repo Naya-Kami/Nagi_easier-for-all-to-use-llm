@@ -43,6 +43,9 @@ build_native() {
  for engine in ${TYPES:-llama sd}; do
   if [[ "$engine" == sd && ( "$abi" == x86 || "$abi" == armeabi-v7a ) ]]; then continue; fi
   llvm-strip -o "$out/lib/$abi/libnagi_$engine.so" "build/$abi/$engine/libnagi_$engine.so"
+  if [[ ${NAGI_VULKAN:-ON} == ON && ( $abi == arm64-v8a || $abi == x86_64 ) ]]; then
+   llvm-strip -o "$out/lib/$abi/libnagi_${engine}_vk.so" "build/$abi/$engine-vk/libnagi_${engine}_vk.so"
+  fi
  done
 }
 build_native x86_64-linux-android x86_64-linux-android x86_64

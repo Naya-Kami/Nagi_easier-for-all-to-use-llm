@@ -1,3 +1,4 @@
+#include "compute.h"
 #include "image_options.h"
 #include "protocol.h"
 
@@ -35,7 +36,11 @@ static void updateProgress(const sd_generation_progress_t* info, void*) {
     fflush(stdout);
 }
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && !std::strcmp(argv[1], "--devices")) return nagiListGpus();
+    if (argc == 2 && !std::strcmp(argv[1], "--probe")) {
+        return nagiProbeGpu();
+    }
     nagiBinaryStdio();
     vector<NagiJobField> fields;
     if (!readJobFields(cin, fields)) return 1;
@@ -98,6 +103,10 @@ int main() {
         using Option = unique_ptr<sd_opt_t, decltype(&sd_opt_free)>;
         Option model(sd_ctx_opt_create(), sd_opt_free),
             gen(sd_img_gen_opt_create(), sd_opt_free);
+        auto device = nagiSelectDevice(nagiComputeMode());
+        nagiReportDevice(device);
+        if (!model || sd_opt_set_string(model.get(), "backend", device.backend()) ||
+            sd_opt_set_string(model.get(), "params_backend", device.backend())) return 2;
         if (!picture.configure(model.get(), gen.get(), inputs)) return 2;
 
         unsigned threads = max(1u, min(8u, thread::hardware_concurrency()));

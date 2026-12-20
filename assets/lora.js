@@ -35,7 +35,14 @@ function loraLink(kind) {
     '</button>'
   );
 }
+// Preserve unsaved fields, listeners and scroll position across child sheets.
+function parkStudio() {
+  if (mode !== 'settings') return;
+  parkedSettings = { nodes: document.createDocumentFragment(), y: $('settingsScroll').scrollTop };
+  while (panel.firstChild) parkedSettings.nodes.appendChild(panel.firstChild);
+}
 function restoreStudio() {
+  if (mode === 'hardware') stopHardware();
   if (!parkedSettings) return;
   const parked = parkedSettings;
   resetLoraNavigation();
@@ -69,10 +76,7 @@ function backLora() {
 }
 function openLora(kind) {
   loraOrigin = mode;
-  if (mode === 'settings') {
-    parkedSettings = { nodes: document.createDocumentFragment(), y: $('settingsScroll').scrollTop };
-    while (panel.firstChild) parkedSettings.nodes.appendChild(panel.firstChild);
-  }
+  parkStudio();
   loraType =
     kind ||
     (state.models.some((m) => m.type === 'image') || state.loras.some((m) => m.type === 'image')

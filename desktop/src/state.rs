@@ -1,4 +1,4 @@
-use crate::{download, inference, inspect, platform};
+use crate::{download, hardware, inference, inspect, platform};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -253,7 +253,7 @@ impl AppState {
                 "bytes": bytes,
                 "free": free,
                 "reserve": download::RESERVE,
-                "ram": platform::total_ram(),
+                "ram": hardware::total_ram(),
             });
         }
         if op == "storage" {
@@ -365,6 +365,12 @@ impl AppState {
             .ok_or_else(|| "操作を完了できませんでした。".to_string())?
             .to_string();
 
+        if op == "hardware" {
+            return Ok(hardware::models(&self.exe_dir));
+        }
+        if op == "memory" {
+            return Ok(hardware::memory());
+        }
         if op == "bgStatus" {
             return Ok(self.status_json());
         }

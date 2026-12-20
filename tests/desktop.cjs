@@ -159,6 +159,17 @@ async function test() {
     await click('#chatButtons [data-act=new]');
     await click('[data-act=begin][data-id="' + chat + '"]');
 
+    await click('.composer [data-act=settings]');
+    await page.selectOption('#compute', 'discrete');
+    await click('[data-act=saveSettings]');
+    await page.locator('#panel').waitFor({ state: 'hidden' });
+    assert.equal(core([{ op: 'load' }]).compute, 'discrete');
+    await click('.composer [data-act=settings]');
+    assert.equal(await page.inputValue('#compute'), 'discrete');
+    await click('[data-act=resetSettings]');
+    assert.equal(await page.inputValue('#compute'), 'auto');
+    await page.keyboard.press('Escape');
+
     const id = randomUUID();
     await page.route('**/api/perform', (route) => {
       const cmd = JSON.parse(route.request().postDataJSON().raw);
@@ -172,6 +183,13 @@ async function test() {
     await page.waitForSelector('#sidebar [aria-current=true]:has-text("送信テスト")');
     await focus('input');
     await click('#sidebar [data-act=open]:has-text("会話 20")');
+    assert(await page.isVisible('#progress'));
+    await click('.actions [data-act=hardware]');
+    await page.waitForSelector('#ramBar:visible');
+    await page.waitForFunction(() => document.querySelector('#cpuModel').textContent !== '確認中…');
+    assert.match(await page.textContent('#ramTotal'), /GiB/);
+    assert.match(await page.textContent('#ramPercent'), /^\d+%$/);
+    await page.keyboard.press('Escape');
     assert(await page.isVisible('#progress'));
     const done = core([{ op: 'finish', id, reply: '完了', status: 'done' }]);
     await page.evaluate((v) => window.done(JSON.stringify(v)), done);

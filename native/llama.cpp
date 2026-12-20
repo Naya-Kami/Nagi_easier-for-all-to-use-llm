@@ -1,3 +1,4 @@
+#include "compute.h"
 #include <llama.h>
 #include "adapters.h"
 
@@ -12,11 +13,12 @@ using namespace std;
 
 static int generate(const string& file, const vector<string>& turns, int budget,
                     function<void(const char*, int)> emit, function<void(int, int)> progress = {},
-                    const NagiAdapters& adapters = {}) {
+                    const NagiAdapters& adapters = {}, NagiDevice device = {}) {
     llama_log_set([](ggml_log_level, const char*, void*) {}, nullptr);
     llama_backend_init();
     auto mp = llama_model_default_params();
-    mp.n_gpu_layers = 0;
+    mp.devices = device.devices;
+    mp.n_gpu_layers = device.devices[0] ? -1 : 0;
     mp.load_mode = LLAMA_LOAD_MODE_MMAP;
     unique_ptr<llama_model, decltype(&llama_model_free)> model(
         llama_model_load_from_file(file.c_str(), mp), llama_model_free);
@@ -148,6 +150,8 @@ extern "C" JNIEXPORT jint JNICALL Java_jp_nagi_chat_Inference_chat(JNIEnv* env, 
         }
         auto prefill = env->GetMethodID(env->GetObjectClass(me), "prefill", "(II)V");
         auto method = env->GetMethodID(env->GetObjectClass(me), "piece", "([B)V");
+        auto device = nagiSelectDevice(nagiComputeMode());
+        nagiReportDevice(env, me, device);
         return generate(
             name, turns, budget,
             [&](const char* data, int n) {
@@ -156,7 +160,7 @@ extern "C" JNIEXPORT jint JNICALL Java_jp_nagi_chat_Inference_chat(JNIEnv* env, 
                 env->CallVoidMethod(me, method, b);
                 env->DeleteLocalRef(b);
             },
-            [&](int done, int total) { env->CallVoidMethod(me, prefill, done, total); }, adapters);
+            [&](int done, int total) { env->CallVoidMethod(me, prefill, done, total); }, adapters, device);
     } catch (...) {
         return 3;
     }

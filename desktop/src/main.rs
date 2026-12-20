@@ -1,6 +1,7 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 mod download;
+mod hardware;
 mod inference;
 mod inspect;
 mod platform;
@@ -25,6 +26,7 @@ fn embedded_asset(name: &str) -> Option<(&'static str, &'static [u8])> {
         "app.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/app.js"))),
         "images.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/images.js"))),
         "transfers.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/transfers.js"))),
+        "hardware.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/hardware.js"))),
         "studio.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/studio.js"))),
         "lora.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/lora.js"))),
         "style.css" => Some(("text/css; charset=utf-8", include_bytes!("../../assets/style.css"))),

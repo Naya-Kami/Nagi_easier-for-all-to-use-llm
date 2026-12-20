@@ -1145,3 +1145,113 @@
   overflow-wrap: break-word;
   word-break: break-word;
 }
+
+.hardwareLink {
+  width: 100%;
+  padding: 0 12px;
+  background: var(--shade);
+  color: var(--jade);
+  font-size: 14px;
+}
+.hardwareLink b {
+  white-space: nowrap;
+}
+.hardwareLink span {
+  margin-left: auto;
+  text-align: right;
+  font-size: 12px;
+  color: var(--muted);
+}
+.hardwareLink svg:first-child {
+  width: 18px;
+  margin-right: 7px;
+}
+.hardwareLink svg:last-child {
+  width: 15px;
+  margin-left: 5px;
+}
+#hardwareInfo {
+  padding-top: 8px;
+}
+.ramCard {
+  border-radius: 18px;
+  background: #eff8f5;
+  padding: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.ramHead,
+.ramNumbers {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.ramHead h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.ramHead span,
+#ramAvailable {
+  font-size: 12px;
+  color: #486a65;
+}
+.ramNumbers {
+  margin-top: 8px;
+  color: var(--muted);
+}
+.ramNumbers strong {
+  color: var(--ink);
+  font-size: 25px;
+}
+.ramNumbers b {
+  font-size: 18px;
+  color: var(--jade);
+}
+#ramBar {
+  display: block;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  width: 100%;
+  height: 8px;
+  margin: 9px 0;
+  background: #d4eae3;
+  accent-color: var(--jade);
+}
+#ramBar::-webkit-progress-bar {
+  background: #d4eae3;
+}
+#ramBar::-webkit-progress-value {
+  background: var(--jade);
+  border-radius: 8px;
+}
+.deviceModels {
+  margin: 6px 0 0;
+}
+.deviceModels dt {
+  color: var(--muted);
+  font-size: 13px;
+  padding-top: 12px;
+}
+.deviceModels dd {
+  margin: 2px 0 0;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 12px;
+  font-weight: 600;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+#gpuModels div + div {
+  margin-top: 6px;
+}
+#gpuModels span {
+  display: inline-block;
+  margin-right: 8px;
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 12px;
+  color: #066b60;
+  background: var(--light);
+}

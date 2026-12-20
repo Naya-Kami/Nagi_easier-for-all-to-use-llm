@@ -226,6 +226,14 @@ public final class Main extends Activity {
         try {
             JSONObject a = new JSONObject(raw);
             String op = a.getString("op");
+            if ("hardware".equals(op)) {
+                new Thread(() -> respond(n, HardwareInfo.models()), "NagiHardware").start();
+                return;
+            }
+            if ("memory".equals(op)) {
+                respond(n, HardwareInfo.memory(this));
+                return;
+            }
             if ("bgStatus".equals(op)) {
                 BackgroundState.disk.execute(() -> {
                     BackgroundState.commitPendingResults(getApplicationContext());

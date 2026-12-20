@@ -278,6 +278,12 @@ function settings(kind, entry) {
       <div class="settingTitle"><h3 id="computeTitle">生成に使う機器</h3><span>全モデル共通</span></div>
       <div id="compute" role="radiogroup" aria-labelledby="computeTitle" aria-describedby="computeHint"></div>
       <p class="hint" id="computeHint" role="status">使える機器を確認中…</p>
+      <label class="computeChoice performanceChoice">
+        <input id="highPerformance" type="checkbox" role="switch" aria-labelledby="performanceTitle" aria-describedby="performanceHint">
+        <span><b id="performanceTitle">性能を優先</b>
+          <small id="performanceHint">使えるCPUコアを活用し、長文をまとめて処理します。発熱や電池消費が増えます。</small>
+          <i aria-hidden="true"></i></span>
+      </label>
       <button class="hardwareLink" data-act="hardware" aria-haspopup="dialog">
         ${icon('chip')}<b>端末情報</b><span>CPU・GPU・メモリ</span>${icon('next')}
       </button>
@@ -356,6 +362,7 @@ function settings(kind, entry) {
     </div>`,
   );
   setupCompute(state.compute || 'auto');
+  $('highPerformance').checked = state.highPerformance === true;
   settingsSection(picture);
   populateImage(entry ? entry.imageSettings : effectiveImageSettings(model));
   $('pixelPreset').onchange = () => {
@@ -591,7 +598,12 @@ async function saveStudio() {
   const perModel = !!(model && (model.imageSettings || ($('savePerModel') && $('savePerModel').checked)));
   locked = true;
   try {
-    const payload = { compute: $('compute').dataset.choice, budget: +$('budget').value, imageSettings: o };
+    const payload = {
+      compute: $('compute').dataset.choice,
+      highPerformance: $('highPerformance').checked,
+      budget: +$('budget').value,
+      imageSettings: o,
+    };
     if (perModel) payload.modelId = model.id;
     const v = await call('settings', payload);
     const source = reuseEntry;
@@ -726,6 +738,7 @@ async function studioAction(act, id) {
       refreshStudio();
       break;
     case 'resetSettings':
+      $('highPerformance').checked = false;
       $('compute').querySelector('input[value="auto"]').click();
       if ($('imagePanel').hidden) $('budget').value = '512';
       else {

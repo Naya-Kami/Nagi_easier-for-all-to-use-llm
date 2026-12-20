@@ -1,5 +1,5 @@
 #include "compute.h"
-#include <llama.h>
+#include "llama_options.h"
 #include "adapters.h"
 
 #include <algorithm>
@@ -7,7 +7,6 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include <thread>
 #include <vector>
 using namespace std;
 
@@ -26,9 +25,6 @@ static int generate(const string& file, const vector<string>& turns, int budget,
     auto* vocab = llama_model_get_vocab(model.get());
     auto cp = llama_context_default_params();
     cp.n_ctx = min(2048, llama_model_n_ctx_train(model.get()));
-    cp.n_batch = 128;
-    cp.n_ubatch = 128;
-    cp.n_threads = cp.n_threads_batch = max(1u, min(4u, thread::hardware_concurrency()));
     if (cp.n_ctx < 256 || turns.empty()) return 1;
     const char* tmpl = llama_model_chat_template(model.get(), nullptr);
     string arch(128, 0);
@@ -86,8 +82,8 @@ static int generate(const string& file, const vector<string>& turns, int budget,
             return 1;
         break;
     }
-    unique_ptr<llama_context, decltype(&llama_free)> ctx(llama_init_from_model(model.get(), cp),
-                                                         llama_free);
+    unique_ptr<llama_context, decltype(&llama_free)> ctx(
+        nagiCreateContext(model.get(), cp, device.devices[0], tokens.size()), llama_free);
     if (!ctx) return 3;
     // Adapter lifetime belongs to the model. A failed attachment must never
     // silently fall through to an unadapted reply.

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="1.5.5"
+VERSION="1.5.6"
 export ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/linux-x86_64"
 PKG_NAME="Nagi-${VERSION}-linux-x86_64"
@@ -85,7 +85,7 @@ EOF
 chmod 755 "$STAGE/install-desktop.sh"
 
 cat > "$STAGE/README.txt" <<'EOF'
-Nagi 1.5.5 for Linux (x86_64)
+Nagi 1.5.6 for Linux (x86_64)
 
 AVX2対応のx86_64 CPUが必要です。旧版が常駐している場合は「モデル管理」→「Nagiを終了」で終了してから起動してください。
 
@@ -100,6 +100,7 @@ AVX2対応のx86_64 CPUが必要です。旧版が常駐している場合は「
 【生成に使う機器とメモリ】
 - 「生成設定」→「生成に使う機器」で「自動で選ぶ」か、一覧にあるGPU・CPUのいずれか1つを選び、設定を保存します。
 - GPUでの生成にはVulkan版の推論エンジンと、Vulkan 1.2以降に対応するドライバーが必要です。GPUが使えない場合は「CPUのみ」を選択してください。
+- 「性能を優先」をオンにすると、使えるCPUスレッドを活用し、メモリに余裕があるときは長文をまとめて処理します。発熱や消費電力が増える場合があります。
 - 「端末情報」で各機種名と端末全体のメモリ使用量を確認できます。生成中は返答欄からも開けます。
 
 【モデルの登録とファイル選択について】

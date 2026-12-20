@@ -94,7 +94,7 @@ fn view(state: &Value) -> Value {
         .ok()
         .map(|i| &state["chats"][i]);
     json!({"models":models,"loras":state["loras"],"active":state["active"],"chat":chat,"budget":state["budget"],
-           "compute":compute_mode(state).unwrap_or("auto"),
+           "compute":compute_mode(state).unwrap_or("auto"),"highPerformance":state["highPerformance"] == true,
            "imageFormats":image_formats::catalog(),
            "imageComponents":image_formats::component_catalog(),
            "resolution":state["resolution"],"imageSettings":state["imageSettings"],"shortcuts":shortcuts(state)})
@@ -133,7 +133,8 @@ fn job(model: &Value, chat: &Value, st: &Value) -> Value {
         messages.reverse();
     }
     json!({"model":model["id"],"loras":model["loras"].as_array().cloned().unwrap_or_default(),"turns":messages,"image":model["type"]=="image","budget":st["budget"],
-           "compute":compute_mode(st).unwrap_or("auto"),"imageSettings":entries.last().unwrap()["imageSettings"]})
+           "compute":compute_mode(st).unwrap_or("auto"),"highPerformance":st["highPerformance"] == true,
+           "imageSettings":entries.last().unwrap()["imageSettings"]})
 }
 fn safe_id(id: &str) -> bool {
     id.len() == 36 && id.bytes().all(|c| c.is_ascii_hexdigit() || c == b'-')
@@ -244,6 +245,12 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
                     return Err("処理デバイスを選んでください。");
                 }
                 st["compute"] = mode.clone();
+            }
+            if let Some(value) = a.get("highPerformance") {
+                if !value.is_boolean() {
+                    return Err("設定値をご確認ください。");
+                }
+                st["highPerformance"] = value.clone();
             }
             let target_model = s(a, "modelId");
             if a["clearModelSettings"] == true {

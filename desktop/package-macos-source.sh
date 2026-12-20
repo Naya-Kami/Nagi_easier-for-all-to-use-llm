@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="1.5.5"
+VERSION="1.5.6"
 PKG_NAME="Nagi-${VERSION}-macos-source"
 OUT_DIR="$ROOT/build/release/macos"
 STAGE="$OUT_DIR/$PKG_NAME"
@@ -44,7 +44,7 @@ EOF
 chmod 755 "$STAGE/build-macos-app.sh"
 
 cat > "$GUIDE" <<'EOF'
-Nagi 1.5.5 for macOS（Apple Silicon / Intel Mac 向けビルドキット）
+Nagi 1.5.6 for macOS（Apple Silicon / Intel Mac 向けビルドキット）
 
 このフォルダには、Mac 上で Metal GPU 対応の `Nagi.app` を 1 コマンドで作成できるソース一式が入っています。
 （Linux ビルド環境には Apple の macOS SDK が含まれないため、Mac 実機上でビルドしてください。）
@@ -58,17 +58,18 @@ Nagi 1.5.5 for macOS（Apple Silicon / Intel Mac 向けビルドキット）
    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
 【Nagi.app の作成手順】
-1. `Nagi-1.5.5-macos-source.tar.gz` を展開し、そのフォルダへ移動します:
-   tar -xzf Nagi-1.5.5-macos-source.tar.gz
-   cd Nagi-1.5.5-macos-source
+1. `Nagi-1.5.6-macos-source.tar.gz` を展開し、そのフォルダへ移動します:
+   tar -xzf Nagi-1.5.6-macos-source.tar.gz
+   cd Nagi-1.5.6-macos-source
 2. ビルドスクリプトを実行します:
    ./build-macos-app.sh
 3. 完了すると以下にアプリと ZIP が生成されます:
    - `build/release/macos/Nagi.app`
-   - `build/release/macos/Nagi-1.5.5-macos-<arm64 または x86_64>.zip`
+   - `build/release/macos/Nagi-1.5.6-macos-<arm64 または x86_64>.zip`
 
 【生成に使う機器とメモリ】
 「生成設定」→「生成に使う機器」で「自動で選ぶ」か、一覧にある機器を選びます。Apple Silicon の GPU は「内蔵GPU」です。Metal ではシステム既定の GPU を使います。
+「性能を優先」をオンにすると、使えるCPUスレッドを活用し、メモリに余裕があるときは長文をまとめて処理します。発熱や消費電力が増える場合があります。
 「端末情報」で機種名と端末全体のメモリ使用量を確認できます。生成中は返答欄からも開けます。
 
 【起動方法】

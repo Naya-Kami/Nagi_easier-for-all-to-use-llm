@@ -77,6 +77,31 @@ fn select_worker(
     find_worker(exe_dir, base)
 }
 
+// Keep the CPU budget and memory estimate local to this one worker.
+fn worker_command(path: &Path, mode: &str, job: &Value, model: &Path) -> Command {
+    let mut cmd = Command::new(path);
+    platform::no_window(&mut cmd);
+    let boost = job["highPerformance"] == true;
+    let threads = if boost {
+        std::thread::available_parallelism().map_or(0, |n| n.get())
+    } else {
+        0
+    };
+    let room_mib = if boost && job["image"] != true {
+        let available = crate::hardware::memory()["available"].as_u64().unwrap_or(0);
+        model.metadata().map_or(0, |m| available.saturating_sub(m.len()) >> 20)
+    } else {
+        0
+    };
+    cmd.env("NAGI_COMPUTE", mode)
+        .env("NAGI_PERFORMANCE_THREADS", threads.to_string())
+        .env("NAGI_HEADROOM_MIB", room_mib.to_string())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    cmd
+}
+
 fn device_status(line: &str) -> Option<&'static str> {
     match line.trim_end() {
         "D cpu" => Some("モデルを読み込み中（CPU）"),
@@ -228,13 +253,7 @@ pub fn run_job<S, D>(
             .unwrap_or("");
         let out_path = data_dir.join(format!("{entry_id}.img"));
 
-        let mut cmd = Command::new(&worker);
-        platform::no_window(&mut cmd);
-        cmd.env("NAGI_COMPUTE", mode)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null());
-
+        let mut cmd = worker_command(&worker, mode, &job, &model_file);
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(_) => {
@@ -379,13 +398,7 @@ pub fn run_job<S, D>(
         }
     };
 
-    let mut cmd = Command::new(&worker);
-    platform::no_window(&mut cmd);
-    cmd.env("NAGI_COMPUTE", mode)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null());
-
+    let mut cmd = worker_command(&worker, mode, &job, &model_file);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(_) => {

@@ -17,7 +17,6 @@
 #include <iostream>
 #include <memory>
 #include <string>
-#include <thread>
 #include <vector>
 
 using namespace std;
@@ -108,9 +107,6 @@ int main(int argc, char** argv) {
         if (!model || sd_opt_set_string(model.get(), "backend", device.backend()) ||
             sd_opt_set_string(model.get(), "params_backend", device.backend())) return 2;
         if (!picture.configure(model.get(), gen.get(), inputs)) return 2;
-
-        unsigned threads = max(1u, min(8u, thread::hardware_concurrency()));
-        if (sd_opt_set_int(model.get(), "n_threads", threads)) return 2;
 
         sd_ctx_t* raw = nullptr;
         if (sd_ctx_create(model.get(), &raw) != SD_STATUS_OK || !raw) return 3;

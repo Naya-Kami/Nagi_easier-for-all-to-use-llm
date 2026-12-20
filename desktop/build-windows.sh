@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="1.5.5"
+VERSION="1.5.6"
 export ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/win-x86_64"
 PKG_NAME="Nagi-${VERSION}-windows-x86_64"
@@ -112,7 +112,7 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
 with open(sys.argv[2], "w", encoding="utf-8") as f:
     f.write(lic)
 
-readme = """Nagi 1.5.5 for Windows (x86_64)
+readme = """Nagi 1.5.6 for Windows (x86_64)
 
 AVX2対応のx86_64 CPUが必要です。旧版が常駐している場合は「モデル管理」→「Nagiを終了」で終了してから起動してください。
 
@@ -130,6 +130,7 @@ https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/
 【特徴】
 - 「生成設定」→「生成に使う機器」で「自動で選ぶ」か、一覧にあるGPU・CPUのいずれか1つを選び、設定を保存します。
 - GPUでの生成にはVulkan版の推論エンジンと、Vulkan 1.2以降に対応するドライバーが必要です。
+- 「性能を優先」をオンにすると、使えるCPUスレッドを活用し、メモリに余裕があるときは長文をまとめて処理します。発熱や消費電力が増える場合があります。
 - 「端末情報」で各機種名と端末全体のメモリ使用量を確認できます。生成中は返答欄からも開けます。
 - 初回起動時に Qwen3.5 4B（約 2.7 GB）をアプリ内からダウンロードするか、手元の `.gguf` / 画像用 `.safetensors` を登録して使えます。
 - 対応画像方式: SD 1.5 / SD 2.x / SDXL / SD 3 / SD 3.5 / FLUX.1 / FLUX.2 Klein / Z-Image / Chroma / Anima / Qwen-Image

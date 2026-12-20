@@ -133,9 +133,10 @@ fn model_boundaries_and_cleanup() {
     a.run(json!({"op":"register","name":"画像","type":"image","id":id(8),"size":100}));
     let model = a.0.join(format!("{}.model", id(8)));
     fs::write(&model, "data").unwrap();
-    a.run(json!({"op":"settings","resolution":256,"budget":512,"compute":"integrated"}));
+    a.run(json!({"op":"settings","resolution":256,"budget":512,"compute":"integrated","highPerformance":true}));
     let v = a.send(2, "sunrise");
     assert_eq!(v["job"]["compute"], "integrated");
+    assert_eq!(v["job"]["highPerformance"], true);
     assert_eq!(v["job"]["turns"], json!(["sunrise"]));
     assert_eq!(v["job"]["image"], true);
     let image = a.0.join(format!("{}.img", id(2)));
@@ -155,6 +156,9 @@ fn model_boundaries_and_cleanup() {
 fn compute_preference() {
     let a = app();
     assert_eq!(a.run(json!({"op":"load"}))["compute"], "auto");
+    assert_eq!(a.run(json!({"op":"load"}))["highPerformance"], false);
+    assert!(execute(&a.0, json!({"op":"settings","resolution":256,"budget":512,"highPerformance":1})).is_err());
+    a.run(json!({"op":"settings","resolution":256,"budget":512,"highPerformance":true}));
     for mode in ["integrated", "cpu", "auto", "discrete"] {
         let view = a.run(json!({"op":"settings","resolution":256,"budget":512,"compute":mode}));
         assert_eq!(view["compute"], mode);
@@ -164,12 +168,16 @@ fn compute_preference() {
         assert!(execute(&a.0, json!({"op":"settings","resolution":256,"budget":512,"compute":bad})).is_err());
     }
     a.run(json!({"op":"settings","resolution":256,"budget":512}));
-    assert_eq!(a.send(10, "OK")["job"]["compute"], "discrete");
+    let sent = a.send(10, "OK");
+    assert_eq!(sent["job"]["compute"], "discrete");
+    assert_eq!(sent["job"]["highPerformance"], true);
     a.run(json!({"op":"finish","id":id(10),"reply":"ok","status":"done"}));
     let selected = "discrete:1:GPU Test";
-    a.run(json!({"op":"settings","budget":256,"resolution":256,"compute":selected}));
+    a.run(json!({"op":"settings","budget":256,"resolution":256,"compute":selected,"highPerformance":false}));
     assert_eq!(a.run(json!({"op":"load"}))["compute"], selected);
-    assert_eq!(a.send(11, "OK")["job"]["compute"], selected);
+    let sent = a.send(11, "OK");
+    assert_eq!(sent["job"]["compute"], selected);
+    assert_eq!(sent["job"]["highPerformance"], false);
 }
 #[test]
 fn validation() {

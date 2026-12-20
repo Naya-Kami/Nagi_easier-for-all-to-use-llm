@@ -176,6 +176,8 @@ async function test() {
     assert.deepEqual(await page.locator('#compute b').allTextContents(),
       ['自動で選ぶ', 'Intel Iris Xe', 'RTX 4060', 'RTX 4060', 'Test CPU']);
     assert.match(await page.textContent('#computeHint'), /RTX 4060/);
+    assert.equal(await page.isChecked('#highPerformance'), false);
+    await page.check('#highPerformance');
     const device = 'discrete:1:RTX 4060';
     await page.check('#compute input[value="' + device + '"]');
     assert.equal(await page.locator('#compute input:checked').count(), 1);
@@ -184,7 +186,9 @@ async function test() {
     assert.equal(core([{ op: 'load' }]).compute, device);
     await click('.composer [data-act=settings]');
     assert.equal(await page.inputValue('#compute input:checked'), device);
+    assert.equal(await page.isChecked('#highPerformance'), true);
     await click('[data-act=resetSettings]');
+    assert.equal(await page.isChecked('#highPerformance'), false);
     assert.equal(await page.inputValue('#compute input:checked'), 'auto');
     await page.keyboard.press('Escape');
     devices.length = 0;

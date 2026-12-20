@@ -177,6 +177,8 @@ async function main() {
         ['自動で選ぶ', 'Adreno (TM) 750', 'Qualcomm Snapdragon 8 Gen 3']);
     assert.match(await page.textContent('#computeHint'), /Adreno/);
     assert.equal(await page.locator('#compute input:checked').count(), 1);
+    assert.equal(await page.isChecked('#highPerformance'), false);
+    await page.check('#highPerformance');
     await shot('Image-Settings');
     await layouts('settings');
     assert.equal(memoryReads, 0);
@@ -318,6 +320,7 @@ async function main() {
     await page.waitForSelector('[data-act="begin"]');
     const saved = await dispatch({ op: 'load' });
     assert.equal(saved.compute, 'integrated');
+    assert.equal(saved.highPerformance, true);
     assert.equal(saved.budget, 1024);
     assert.deepEqual(saved.imageSettings, {
       width: 649,
@@ -333,7 +336,9 @@ async function main() {
     await click('picture');
     assert(await page.isVisible('#manualSize'));
     await shot('Custom');
+    assert.equal(await page.isChecked('#highPerformance'), true);
     await click('resetSettings');
+    assert.equal(await page.isChecked('#highPerformance'), false);
     await click('close');
     assert.equal((await dispatch({ op: 'load' })).imageSettings.width, 649);
     await click('addImage');

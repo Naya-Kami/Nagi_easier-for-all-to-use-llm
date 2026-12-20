@@ -1,5 +1,6 @@
 // Test the selection policy against the same ggml declarations as each engine.
 #include "compute.h"
+#include "performance.h"
 #include <cassert>
 #include <vector>
 
@@ -25,6 +26,16 @@ static void check(const char* mode, ggml_backend_dev_t expected) {
 }
 
 int main() {
+    assert(nagiThreadCount(0, 0) == 1);
+    assert(nagiThreadCount(24, 0) == 8);
+    assert(nagiThreadCount(24, 16) == 16);
+    assert(nagiThreadCount(8, 24) == 8);
+    assert(nagiThreadCount(4096, 4096) == GGML_MAX_N_THREADS);
+    assert(nagiPromptBatch(128, 8192) == 128);
+    assert(nagiPromptBatch(600, 1023) == 128);
+    assert(nagiPromptBatch(129, 4096) == 256);
+    assert(nagiPromptBatch(512, 1024) == 256);
+    assert(nagiPromptBatch(512, 2048) == 512);
     ggml_backend_device cpu{GGML_BACKEND_DEVICE_TYPE_CPU, "CPU"};
     ggml_backend_device integrated{GGML_BACKEND_DEVICE_TYPE_IGPU, "Vulkan0"};
     ggml_backend_device discrete{GGML_BACKEND_DEVICE_TYPE_GPU, "Vulkan1"};

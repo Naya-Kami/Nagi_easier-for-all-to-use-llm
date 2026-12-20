@@ -1149,7 +1149,8 @@
   word-break: break-word;
 }
 
-#compute {
+#compute,
+.performanceChoice {
   border: 1px solid var(--line);
   border-radius: 15px;
   overflow: hidden;
@@ -1158,6 +1159,10 @@
   margin: 0;
   position: relative;
   cursor: pointer;
+}
+.performanceChoice {
+  display: block;
+  margin-bottom: 10px;
 }
 .computeChoice + .computeChoice {
   border-top: 1px solid var(--line);

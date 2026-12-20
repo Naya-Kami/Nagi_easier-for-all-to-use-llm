@@ -1,5 +1,6 @@
 package jp.nagi.chat;
 
+import android.app.ActivityManager;
 import android.app.Notification;
 import android.app.PendingIntent;
 import android.app.Service;
@@ -340,6 +341,28 @@ public final class Inference extends Service {
         return file;
     }
 
+    private void configurePerformance(JSONObject job, File file) throws android.system.ErrnoException {
+        int threads = 0;
+        long roomMiB = 0;
+        if (job.optBoolean("highPerformance", false)) {
+            try {
+                ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+                getSystemService(ActivityManager.class).getMemoryInfo(info);
+                boolean hot = Build.VERSION.SDK_INT >= 29 &&
+                    getSystemService(PowerManager.class).getCurrentThermalStatus() >=
+                        PowerManager.THERMAL_STATUS_SEVERE;
+                if (!hot && !info.lowMemory) {
+                    threads = Runtime.getRuntime().availableProcessors();
+                    roomMiB = Math.max(0L, info.availMem - file.length()) >> 20;
+                }
+            } catch (RuntimeException ignored) {
+                // Use normal limits if this device cannot report its status.
+            }
+        }
+        android.system.Os.setenv("NAGI_PERFORMANCE_THREADS", Integer.toString(threads), true);
+        android.system.Os.setenv("NAGI_HEADROOM_MIB", Long.toString(roomMiB), true);
+    }
+
     // The service process exits after one job, so both native engines can read
     // the same preference without keeping state in the activity.
     private void loadEngine(String library, JSONObject job) throws android.system.ErrnoException {
@@ -390,6 +413,7 @@ public final class Inference extends Service {
                 weights[i] = (float) ref.getDouble("weight");
             }
             notifyUi(1, refs.length() > 0 ? "モデルとLoRAを読み込み中" : "モデルを読み込み中");
+            configurePerformance(job, file);
             if (job.getBoolean("image")) {
                 if (!"stable-diffusion.cpp".equals(job.optString("imageBackend"))) {
                     notifyUi(5, "この画像生成エンジンは利用できません。");

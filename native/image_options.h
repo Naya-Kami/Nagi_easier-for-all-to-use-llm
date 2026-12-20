@@ -1,13 +1,13 @@
 #pragma once
 #include <stable-diffusion.h>
 #include "adapters.h"
+#include "performance.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <memory>
 #include <string>
-#include <thread>
 #include <vector>
 
 // Role and engine-option mapping comes from the image format registry in Rust.
@@ -56,11 +56,10 @@ struct NagiPicture {
         }
         if (!loras.empty() && sd_opt_set_loras(gen,"loras",loras.data(),loras.size())) return false;
         int w = aligned(width), h = aligned(height);
-        unsigned threads = std::max(1u, std::min(4u, std::thread::hardware_concurrency()));
         // Avoid materializing the full attention matrix and full-size VAE for
         // larger canvases. Leave the engine defaults intact for small images.
         bool large = w * h > 512 * 512;
-        return !(sd_opt_set_int(model, "n_threads", threads) ||
+        return !(sd_opt_set_int(model, "n_threads", nagiThreads()) ||
                  sd_opt_set_bool(model, "enable_mmap", true) ||
                  (large && sd_opt_set_bool(model, "diffusion_flash_attn", true)) ||
                  (large && sd_opt_set_bool(gen, "vae_tiling.enabled", true)) ||

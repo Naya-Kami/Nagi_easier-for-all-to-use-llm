@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="1.5.3"
-ENGINES="${ENGINES:-$ROOT/build/engines-src}"
+VERSION="1.5.4"
+export ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/linux-x86_64"
 PKG_NAME="Nagi-${VERSION}-linux-x86_64"
 STAGE_PARENT="$ROOT/build/release/linux"
@@ -26,14 +26,14 @@ for engine in llama sd; do
     vulkan=OFF
     if [[ $variant == vk ]]; then dir="$dir-vk"; vulkan=ON; fi
     cmake -S "$ROOT/desktop/native" -B "$dir" -G Ninja \
-      -DNAGI_VULKAN="$vulkan" -DENGINE="$engine" \
+      -DNAGI_VULKAN="$vulkan" -DENGINE="$engine" -DCMAKE_SKIP_RPATH=ON \
       -DENGINES="$ENGINES" \
       -DCMAKE_BUILD_TYPE=Release
     cmake --build "$dir" --target "nagi-$engine" -j"$JOBS"
   done
 done
 
-cargo build --release --manifest-path "$ROOT/desktop/Cargo.toml" --target-dir "$ROOT/target"
+cargo build --release --locked --manifest-path "$ROOT/desktop/Cargo.toml" --target-dir "$ROOT/target"
 
 rm -rf "$STAGE" "$ARCHIVE"
 mkdir -p "$STAGE"
@@ -85,7 +85,9 @@ EOF
 chmod 755 "$STAGE/install-desktop.sh"
 
 cat > "$STAGE/README.txt" <<'EOF'
-Nagi 1.5.3 for Linux (x86_64)
+Nagi 1.5.4 for Linux (x86_64)
+
+AVX2対応のx86_64 CPUが必要です。旧版が常駐している場合は「モデル管理」→「Nagiを終了」で終了してから起動してください。
 
 【起動方法】
 1. ターミナルまたはファイルマネージャから `./nagi` を実行します。
@@ -94,6 +96,11 @@ Nagi 1.5.3 for Linux (x86_64)
 2. アプリメニューに登録したい場合は `./install-desktop.sh` を実行してください。
 3. ウィンドウを閉じてもバックグラウンドで動作（生成・ダウンロード継続）します。もう一度 `./nagi` を起動すると画面を開き直せます。
 4. 完全に終了する場合は「モデル管理」→「Nagiを終了」、または `./nagi --quit` を実行してください（`--exit-on-close` で自動終了に切り替えられます）。
+
+【処理デバイスとメモリ】
+- 「生成設定」で自動、内蔵GPU、専用GPU、CPUのみを切り替えられます。
+- GPUでの生成にはVulkan版の推論エンジンと、Vulkan 1.2以降に対応するドライバーが必要です。GPUが使えない場合は「CPUのみ」を選択してください。
+- 「端末情報」で各機種名と端末全体のメモリ使用量を確認できます。生成中は返答欄からも開けます。
 
 【モデルの登録とファイル選択について】
 - Linux 版では OS のファイル選択ダイアログを開くために `zenity` または `kdialog` を使用します。
@@ -109,6 +116,7 @@ Nagi 1.5.3 for Linux (x86_64)
 - nagi         : 本体（ローカルサーバー＋ランチャー）
 - nagi-llama   : チャット推論エンジン（llama.cpp）
 - nagi-sd      : 画像生成エンジン（stable-diffusion.cpp）
+- nagi-llama-vk / nagi-sd-vk   Vulkan版の推論エンジン（GPU対応ビルドのみ）。
 - icon.svg     : アプリアイコン
 - LICENSE      : ライセンス表記（第三者ライセンスはアプリ設定内にも表示されます）
 EOF

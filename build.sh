@@ -57,7 +57,27 @@ aapt2 link -I "$ANDROID_JAR" --manifest "$manifest" -A assets -o "$out/base.apk"
 javac --release 8 -encoding UTF-8 -cp "$ANDROID_JAR" -d "$out/classes" "$out/BuildInfo.java" java/jp/nagi/chat/*.java
 jar cf "$out/classes.jar" -C "$out/classes" .
 d8 --min-api 28 --lib "$ANDROID_JAR" --output "$out/dex" "$out/classes.jar"
-(cd "$out"; zip -q -r base.apk lib; if [[ -f assets/qwen.gguf ]]; then zip -q -0 base.apk assets/qwen.gguf; fi; cd dex; zip -q ../base.apk classes.dex)
+(
+ cd "$out"
+ # A denser standard Deflate stream keeps the universal Lite APK below
+ # GitHub's per-file limit, including the CPU and Vulkan libraries.
+ if [[ -n ${APK_7Z:-} ]]; then
+  "$APK_7Z" a -tzip -mm=Deflate -mx=9 -mfb=258 -mpass=5 -bd base.apk lib
+ else
+  zip -q -r base.apk lib
+ fi
+ if [[ -f assets/qwen.gguf ]]; then zip -q -0 base.apk assets/qwen.gguf; fi
+ cd dex
+ zip -q ../base.apk classes.dex
+)
 zipalign -f -P 16 4 "$out/base.apk" "$out/aligned.apk"
-apksigner sign --ks "$KEYSTORE" --ks-pass env:STOREPASS --out "build/$name.apk" "$out/aligned.apk"
-apksigner verify --verbose "build/$name.apk"
+if [[ ${UNSIGNED:-0} == 1 ]]; then
+ apk="build/$name-unsigned.apk"
+ mv "$out/aligned.apk" "$apk"
+ zipalign -c -P 16 4 "$apk"
+ echo "Unsigned APK for signing: $apk"
+else
+ apk="build/$name.apk"
+ apksigner sign --ks "$KEYSTORE" --ks-pass env:STOREPASS --out "$apk" "$out/aligned.apk"
+ apksigner verify --verbose "$apk"
+fi

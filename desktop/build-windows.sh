@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="1.5.3"
-ENGINES="${ENGINES:-$ROOT/build/engines-src}"
+VERSION="1.5.4"
+export ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/win-x86_64"
 PKG_NAME="Nagi-${VERSION}-windows-x86_64"
 STAGE_PARENT="$ROOT/build/release/windows"
@@ -21,29 +21,33 @@ mkdir -p "$BUILD_DIR/llama" "$BUILD_DIR/sd"
 # Render 256x256 transparent PNG from desktop/icon.svg and wrap as PNG-in-ICO.
 ICON_PNG="$BUILD_DIR/nagi-256.png"
 ICON_ICO="$BUILD_DIR/nagi.ico"
-HTML_TMP="$BUILD_DIR/icon.html"
-cat > "$HTML_TMP" <<'EOF'
+if command -v inkscape >/dev/null 2>&1; then
+  inkscape "$ROOT/desktop/icon.svg" --export-area-page --export-width=256 --export-height=256 \
+    --export-filename="$ICON_PNG"
+else
+  HTML_TMP="$BUILD_DIR/icon.html"
+  cat > "$HTML_TMP" <<'EOF'
 <!doctype html>
 <html><body style="margin:0;background:transparent;width:256px;height:256px;overflow:hidden">
 <img src="icon.svg" width="256" height="256" style="display:block">
 </body></html>
 EOF
-cp "$ROOT/desktop/icon.svg" "$BUILD_DIR/icon.svg"
-
-CHROME_BIN=""
-for cand in "${CHROMIUM:-}" /usr/bin/google-chrome /usr/bin/chromium /usr/bin/chromium-browser; do
-  if [[ -n "$cand" && -x "$cand" ]]; then
-    CHROME_BIN="$cand"
-    break
+  cp "$ROOT/desktop/icon.svg" "$BUILD_DIR/icon.svg"
+  CHROME_BIN=""
+  for cand in "${CHROMIUM:-}" /usr/bin/google-chrome /usr/bin/chromium /usr/bin/chromium-browser; do
+    if [[ -n "$cand" && -x "$cand" ]]; then
+      CHROME_BIN="$cand"
+      break
+    fi
+  done
+  if [[ -z "$CHROME_BIN" ]]; then
+    echo "Install Inkscape or Chromium to render the Windows icon." >&2
+    exit 1
   fi
-done
-if [[ -z "$CHROME_BIN" ]]; then
-  echo "Chromium/Chrome not found to render Windows icon." >&2
-  exit 1
-fi
 
-"$CHROME_BIN" --headless --no-sandbox --disable-gpu --default-background-color=00000000 \
-  --window-size=256,256 --screenshot="$ICON_PNG" "file://$HTML_TMP" >/dev/null 2>&1
+  timeout 60 "$CHROME_BIN" --headless --no-sandbox --disable-gpu --default-background-color=00000000 \
+    --window-size=256,256 --screenshot="$ICON_PNG" "file://$HTML_TMP" >/dev/null
+fi
 
 python3 - "$ICON_PNG" "$ICON_ICO" <<'PY'
 import struct, sys
@@ -85,7 +89,7 @@ done
 CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
   NAGI_WIN_RES_OBJ="$BUILD_DIR/nagi.res.o" \
   RUSTFLAGS="-C link-arg=-static -C link-arg=-static-libgcc" \
-  cargo build --release --target x86_64-pc-windows-gnu --manifest-path "$ROOT/desktop/Cargo.toml" --target-dir "$ROOT/target"
+  cargo build --release --locked --target x86_64-pc-windows-gnu --manifest-path "$ROOT/desktop/Cargo.toml" --target-dir "$ROOT/target"
 
 rm -rf "$STAGE" "$ARCHIVE"
 mkdir -p "$STAGE"
@@ -108,7 +112,9 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
 with open(sys.argv[2], "w", encoding="utf-8") as f:
     f.write(lic)
 
-readme = """Nagi 1.5.3 for Windows (x86_64)
+readme = """Nagi 1.5.4 for Windows (x86_64)
+
+AVX2対応のx86_64 CPUが必要です。旧版が常駐している場合は「モデル管理」→「Nagiを終了」で終了してから起動してください。
 
 【起動方法】
 1. このフォルダごと任意の場所（デスクトップや `C:\\Apps\\Nagi` 等）へ展開してください。
@@ -118,10 +124,13 @@ readme = """Nagi 1.5.3 for Windows (x86_64)
 
 ※ Windows SmartScreen の警告が出た場合:
 未署名（個人ビルド）の実行ファイルのため「WindowsによってPCが保護されました」と表示されることがあります。
-「詳細情報」→「実行」で起動できます（SHA-256 チェックサムも同梱の案内から確認できます）。
+起動する前に、入手したZIPのSHA-256が配布ページに掲載された値と一致することを確認してください。
+https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/
 
 【特徴】
-- 追加の DLL・ランタイムのインストール不要（静的リンク済み）
+- 「生成設定」で自動、内蔵GPU、専用GPU、CPUのみを切り替えられます。
+- GPUでの生成にはVulkan版の推論エンジンと、Vulkan 1.2以降に対応するドライバーが必要です。
+- 「端末情報」で各機種名と端末全体のメモリ使用量を確認できます。生成中は返答欄からも開けます。
 - 初回起動時に Qwen3.5 4B（約 2.7 GB）をアプリ内からダウンロードするか、手元の `.gguf` / 画像用 `.safetensors` を登録して使えます。
 - 対応画像方式: SD 1.5 / SD 2.x / SDXL / SD 3 / SD 3.5 / FLUX.1 / FLUX.2 Klein / Z-Image / Chroma / Anima / Qwen-Image
 
@@ -133,6 +142,7 @@ readme = """Nagi 1.5.3 for Windows (x86_64)
 - Nagi.exe       : 本体（GUIランチャー＋ローカルサーバー）
 - nagi-llama.exe : チャット推論エンジン（llama.cpp）
 - nagi-sd.exe    : 画像生成エンジン（stable-diffusion.cpp）
+- nagi-llama-vk.exe / nagi-sd-vk.exe   Vulkan版の推論エンジン（GPU対応ビルドのみ）。
 - LICENSE.txt    : ライセンス表記
 """.replace("\n", "\r\n")
 with open(sys.argv[3], "w", encoding="utf-8") as f:

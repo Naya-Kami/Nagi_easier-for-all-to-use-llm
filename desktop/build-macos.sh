@@ -7,9 +7,9 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="1.5.3"
+VERSION="1.5.4"
 ARCH="$(uname -m)"
-ENGINES="${ENGINES:-$ROOT/build/engines-src}"
+export ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/macos-$ARCH"
 STAGE_PARENT="$ROOT/build/release/macos"
 APP_BUNDLE="$STAGE_PARENT/Nagi.app"
@@ -30,7 +30,7 @@ for engine in llama sd; do
   cmake --build "$BUILD_DIR/$engine" --target "nagi-$engine" -j"$JOBS"
 done
 
-cargo build --release --manifest-path "$ROOT/desktop/Cargo.toml" --target-dir "$ROOT/target"
+cargo build --release --locked --manifest-path "$ROOT/desktop/Cargo.toml" --target-dir "$ROOT/target"
 
 rm -rf "$APP_BUNDLE" "$ARCHIVE"
 mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
@@ -83,7 +83,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <key>CFBundleShortVersionString</key>
   <string>${VERSION}</string>
   <key>CFBundleVersion</key>
-  <string>7</string>
+  <string>11</string>
   <key>LSMinimumSystemVersion</key>
   <string>12.0</string>
   <key>NSHighResolutionCapable</key>

@@ -1,28 +1,34 @@
 # Nagi-easier-for-all-to-use
 
-**Nagi 1.5.3**（Android / Windows / Linux / macOS）
+**Nagi 1.5.4**（Android / Windows / Linux / macOS）
 
 Android 9以降の端末（API 28）およびデスクトップ環境を対象にしたオフラインのチャット・画像生成アプリです。4B版・デスクトップ版は初回モデル取得用にインターネット通信を行いますが、会話と画像生成は端末上で実行し、入力や履歴を外部に送信しません。写真や端末全体へのアクセス許可も不要です。
 
-## OS別ダウンロード（v1.5.3）
+## OS別ダウンロード（v1.5.4）
 
-ダウンロードページ: https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/
+**[Nagi ダウンロードページ](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/)**
+
+「生成設定」で内蔵GPU・専用GPU・CPUを切り替えられます。端末情報とメモリ使用量は生成中も確認できます。
 
 | OS | 配布ファイル | 使い方 |
 | --- | --- | --- |
-| **Android** | [Nagi-4B-1.5.3.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/android/Nagi-4B-1.5.3.apk) / [Nagi-Lite-1.5.3.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/android/Nagi-Lite-1.5.3.apk) | 署名済み・16 KB 整列済み
-| **Windows** (x86_64) | [Nagi-1.5.3-windows-x86_64.zip](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/windows/Nagi-1.5.3-windows-x86_64.zip) | 展開して `Nagi.exe` をダブルクリック（外部DLL不要） |
-| **Linux** (x86_64) | [Nagi-1.5.3-linux-x86_64.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/linux/Nagi-1.5.3-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（`./install-desktop.sh` でメニュー登録） |
-| **macOS** (Apple Silicon / Intel) | [Nagi-1.5.3-macos-source.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/macos/Nagi-1.5.3-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
+| **Android（未署名）** | [4B版](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/android/Nagi-4B-1.5.4-unsigned.apk) / [Lite版](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/android/Nagi-Lite-1.5.4-unsigned.apk) | 署名用APK。インストール前に[署名が必要です](#github-pages向けの未署名apk) |
+| **Windows** (x86_64) | [Nagi-1.5.4-windows-x86_64.zip](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/windows/Nagi-1.5.4-windows-x86_64.zip) | フォルダ全体を展開して `Nagi.exe` を開く |
+| **Linux** (x86_64) | [Nagi-1.5.4-linux-x86_64.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/linux/Nagi-1.5.4-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（`./install-desktop.sh` でメニュー登録） |
+| **macOS** (Apple Silicon / Intel) | [Nagi-1.5.4-macos-source.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/macos/Nagi-1.5.4-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
 
+**Android v1.5.4は未署名です。** そのままインストールできる署名済みの旧版も引き続きダウンロードできます。 [4B版 v1.5.3](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/android/Nagi-4B-1.5.3.apk) / [Lite版 v1.5.3](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/android/Nagi-Lite-1.5.3.apk)
+
+- Windows・Linuxの配布版にはAVX2に対応したx86_64 CPUが必要です。Linux版はglibc 2.39以降と、GLIBCXX_3.4.32に対応するlibstdc++が必要です。
+- デスクトップ版の更新時は、旧版の「モデル管理」→「Nagiを終了」で常駐を終了してから新しいフォルダのアプリを起動してください。
 - デスクトップ版の保存先: Windows `%LOCALAPPDATA%\Nagi` / Linux `~/.local/share/nagi` / macOS `~/Library/Application Support/Nagi`（実行ファイルと同じフォルダに `data` フォルダを置くとポータブル保存になります）。
-- 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/SHA256SUMS.txt) またはダウンロードページで確認できます。
+- 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/SHA256SUMS.txt) またはダウンロードページで確認できます。
 
 ## Android 版のインストールと使い方
 
-- **Nagi-4B.apk**（`jp.nagi.chat`）は arm64-v8a と x86_64 に対応します。最初の候補は Qwen3.5 4B です。「ダウンロードして使う」で [Unsloth の Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) を取得できます。空きを約 3 GB 以上確保してください。中断時は再開でき、モデル管理で一時データも削除できます。自分の GGUF を選べば通信は不要です。
-- **Nagi-Lite.apk**（`jp.nagi.chat.lite`）は別アプリです。ネットワーク権限を持ちません。手元のファイルを登録して使います。32 ビットの armeabi-v7a と x86 ではチャットのみ利用できます。通常版と履歴・設定を共有しません。
-- 今回の検証用 APK はどちらもモデルの重みを同梱しません。旧通常版から 4B 版へ更新すると展開済みの Qwen3 0.6B は残ります。削除した後は元の GGUF から再登録してください。
+- **Nagi 4B版**（`jp.nagi.chat`）は arm64-v8a と x86_64 に対応します。最初の候補は Qwen3.5 4B です。「ダウンロードして使う」で [Unsloth の Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) を取得できます。空きを約 3 GB 以上確保してください。中断時は再開でき、モデル管理で一時データも削除できます。自分の GGUF を選べば通信は不要です。
+- **Nagi Lite版**（`jp.nagi.chat.lite`）は別アプリです。ネットワーク権限を持ちません。手元のファイルを登録して使います。32 ビットの armeabi-v7a と x86 ではチャットのみ利用できます。4B版と履歴・設定を共有しません。
+- 配布APKにモデルの重みは含まれません。いずれも16 KBページに対応しています。
 - 更新には同じパッケージ名・同じ署名で、インストール済み以上のバージョンコードが必要です。別の鍵で署名した APK は上書きできません。アンインストールすると履歴やアプリ内データが消えるので注意してください。
 
 ## メニューとお気に入り
@@ -54,7 +60,7 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 - 履歴は端末内のアプリ専用領域に保存し、自動バックアップは無効です。追加モデルの削除では元ファイルや過去の会話は消えません。履歴を削除すると関連画像も削除します。アンインストールでアプリ内のデータは失われます。残す画像は「画像を保存」からPNGで書き出してください。クリップボードや外部保存先は端末の設定に従います。
 - モデルは誤った内容を出力することがあります。重要な情報は必ず確認してください。
 
-## 処理デバイスの切り替え（ソースビルド版）
+## 処理デバイスの切り替え
 
 左下の「生成設定」→「処理デバイス（全モデル共通）」で選び、「設定を保存」を押します。次のチャット・画像生成から適用され、再起動後も保持されます。読み込み中の表示で選択結果を確認できます。
 
@@ -65,11 +71,11 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 | 専用GPU | グラフィックボードなどの専用GPUを選択。見つからなければCPU |
 | CPUのみ | GPUを使わずに推論 |
 
-- 64ビットAndroid・Windows・LinuxではVulkan 1.2以上と、各エンジンが対応するGPU機能・ドライバーが必要です。32ビットAndroidのチャットはCPUで実行します。
+- Android・Windows・LinuxでGPUを使うには64ビット環境、Vulkan 1.2以上と、各エンジンが対応するGPU機能・ドライバーが必要です。32ビットAndroidのチャットはCPUで実行します。
 - macOSではMetalが公開するシステム既定のGPUを使います。Apple Siliconは内蔵GPU扱いです。既定以外のGPUを直接指定することはできません。
 - 同種のGPUが複数ある場合は最初の1台を選びます。GPUを選んでも一部の計算はCPUで行います。GPUメモリ不足やドライバーの問題で生成に失敗する場合は「CPUのみ」に切り替えてください。
 
-## 端末情報（ソースビルド版）
+## 端末情報
 
 「生成設定」→「端末情報」で、CPU（AndroidではCPUまたはSoC）、GPU、メモリの型番を確認できます。生成中は返答欄の「端末情報」からも開けます。確認のために生成を止めたり、編集中の設定を保存したりする必要はありません。
 
@@ -169,7 +175,7 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 
 ## Linux x86-64 でのビルド
 
-Android・Windows・Linuxの標準ビルドは、CPU版に加えてVulkan版の推論エンジンも同梱します。ビルドホストにVulkan SDK（Vulkan-Hpp、SPIRV-HeadersのCMake設定、glslcを含む）を用意してください。Debian 13では `libvulkan-dev spirv-headers glslc` を使用できます。llama.cppが初回ビルド時にShaderc関連のソースを取得します。Windows向けのクロスビルドではMinGWのdlltoolとKhronosのエクスポート定義も使用します。CPU版だけを作る場合は、エンジンのビルドからパッケージ作成・検証まで `export NAGI_VULKAN=OFF` を設定してください。
+Android・Windows・Linuxの標準ビルドは、CPU版に加えてVulkan版の推論エンジンも同梱します。ビルドホストにVulkan SDK（Vulkan-Hpp、SPIRV-HeadersのCMake設定、glslcを含む）を用意してください。Debian 13では `libvulkan-dev spirv-headers glslc` を使用できます。llama.cppが初回ビルド時にShaderc関連のソースを取得します。Windows向けのクロスビルドではMinGWのdlltoolとKhronosのエクスポート定義を使用し、アイコンをInkscapeまたはChromiumで書き出します。CPU版だけを作る場合は、エンジンのビルドからパッケージ作成・検証まで `export NAGI_VULKAN=OFF` を設定してください。
 
 JDK 21、Android Platform 35、Build Tools 35、NDK r27c、Rust 1.87、CMake 3.31、Ninja、zip、curl、GNU tar、bash を利用します。署名用鍵は配布物に含めません。以下の例では各自の鍵を生成します。同じパッケージを上書き更新するには前回と同じ署名鍵が必要です。
 
@@ -191,6 +197,33 @@ EDITIONS="Nagi-4B Nagi-Lite" tests/verify-apk.sh
 ```
 
 生成先は `build/Nagi-4B.apk` と `build/Nagi-Lite.apk` です。4B 版だけ必要なら `ABIS="arm64-v8a x86_64" ./engines.sh` でビルドし、Lite 版のビルドを省いて `EDITIONS=Nagi-4B` で検証できます。新しい鍵を作るのは初回だけです。アップデートには既存の鍵を使用してください。
+
+### GitHub Pages向けの未署名APK
+
+署名を別の環境で行う場合は、上の手順で `./engines.sh` まで実行します。GitHubのファイルサイズ制限に収めるため、配布版では7-ZipのDeflate圧縮を使っています。各APKに対応する全アーキテクチャが入ります。
+
+```bash
+export APK_7Z=7z UNSIGNED=1
+FOURB=1 ./build.sh
+LITE=1 ./build.sh
+tests/verify-apk.sh
+unset APK_7Z UNSIGNED
+```
+
+生成先は `build/Nagi-4B-unsigned.apk` と `build/Nagi-Lite-unsigned.apk` です。配布時はファイル名にバージョンを付けます。
+
+ダウンロード済みのAPKに署名する場合は再ビルド不要です。Android SDK Build Toolsの `apksigner` と `zipalign` を使用します。ダウンロード先で `KEYSTORE` に使用する鍵ストアのパスを指定し、パスワードはツールの入力画面で渡してください。旧版を更新する場合は、対象のアプリと同じ署名鍵を使ってください。
+
+```bash
+for edition in 4B Lite; do
+  file="Nagi-$edition-1.5.4"
+  zipalign -c -P 16 4 "$file-unsigned.apk" || exit 1
+  apksigner sign --ks "$KEYSTORE" --out "$file.apk" "$file-unsigned.apk" || exit 1
+  apksigner verify --verbose --print-certs "$file.apk" || exit 1
+done
+```
+
+署名するとファイルのSHA-256が変わります。配布ページの値は署名前のAPKに対するものです。
 
 ## 検証
 
@@ -275,7 +308,6 @@ NAGI_AUTO=1 NAGI_PROMPT='a single bright red apple on a plain white background' 
 - Android の登録画面で、SD 1.5 に対する実際の Anima 本体、エンコーダ欄への VAE、会話用 GGUF のヘッダー、SDXL の識別子、途中で切れたファイル、未知のテンソルを検査しました。方式と役割の誤り、未対応、破損を日本語で表示し、未知の形式は手動指定後も再検査されました。Anima 本体だけの場合と、エンコーダを追加して VAE が足りない場合の表示も確認しました。
 - Android 9 x86_64 エミュレーターの登録画面から Anima Base v1.0 と指定の画像用 Qwen3・VAE の3個を選択しました。登録後の再起動を経て、`a single bright red apple on a plain white background`、256 × 256 px、4ステップ、CFG 1、シード 123、サンプラーとスケジューラーは自動で、白い背景に赤いリンゴが描かれた画像を生成しました。アプリの「PNGで保存」から書き出したファイルは 86,330 バイトです。Linux x86_64 でも同じ3個を読み込み、8ステップ、CFG 4 で生成を確認しました。
 - Android で PNG 保存まで確認したのは 4B 版です。追加で Lite 版でも SD 1.5 の自動判定・登録・標準画質での推論開始を確認し、途中で検証を終了しました。Lite 版の 384 × 384 px、16 ステップでの生成完了は未確認です。
-- 検証用 4B 版・Lite 版の署名証明書は、手元の旧通常版・4B 版 1.3.0・旧 Lite 版と一致しました。パッケージ名が異なる 4B 版と Lite 版の間では上書きできません。
 - Aesthetic v1.1 は配信先で HTTP 403 となり本体を取得できず、実ファイルの判定・登録・生成は未検証です。物理端末と ARM64 での動作も未検証です。
 - Linux x86_64（4 CPU、RAM 15 GiB + Swap 8 GiB、`stable-diffusion.cpp` `master-1254-25168e5`＋`native/image_options.h`）で、これまで「試験中」だった 9 方式すべての実モデルに対して Rust 側の `register` / `check` / `bind` 検証と 256 × 256 px 生成（プロンプト `a single bright red apple on a plain white background`、シード 123、`auto` サンプラー／スケジューラー）を実施し、全 9 方式で白い背景に赤いリンゴの描画（低ステップの Chroma・Qwen-Image はシルエット）を確認しました。Android 上での登録・生成完了は未確認です。
   - SD 2.x（`sd_turbo.safetensors`、5.21 GB）：2 ステップ・CFG 1.0 → 24.53 秒

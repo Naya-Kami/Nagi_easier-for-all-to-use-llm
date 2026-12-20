@@ -1,12 +1,35 @@
 #!/usr/bin/env bash
 set -euo pipefail
 export PATH="$BUILD_TOOLS:$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' AndroidManifest.xml)
+code=$(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' AndroidManifest.xml)
+[[ -n $version && -n $code ]]
 for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
  apk="build/$name.apk"
- apksigner verify --min-sdk-version 28 --verbose "$apk"
+ pkg=jp.nagi.chat
+ if [[ $name == Nagi-Lite ]]; then pkg="$pkg.lite"; fi
+ if [[ ${UNSIGNED:-0} == 1 ]]; then
+  apk="${apk%.apk}-unsigned.apk"
+  if signature=$(apksigner verify --min-sdk-version 28 "$apk" 2>&1); then
+   echo "Expected an unsigned APK: $apk" >&2
+   exit 1
+  fi
+  grep -Fq 'Missing META-INF/MANIFEST.MF' <<< "$signature" || { echo "$signature" >&2; exit 1; }
+ else
+  apksigner verify --min-sdk-version 28 --verbose "$apk"
+ fi
  zipalign -c -P 16 4 "$apk"
  unzip -tq "$apk"
- aapt dump badging "$apk" | grep -E '^(package|sdkVersion|targetSdkVersion|native-code|launchable-activity)'
+ info=$(aapt dump badging "$apk")
+ grep -E '^(package|sdkVersion|targetSdkVersion|native-code|launchable-activity)' <<< "$info"
+ grep -Fq "package: name='$pkg' versionCode='$code' versionName='$version'" <<< "$info"
+ grep -Fq "launchable-activity: name='jp.nagi.chat.Main'" <<< "$info"
+ if [[ $pkg != jp.nagi.chat ]]; then
+  manifest=$(aapt dump xmltree "$apk" AndroidManifest.xml)
+  for service in Inference TransferService; do
+   grep -Fq "=\"jp.nagi.chat.$service\"" <<< "$manifest"
+  done
+ fi
  for asset in assets/{index.html,app.js,images.js,transfers.js,hardware.js,studio.js,lora.js,style.css,studio.css,images.css,nagi.webp,licenses.txt}; do
   unzip -p "$apk" "$asset" | cmp "$asset" -
  done
@@ -16,11 +39,12 @@ for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
  if [[ $name == Nagi-4B ]]; then
   abis="arm64-v8a x86_64"
   expected_perms=$(printf '%s\n%s\n' "uses-permission: name='android.permission.INTERNET'" "$bg_perms" | sort)
-  test "$actual_perms" = "$expected_perms"
  else
   expected_perms=$(printf '%s\n' "$bg_perms" | sort)
-  test "$actual_perms" = "$expected_perms"
  fi
+ test "$actual_perms" = "$expected_perms"
+ actual_abis=$(unzip -Z1 "$apk" | awk -F/ '/^lib\/[^/]+\/.*\.so$/ {print $2}' | sort -u)
+ test "$actual_abis" = "$(printf '%s\n' $abis | sort)"
  if [[ $name == Nagi ]]; then
   test "$(unzip -p "$apk" assets/qwen.gguf|sha256sum|cut -d' ' -f1)" = ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a
  else
@@ -33,6 +57,16 @@ for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
  unzip -q "$apk" 'lib/*' -d "$work"
  for abi in $abis; do
   path="$work/lib/$abi"
+  # CPU-only installations must work even without a Vulkan loader.
+  for library in "$path"/*.so; do
+   deps=$(llvm-readelf -d "$library")
+   if [[ $library == *_vk.so ]]; then
+    grep -Fq '[libvulkan.so]' <<< "$deps"
+   elif grep -Fq '[libvulkan.so]' <<< "$deps"; then
+    echo "Unexpected Vulkan dependency in $library" >&2
+    exit 1
+   fi
+  done
   llvm-nm -D "$path/libnagi.so" | grep ' T Java_jp_nagi_chat_Main_core$'
   llvm-nm -D "$path/libnagi.so" | grep ' T Java_jp_nagi_chat_Main_probeImage$'
   llvm-nm -D "$path/libnagi_llama.so" | grep ' T Java_jp_nagi_chat_Inference_chat$'

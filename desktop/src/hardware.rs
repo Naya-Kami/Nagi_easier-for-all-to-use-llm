@@ -150,7 +150,11 @@ struct Models {
 }
 
 pub fn models(dir: &Path) -> Value {
-    combine(host_models(), inference_gpus(dir))
+    let devices = inference_gpus(dir);
+    let mut info = combine(host_models(), devices.clone());
+    // The OS inventory can also include adapters not exposed to inference.
+    info["computeGpus"] = Value::Array(devices);
+    info
 }
 
 fn combine(info: Models, mut devices: Vec<Value>) -> Value {

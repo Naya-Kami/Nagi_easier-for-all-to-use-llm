@@ -37,7 +37,16 @@ int main() {
     check("integrated", &integrated);
     check("discrete", &discrete);
     check("invalid", nullptr);
+    ggml_backend_device second{GGML_BACKEND_DEVICE_TYPE_GPU, "Vulkan1"};
+    ggml_backend_device other{GGML_BACKEND_DEVICE_TYPE_GPU, "Other"};
+    inventory = {&other, &discrete, &integrated, &second};
+    check("discrete:0:Vulkan1", &discrete);
+    check("discrete:1:Vulkan1", &second);
+    check("integrated:0:Vulkan0", &integrated);
+    check("integrated:0:Vulkan1", nullptr);
+    check("discrete:0:Missing", nullptr);
     inventory = {&discrete, &integrated};
+    check("discrete:1:Vulkan1", nullptr);
     check("integrated", &integrated);
     check("auto", &discrete);
     inventory = {&cpu, &integrated};

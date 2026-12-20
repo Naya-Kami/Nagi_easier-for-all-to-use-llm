@@ -842,6 +842,7 @@
   min-width: 50px;
   margin-left: 8px;
 }
+.computeChoice i,
 .toggle i {
   border-radius: 20px;
   width: 42px;
@@ -850,6 +851,7 @@
   justify-content: flex-start;
   padding: 3px;
 }
+.computeChoice i:before,
 .toggle i:before {
   content: '';
   display: block;
@@ -859,6 +861,7 @@
   background: white;
   box-shadow: 0 1px 2px #173d3725;
 }
+.computeChoice input:checked + span i,
 .toggle[aria-checked='true'] i {
   background: var(--jade);
   justify-content: flex-end;
@@ -1144,6 +1147,58 @@
 #filename, .fileLabel span {
   overflow-wrap: break-word;
   word-break: break-word;
+}
+
+#compute {
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  overflow: hidden;
+}
+.computeChoice {
+  margin: 0;
+  position: relative;
+  cursor: pointer;
+}
+.computeChoice + .computeChoice {
+  border-top: 1px solid var(--line);
+}
+.computeChoice input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.computeChoice > span {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 8px 12px;
+  grid-column-gap: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.computeChoice small {
+  font-size: 12px;
+  font-weight: 400;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.computeChoice i {
+  display: flex;
+  grid-area: 1 / 2 / 3 / 3;
+}
+.computeChoice input:checked + span {
+  background: var(--light);
+  color: var(--jade);
+}
+.computeChoice input:focus-visible + span {
+  outline: 2px solid var(--jade);
+  outline-offset: -2px;
+}
+#computeHint {
+  margin: 6px 1px 10px;
 }
 
 .hardwareLink {

@@ -159,16 +159,41 @@ async function test() {
     await click('#chatButtons [data-act=new]');
     await click('[data-act=begin][data-id="' + chat + '"]');
 
+    const devices = [
+      {kind:'integrated', name:'Intel Iris Xe'},
+      {kind:'discrete', name:'RTX 4060'},
+      {kind:'discrete', name:'RTX 4060'},
+      {kind:'software', name:'llvmpipe'},
+    ];
+    const lookup = route => {
+      const cmd = JSON.parse(route.request().postDataJSON().raw);
+      if (cmd.op !== 'hardware') return route.continue();
+      return route.fulfill({json:{cpu:'Test CPU', computeGpus:devices, gpus:[{name:'Unsupported'}]}});
+    };
+    await page.route('**/api/perform', lookup);
     await click('.composer [data-act=settings]');
-    await page.selectOption('#compute', 'discrete');
+    await page.waitForSelector('#compute input[value="cpu"]', {state:'attached'});
+    assert.deepEqual(await page.locator('#compute b').allTextContents(),
+      ['自動で選ぶ', 'Intel Iris Xe', 'RTX 4060', 'RTX 4060', 'Test CPU']);
+    assert.match(await page.textContent('#computeHint'), /RTX 4060/);
+    const device = 'discrete:1:RTX 4060';
+    await page.check('#compute input[value="' + device + '"]');
+    assert.equal(await page.locator('#compute input:checked').count(), 1);
     await click('[data-act=saveSettings]');
     await page.locator('#panel').waitFor({ state: 'hidden' });
-    assert.equal(core([{ op: 'load' }]).compute, 'discrete');
+    assert.equal(core([{ op: 'load' }]).compute, device);
     await click('.composer [data-act=settings]');
-    assert.equal(await page.inputValue('#compute'), 'discrete');
+    assert.equal(await page.inputValue('#compute input:checked'), device);
     await click('[data-act=resetSettings]');
-    assert.equal(await page.inputValue('#compute'), 'auto');
+    assert.equal(await page.inputValue('#compute input:checked'), 'auto');
     await page.keyboard.press('Escape');
+    devices.length = 0;
+    await click('.composer [data-act=settings]');
+    await page.waitForSelector('#compute input[value="cpu"]', {state:'attached'});
+    assert.deepEqual(await page.locator('#compute b').allTextContents(), ['自動で選ぶ', 'Test CPU']);
+    assert.equal(await page.inputValue('#compute input:checked'), 'cpu');
+    await page.keyboard.press('Escape');
+    await page.unroute('**/api/perform', lookup);
 
     const id = randomUUID();
     await page.route('**/api/perform', (route) => {

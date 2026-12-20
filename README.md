@@ -1,6 +1,8 @@
 # Nagi-easier-for-all-to-use
 
-**Nagi 1.5.4**（Android / Windows / Linux / macOS）
+**Nagi 1.5.5**（Android / Windows / Linux / macOS）
+
+開発版の「生成設定」では、端末で検出したCPU・GPUを機種名の一覧から選べます。迷ったときは「自動で選ぶ」のまま使えます。
 
 Android 9以降の端末（API 28）およびデスクトップ環境を対象にしたオフラインのチャット・画像生成アプリです。4B版・デスクトップ版は初回モデル取得用にインターネット通信を行いますが、会話と画像生成は端末上で実行し、入力や履歴を外部に送信しません。写真や端末全体へのアクセス許可も不要です。
 
@@ -12,12 +14,12 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 
 | OS | 配布ファイル | 使い方 |
 | --- | --- | --- |
-| **Android（未署名）** | [4B版](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/android/Nagi-4B-1.5.4-unsigned.apk) / [Lite版](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/android/Nagi-Lite-1.5.4-unsigned.apk) | 署名用APK。インストール前に[署名が必要です](#github-pages向けの未署名apk) |
+| **Android** | [4B版](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/android/Nagi-4B-1.5.4.apk) / [Lite版](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/android/Nagi-Lite-1.5.4.apk) | 署名済み・16 KBページ対応 |
 | **Windows** (x86_64) | [Nagi-1.5.4-windows-x86_64.zip](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/windows/Nagi-1.5.4-windows-x86_64.zip) | フォルダ全体を展開して `Nagi.exe` を開く |
 | **Linux** (x86_64) | [Nagi-1.5.4-linux-x86_64.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/linux/Nagi-1.5.4-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（`./install-desktop.sh` でメニュー登録） |
 | **macOS** (Apple Silicon / Intel) | [Nagi-1.5.4-macos-source.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/macos/Nagi-1.5.4-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.4/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
 
-**Android v1.5.4は未署名です。** そのままインストールできる署名済みの旧版も引き続きダウンロードできます。 [4B版 v1.5.3](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/android/Nagi-4B-1.5.3.apk) / [Lite版 v1.5.3](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/android/Nagi-Lite-1.5.3.apk)
+配布中のv1.5.4では「処理デバイス」のプルダウンから選びます。機種名ごとのスイッチはv1.5.5から使えます。
 
 - Windows・Linuxの配布版にはAVX2に対応したx86_64 CPUが必要です。Linux版はglibc 2.39以降と、GLIBCXX_3.4.32に対応するlibstdc++が必要です。
 - デスクトップ版の更新時は、旧版の「モデル管理」→「Nagiを終了」で常駐を終了してから新しいフォルダのアプリを起動してください。
@@ -60,20 +62,19 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 - 履歴は端末内のアプリ専用領域に保存し、自動バックアップは無効です。追加モデルの削除では元ファイルや過去の会話は消えません。履歴を削除すると関連画像も削除します。アンインストールでアプリ内のデータは失われます。残す画像は「画像を保存」からPNGで書き出してください。クリップボードや外部保存先は端末の設定に従います。
 - モデルは誤った内容を出力することがあります。重要な情報は必ず確認してください。
 
-## 処理デバイスの切り替え
+## 生成に使う機器の選び方
 
-左下の「生成設定」→「処理デバイス（全モデル共通）」で選び、「設定を保存」を押します。次のチャット・画像生成から適用され、再起動後も保持されます。読み込み中の表示で選択結果を確認できます。
+「生成設定」→「生成に使う機器」で、使いたい行をタップして「設定を保存」を押してください。一度にオンにできるのは1つです。チャットと画像生成で共通の設定で、次の生成から反映されます。
 
-| 選択 | 動作 |
-| --- | --- |
-| 自動（初期値） | 対応する専用GPU、内蔵GPU、CPUの順で選択 |
-| 内蔵GPU | スマートフォンやPCの内蔵GPUを選択。見つからなければCPU |
-| 専用GPU | グラフィックボードなどの専用GPUを選択。見つからなければCPU |
-| CPUのみ | GPUを使わずに推論 |
+- **自動で選ぶ（おすすめ）** は、使える専用GPU、内蔵GPU、CPUの順で選びます。優先する機種が一覧の下に表示されます。
+- **GPUの機種名** を選ぶと、そのGPUを優先します。検出できた候補だけが表示され、同じ機種が複数あるPCでは番号で区別できます。選んだGPUが見つからないときはCPUで処理します。
+- **CPUの機種名** を選ぶと、CPUだけで生成します。型番を取得できない場合の表示は「CPU」です。
+
+読み込み中に、実際に選ばれた機器の種類を確認できます。
 
 - Android・Windows・LinuxでGPUを使うには64ビット環境、Vulkan 1.2以上と、各エンジンが対応するGPU機能・ドライバーが必要です。32ビットAndroidのチャットはCPUで実行します。
 - macOSではMetalが公開するシステム既定のGPUを使います。Apple Siliconは内蔵GPU扱いです。既定以外のGPUを直接指定することはできません。
-- 同種のGPUが複数ある場合は最初の1台を選びます。GPUを選んでも一部の計算はCPUで行います。GPUメモリ不足やドライバーの問題で生成に失敗する場合は「CPUのみ」に切り替えてください。
+- 自動選択で同種のGPUが複数ある場合は最初の1台を選びます。GPUを選んでも一部の計算はCPUで行います。GPUメモリ不足やドライバーの問題で生成に失敗する場合は「CPUのみ」に切り替えてください。
 
 ## 端末情報
 
@@ -212,18 +213,18 @@ unset APK_7Z UNSIGNED
 
 生成先は `build/Nagi-4B-unsigned.apk` と `build/Nagi-Lite-unsigned.apk` です。配布時はファイル名にバージョンを付けます。
 
-ダウンロード済みのAPKに署名する場合は再ビルド不要です。Android SDK Build Toolsの `apksigner` と `zipalign` を使用します。ダウンロード先で `KEYSTORE` に使用する鍵ストアのパスを指定し、パスワードはツールの入力画面で渡してください。旧版を更新する場合は、対象のアプリと同じ署名鍵を使ってください。
+未署名のAPKを受け取った場合は再ビルド不要です。Android SDK Build Toolsの `apksigner` と `zipalign` を使用します。ダウンロード先で `KEYSTORE` に使用する鍵ストアのパスを指定し、パスワードはツールの入力画面で渡してください。旧版を更新する場合は、対象のアプリと同じ署名鍵を使ってください。
 
 ```bash
 for edition in 4B Lite; do
-  file="Nagi-$edition-1.5.4"
+  file="Nagi-$edition-1.5.5"
   zipalign -c -P 16 4 "$file-unsigned.apk" || exit 1
   apksigner sign --ks "$KEYSTORE" --out "$file.apk" "$file-unsigned.apk" || exit 1
   apksigner verify --verbose --print-certs "$file.apk" || exit 1
 done
 ```
 
-署名するとファイルのSHA-256が変わります。配布ページの値は署名前のAPKに対するものです。
+署名するとファイルのSHA-256が変わります。公開時は署名後のファイルからチェックサムを作成してください。
 
 ## 検証
 

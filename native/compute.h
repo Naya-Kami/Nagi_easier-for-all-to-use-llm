@@ -44,16 +44,36 @@ inline const char* nagiGpuKind(ggml_backend_dev_t dev) {
     return "discrete";
 }
 
+// Use the same printable label for the picker and the saved choice.
+inline std::string nagiGpuLabel(ggml_backend_dev_t dev) {
+    const char* raw = ggml_backend_dev_description(dev);
+    if (!raw) return {};
+    std::string name(raw, std::strcspn(raw, "\r\n\t"));
+    const auto first = name.find_first_not_of(' ');
+    if (first == std::string::npos) return {};
+    return name.substr(first, name.find_last_not_of(' ') - first + 1);
+}
+
 inline NagiDevice nagiSelectDevice(const char* mode) {
     NagiDevice selected;
     if (!std::strcmp(mode, "cpu")) return selected;
     const bool automatic = !std::strcmp(mode, "auto");
+    // Desktop preferences use kind:ordinal:model. Count only matching names so
+    // hot-plugging a different GPU cannot silently retarget a saved selection.
+    const char* ordinal = std::strchr(mode, ':');
+    const char* model = ordinal ? std::strchr(ordinal + 1, ':') : nullptr;
+    size_t matching = 0;
     for (size_t i = 0; i < ggml_backend_dev_count(); ++i) {
         auto dev = ggml_backend_dev_get(i);
         const char* kind = nagiGpuKind(dev);
         if (!kind || !std::strcmp(kind, "software")) continue;
         const bool integrated = !std::strcmp(kind, "integrated");
-        if (!automatic && std::strcmp(mode, kind)) continue;
+        if (model) {
+            if (nagiGpuLabel(dev) != model + 1) continue;
+            if (size_t(ordinal - mode) != std::strlen(kind) ||
+                std::strncmp(mode, kind, ordinal - mode)) continue;
+            if (std::to_string(matching++) != std::string(ordinal + 1, model)) continue;
+        } else if (!automatic && std::strcmp(mode, kind)) continue;
         if (!selected.devices[0] || !integrated) {
             selected.devices[0] = dev;
             selected.kind = kind;
@@ -70,9 +90,8 @@ inline int nagiListGpus() {
         auto dev = ggml_backend_dev_get(i);
         const char* kind = nagiGpuKind(dev);
         if (!kind) continue;
-        const char* name = ggml_backend_dev_description(dev);
-        if (!name || !*name) continue;
-        std::printf("%s\t%.*s\n", kind, int(std::strcspn(name, "\r\n\t")), name);
+        const auto name = nagiGpuLabel(dev);
+        if (!name.empty()) std::printf("%s\t%s\n", kind, name.c_str());
     }
     return 0;
 }

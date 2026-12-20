@@ -73,7 +73,18 @@ fn shortcuts(state: &Value) -> Value {
 fn compute_mode(state: &Value) -> Option<&str> {
     match s(state, "compute") {
         mode @ ("auto" | "integrated" | "discrete" | "cpu") => Some(mode),
-        _ => None,
+        mode => {
+            let mut parts = mode.splitn(3, ':');
+            let kind = parts.next()?;
+            let index = parts.next()?;
+            let name = parts.next()?;
+            (matches!(kind, "integrated" | "discrete")
+                && index.parse::<u8>().ok()?.to_string() == index
+                && !name.trim().is_empty()
+                && name.len() <= 256
+                && !name.chars().any(char::is_control))
+            .then_some(mode)
+        }
     }
 }
 

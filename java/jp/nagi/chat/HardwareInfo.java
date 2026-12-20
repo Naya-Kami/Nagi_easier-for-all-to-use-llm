@@ -2,6 +2,7 @@ package jp.nagi.chat;
 
 import android.app.ActivityManager;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.opengl.*;
 import android.os.Build;
 import java.io.*;
@@ -21,11 +22,18 @@ final class HardwareInfo {
         return "{\"total\":" + info.totalMem + ",\"available\":" + info.availMem + "}";
     }
 
-    static synchronized String models() {
+    static boolean supportsVulkan(Context context) {
+        final int vulkan12 = (1 << 22) | (2 << 12);
+        return android.os.Process.is64Bit() && context.getPackageManager()
+            .hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, vulkan12);
+    }
+
+    static synchronized String models(Context context) {
         if (cachedModels != null) return cachedModels;
         JSONObject result = new JSONObject();
         try {
             result.put("cpu", cpu());
+            if (!supportsVulkan(context)) result.put("computeGpus", new JSONArray());
             result.put("ramModels", new JSONArray(memoryParts(new File("/sys/firmware/devicetree/base"))));
             String gpu = renderer();
             if (!gpu.isEmpty()) {
@@ -50,9 +58,10 @@ final class HardwareInfo {
 
     static String rendererKind(String gpu) {
         String lower = gpu.toLowerCase(Locale.ROOT);
-        if (lower.contains("swiftshader") || lower.contains("llvmpipe")) return "software";
+        if (lower.contains("swiftshader") || lower.contains("llvmpipe") || lower.contains("lavapipe")) return "software";
         if (lower.startsWith("adreno") || lower.startsWith("mali-")
-                || lower.startsWith("immortalis-") || lower.startsWith("samsung xclipse"))
+                || lower.startsWith("immortalis-") || lower.startsWith("samsung xclipse")
+                || lower.startsWith("xclipse") || lower.startsWith("powervr"))
             return "integrated";
         return null;
     }

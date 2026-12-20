@@ -172,10 +172,15 @@ async function main() {
     await shot('Menu');
     await click('picture');
     await wait('settings');
+    await page.waitForSelector('#compute input[value="cpu"]', {state:'attached'});
+    assert.deepEqual(await page.locator('#compute b').allTextContents(),
+        ['自動で選ぶ', 'Adreno (TM) 750', 'Qualcomm Snapdragon 8 Gen 3']);
+    assert.match(await page.textContent('#computeHint'), /Adreno/);
+    assert.equal(await page.locator('#compute input:checked').count(), 1);
     await shot('Image-Settings');
     await layouts('settings');
     assert.equal(memoryReads, 0);
-    await page.selectOption('#compute', 'cpu');
+    await page.check('#compute input[value="cpu"]');
     await click('hardware');
     await wait('hardware');
     await page.waitForFunction(() => document.getElementById('ramUsed').textContent === '5.00');
@@ -206,7 +211,7 @@ async function main() {
     await back();
     await wait('settings');
     const count = memoryReads;
-    assert.equal(await page.inputValue('#compute'), 'cpu');
+    assert.equal(await page.inputValue('#compute input:checked'), 'cpu');
     await page.waitForTimeout(2200);
     assert.equal(memoryReads, count);
     hardware = {
@@ -226,7 +231,7 @@ async function main() {
     await layouts('hardware');
     await click('close');
     await wait('settings');
-    assert.equal(await page.inputValue('#compute'), 'cpu');
+    assert.equal(await page.inputValue('#compute input:checked'), 'cpu');
     hardware = {};
     availableGiB = 10;
     await click('hardware');
@@ -240,7 +245,7 @@ async function main() {
     assert.equal(await page.textContent('#ramPercent'), '0%');
     await click('cancel');
     await wait('settings');
-    await page.selectOption('#compute', 'auto');
+    await page.check('#compute input[value="auto"]');
     await page.selectOption('#pixelPreset', '256x256');
     assert.match(await page.textContent('#effort'), /384 × 384 px.*標準/);
     await page.selectOption('#pixelPreset', '384x384');
@@ -303,8 +308,8 @@ async function main() {
     assert.equal(await page.inputValue('#widthPx'), '６４９');
     assert.equal(await page.inputValue('#negative'), 'blurry, watermark, text');
     await click('tabChat');
-    assert.equal(await page.inputValue('#compute'), 'auto');
-    await page.selectOption('#compute', 'integrated');
+    assert.equal(await page.inputValue('#compute input:checked'), 'auto');
+    await page.check('#compute input[value="integrated"]');
     await page.selectOption('#budget', '1024');
     await click('tabImage');
     await click('saveSettings');

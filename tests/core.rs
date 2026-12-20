@@ -159,11 +159,17 @@ fn compute_preference() {
         let view = a.run(json!({"op":"settings","resolution":256,"budget":512,"compute":mode}));
         assert_eq!(view["compute"], mode);
     }
-    for bad in [json!(null), json!(123), json!("gpu0")] {
+    for bad in [json!(null), json!(123), json!("gpu0"), json!("discrete:1:"),
+                json!("cpu:1:unknown"), json!("integrated:-1:X"), json!("discrete:0:A\nB")] {
         assert!(execute(&a.0, json!({"op":"settings","resolution":256,"budget":512,"compute":bad})).is_err());
     }
     a.run(json!({"op":"settings","resolution":256,"budget":512}));
     assert_eq!(a.send(10, "OK")["job"]["compute"], "discrete");
+    a.run(json!({"op":"finish","id":id(10),"reply":"ok","status":"done"}));
+    let selected = "discrete:1:GPU Test";
+    a.run(json!({"op":"settings","budget":256,"resolution":256,"compute":selected}));
+    assert_eq!(a.run(json!({"op":"load"}))["compute"], selected);
+    assert_eq!(a.send(11, "OK")["job"]["compute"], selected);
 }
 #[test]
 fn validation() {

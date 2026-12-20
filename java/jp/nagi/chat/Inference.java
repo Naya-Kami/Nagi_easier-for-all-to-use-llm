@@ -4,7 +4,6 @@ import android.app.Notification;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.os.*;
@@ -346,9 +345,7 @@ public final class Inference extends Service {
     private void loadEngine(String library, JSONObject job) throws android.system.ErrnoException {
         String mode = job.optString("compute", "auto");
         android.system.Os.setenv("NAGI_COMPUTE", mode, true);
-        final int vulkan12 = (1 << 22) | (2 << 12);
-        if (!"cpu".equals(mode) && android.os.Process.is64Bit() &&
-                getPackageManager().hasSystemFeature(PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, vulkan12)) {
+        if (!"cpu".equals(mode) && HardwareInfo.supportsVulkan(this)) {
             try {
                 System.loadLibrary(library + "_vk");
                 return;

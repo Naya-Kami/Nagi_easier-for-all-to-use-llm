@@ -227,7 +227,7 @@ public final class Main extends Activity {
             JSONObject a = new JSONObject(raw);
             String op = a.getString("op");
             if ("hardware".equals(op)) {
-                new Thread(() -> respond(n, HardwareInfo.models()), "NagiHardware").start();
+                new Thread(() -> respond(n, HardwareInfo.models(this)), "NagiHardware").start();
                 return;
             }
             if ("memory".equals(op)) {

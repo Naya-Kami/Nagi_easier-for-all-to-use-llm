@@ -27,6 +27,8 @@ final class HardwareInfoCheck {
         check("", HardwareInfo.cpuName(new BufferedReader(new StringReader("processor: 0\n"))));
         check("integrated", HardwareInfo.rendererKind("Adreno (TM) 750"));
         check("integrated", HardwareInfo.rendererKind("Mali-G78"));
+        check("integrated", HardwareInfo.rendererKind("PowerVR Rogue GE8320"));
+        check("software", HardwareInfo.rendererKind("lavapipe"));
         check("software", HardwareInfo.rendererKind("ANGLE (Google, SwiftShader)"));
         check(null, HardwareInfo.rendererKind("Unclassified renderer"));
 

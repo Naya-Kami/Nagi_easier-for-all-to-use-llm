@@ -1353,10 +1353,57 @@ async function action(act, id) {
       offerText(text);
       break;
     }
+    case 'quitApp':
+      if (!Native.quit) break;
+      await Native.quit();
+      toast('Nagiを終了しました');
+      setTimeout(() => window.close(), 150);
+      break;
     default:
       await studioAction(act, id);
   }
 }
+let syncingBg = false;
+async function resumeActiveJob(job) {
+  if (!job || !job.id) return;
+  if (busy === job.id && !inMenu()) {
+    window.stream(job.id, job.code || 1, job.text || '処理中');
+    return;
+  }
+  const v = await call('open', { id: job.chatId || job.id });
+  busy = job.id;
+  enterChat(v, true);
+  window.stream(job.id, job.code || 1, job.text || '処理中');
+}
+window.syncBackground = async () => {
+  if (!state || syncingBg) return;
+  syncingBg = true;
+  try {
+    const st = await call('bgStatus');
+    if (st && st.activeJob) {
+      await resumeActiveJob(st.activeJob);
+    } else if (busy) {
+      busy = '';
+      const id = current();
+      const v = id && !inMenu() ? await call('open', { id }) : await call('menu');
+      draw(v, true);
+    }
+    if (st && st.activeTransfer) {
+      if (!transferInProgress) resumeTransfer(st.activeTransfer);
+      else window.transferProgress(st.activeTransfer.done || 0, st.activeTransfer.total || 0, !!st.activeTransfer.verifying);
+    } else if (transferResumed) {
+      transferResumed = false;
+      endTransfer();
+      close();
+      const v = await call('menu');
+      draw(v, false);
+      toast('処理が完了しました');
+    }
+  } catch (_) {
+  } finally {
+    syncingBg = false;
+  }
+};
 document.addEventListener('click', (event) => {
   const el = event.target.closest('[data-act]');
   if (el && !(el.id === 'scrim' && transferInProgress)) action(el.dataset.act, el.dataset.id).catch(report);
@@ -1386,8 +1433,17 @@ document.addEventListener(
 );
 call('menu')
   .then((v) => {
+    const ver = Native.version ? String(Native.version()).trim() : '';
+    if (ver) {
+      document.querySelectorAll('[data-version]').forEach((el) => {
+        el.textContent = 'v' + ver;
+        el.hidden = false;
+      });
+    }
     if (Native.desktop) initDesktop();
     draw(v, false);
+    if (v.activeTransfer) resumeTransfer(v.activeTransfer);
+    if (v.activeJob) resumeActiveJob(v.activeJob).catch(report);
   })
   .catch((e) => {
     $('startScroll').textContent = e.message;

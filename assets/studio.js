@@ -339,6 +339,7 @@ function settings(kind, entry) {
         <select id="budget">${options([256, 512, 1024], state.budget, ' トークン')}</select>
         <p class="hint">入力と返答で合計2,048トークンまで。長い会話では、古い発言から生成対象を外します。</p>
         ${loraLink('chat')}
+        ${Native.version ? '<p class="hint versionRow">バージョン: v' + esc(Native.version()) + '</p>' : ''}
         ${button('licenses', '', 'Nagiについて・ライセンス', '', 'line spaced')}
         <div id="about" hidden><h3>Nagi ${Native.version ? esc(Native.version()) : ''}</h3><p class="hint">チャットと画像生成は端末内で行います。アプリを削除すると、履歴や追加モデルも削除されます。</p><p class="hint">© 2026 Naya-Kami. All rights reserved.</p>
         <h3>オープンソースライセンス</h3><div id="license" class="body hint">読み込み中…</div></div>
@@ -937,6 +938,8 @@ async function showStorage() {
     ${restore}
     <p class="hint diskHelp">削除しても、元ファイル・会話・お気に入り・生成画像は残ります。${s.canRestore || s.models.some(isBundled) ? '容量にはAPK内の内蔵モデルを含みません。' : ''}</p>
     ${button('register', 'plus', 'モデルを登録', '', 'primary')}
+    ${Native.desktop ? '<h3>バックグラウンド実行</h3><div class="restoreBox"><div><strong>常駐モード</strong><p>ウィンドウを閉じても生成・取得を続けます。再起動すると元の画面を開き直せます。</p></div>' + button('quitApp', 'close', 'Nagiを終了', '', 'line') + '</div>' : ''}
+    ${Native.version ? '<p class="versionFoot">Nagi v' + esc(Native.version()) + '</p>' : ''}
     </div>`,
     false,
     mode === 'models' ? 'registered' : '',

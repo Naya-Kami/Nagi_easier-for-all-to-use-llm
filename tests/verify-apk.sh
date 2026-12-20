@@ -11,10 +11,16 @@ for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
   unzip -p "$apk" "$asset" | cmp "$asset" -
  done
  abis="arm64-v8a x86_64 armeabi-v7a x86"
+ bg_perms=$'uses-permission: name=\'android.permission.FOREGROUND_SERVICE\'\nuses-permission: name=\'android.permission.FOREGROUND_SERVICE_DATA_SYNC\'\nuses-permission: name=\'android.permission.FOREGROUND_SERVICE_SPECIAL_USE\'\nuses-permission: name=\'android.permission.POST_NOTIFICATIONS\'\nuses-permission: name=\'android.permission.WAKE_LOCK\''
+ actual_perms=$(aapt dump permissions "$apk" | grep '^uses-permission:' | sort || true)
  if [[ $name == Nagi-4B ]]; then
   abis="arm64-v8a x86_64"
-  test "$(aapt dump permissions "$apk" | grep 'uses-permission')" = "uses-permission: name='android.permission.INTERNET'"
- elif aapt dump permissions "$apk" | grep -q 'uses-permission'; then echo "Unexpected permission"; exit 1; fi
+  expected_perms=$(printf '%s\n%s\n' "uses-permission: name='android.permission.INTERNET'" "$bg_perms" | sort)
+  test "$actual_perms" = "$expected_perms"
+ else
+  expected_perms=$(printf '%s\n' "$bg_perms" | sort)
+  test "$actual_perms" = "$expected_perms"
+ fi
  if [[ $name == Nagi ]]; then
   test "$(unzip -p "$apk" assets/qwen.gguf|sha256sum|cut -d' ' -f1)" = ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a
  else

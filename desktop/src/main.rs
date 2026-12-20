@@ -208,6 +208,28 @@ fn handle_client(mut stream: TcpStream, state: Arc<AppState>, port: u16) {
         return;
     }
 
+    if method == "GET" && path == "/api/ping" {
+        send_response(&mut stream, "200 OK", "application/json; charset=utf-8", &[], br#"{"ok":true}"#);
+        return;
+    }
+
+    if method == "GET" && path == "/api/status" {
+        let body = state.status_json().to_string().into_bytes();
+        send_response(&mut stream, "200 OK", "application/json; charset=utf-8", &[], &body);
+        return;
+    }
+
+    if method == "POST" && path == "/api/quit" {
+        state.shutdown();
+        remove_server_file_if_owned(&state.data_dir.join("server.json"), &state.auth_token);
+        send_response(&mut stream, "200 OK", "application/json; charset=utf-8", &[], br#"{"ok":true}"#);
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(120));
+            std::process::exit(0);
+        });
+        return;
+    }
+
     if method == "POST" && path == "/api/cancel-transfer" {
         state.cancel_transfer();
         send_response(&mut stream, "200 OK", "application/json; charset=utf-8", &[], b"{}");
@@ -264,7 +286,8 @@ struct CliArgs {
     data_dir: Option<PathBuf>,
     port: u16,
     no_browser: bool,
-    keep_alive: bool,
+    exit_on_close: bool,
+    quit: bool,
     show_help: bool,
     show_version: bool,
 }
@@ -274,7 +297,8 @@ fn parse_args() -> CliArgs {
         data_dir: None,
         port: 0,
         no_browser: false,
-        keep_alive: false,
+        exit_on_close: false,
+        quit: false,
         show_help: false,
         show_version: false,
     };
@@ -284,7 +308,9 @@ fn parse_args() -> CliArgs {
             "--help" | "-h" => out.show_help = true,
             "--version" | "-V" => out.show_version = true,
             "--no-browser" => out.no_browser = true,
-            "--keep-alive" => out.keep_alive = true,
+            "--keep-alive" => out.exit_on_close = false,
+            "--exit-on-close" => out.exit_on_close = true,
+            "--quit" => out.quit = true,
             "--data-dir" => {
                 if let Some(v) = it.next() {
                     out.data_dir = Some(PathBuf::from(v));
@@ -303,14 +329,52 @@ fn parse_args() -> CliArgs {
     out
 }
 
+fn local_api_request(port: u16, method: &str, path: &str, token: &str) -> bool {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(500)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(1000)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(1000)));
+    let req = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: nagi_token={token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(req.as_bytes()).is_err() || stream.flush().is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 256];
+    let n = stream.read(&mut buf).unwrap_or(0);
+    if n == 0 {
+        return false;
+    }
+    let head = String::from_utf8_lossy(&buf[..n]);
+    head.starts_with("HTTP/1.1 200") || head.starts_with("HTTP/1.0 200")
+}
+
+fn read_existing_server(path: &Path) -> Option<(u16, String)> {
+    let bytes = fs::read(path).ok()?;
+    let val: serde_json::Value = serde_json::from_slice(&bytes).ok()?;
+    let port = val["port"].as_u64().and_then(|p| u16::try_from(p).ok()).filter(|&p| p > 0)?;
+    let token = val["token"].as_str().filter(|s| !s.is_empty())?.to_string();
+    Some((port, token))
+}
+
+fn remove_server_file_if_owned(path: &Path, token: &str) {
+    if let Some((_, existing)) = read_existing_server(path) {
+        if existing == token {
+            let _ = fs::remove_file(path);
+        }
+    }
+}
+
 fn main() {
     let args = parse_args();
     if args.show_version {
-        println!("Nagi Desktop 1.5.2");
+        println!("Nagi Desktop 1.5.3");
         return;
     }
     if args.show_help {
-        println!("Nagi Desktop 1.5.2\n  --data-dir <dir>   データの保存先を指定\n  --port <port>      ローカル待受ポートを指定\n  --no-browser       自動でウィンドウを開かない\n  --keep-alive       ウィンドウを閉じても終了しない");
+        println!("Nagi Desktop 1.5.3\n  --data-dir <dir>   データの保存先を指定\n  --port <port>      ローカル待受ポートを指定\n  --no-browser       自動でウィンドウを開かない\n  --keep-alive       ウィンドウを閉じても終了しない（既定）\n  --exit-on-close    ウィンドウを閉じたあと自動終了する\n  --quit             バックグラウンドのNagiを終了する");
         return;
     }
 
@@ -324,6 +388,32 @@ fn main() {
         std::process::exit(1);
     }
 
+    let server_file = data_dir.join("server.json");
+    if let Some((existing_port, existing_token)) = read_existing_server(&server_file) {
+        if args.port == 0 || args.port == existing_port {
+            if local_api_request(existing_port, "GET", "/api/ping", &existing_token) {
+                if args.quit {
+                    let _ = local_api_request(existing_port, "POST", "/api/quit", &existing_token);
+                    println!("Nagi stopped.");
+                    return;
+                }
+                let start_url = format!("http://127.0.0.1:{existing_port}/start?t={existing_token}");
+                println!("NAGI_URL={start_url}");
+                let _ = std::io::stdout().flush();
+                if !args.no_browser {
+                    let profile_dir = data_dir.join(".browser-profile");
+                    platform::launch_app_window(&start_url, &profile_dir);
+                }
+                return;
+            }
+            let _ = fs::remove_file(&server_file);
+        }
+    }
+    if args.quit {
+        println!("Nagi is not running.");
+        return;
+    }
+
     let token = platform::random_hex(24);
     let state = Arc::new(AppState::new(data_dir.clone(), exe_dir, token.clone()));
 
@@ -332,6 +422,13 @@ fn main() {
         std::process::exit(1);
     });
     let port = listener.local_addr().unwrap().port();
+    let server_meta = serde_json::json!({
+        "pid": std::process::id(),
+        "port": port,
+        "token": token,
+    });
+    let _ = platform::write_private_file(&server_file, server_meta.to_string().as_bytes());
+
     let start_url = format!("http://127.0.0.1:{port}/start?t={token}");
     println!("NAGI_URL={start_url}");
     let _ = std::io::stdout().flush();
@@ -344,8 +441,10 @@ fn main() {
         });
     }
 
-    if !args.keep_alive {
+    if args.exit_on_close {
         let watch = Arc::clone(&state);
+        let sf = server_file.clone();
+        let tok = token.clone();
         std::thread::spawn(move || {
             let boot = Instant::now();
             loop {
@@ -357,12 +456,16 @@ fn main() {
                 }
                 if !ever {
                     if boot.elapsed() > Duration::from_secs(45) {
+                        watch.shutdown();
+                        remove_server_file_if_owned(&sf, &tok);
                         std::process::exit(0);
                     }
                     continue;
                 }
                 if let Some(since) = *watch.hub.last_zero_at.lock().unwrap() {
                     if since.elapsed() > Duration::from_secs(6) {
+                        watch.shutdown();
+                        remove_server_file_if_owned(&sf, &tok);
                         std::process::exit(0);
                     }
                 }

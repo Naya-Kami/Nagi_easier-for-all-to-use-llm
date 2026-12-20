@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="1.5.2"
+VERSION="1.5.3"
 ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/linux-x86_64"
 PKG_NAME="Nagi-${VERSION}-linux-x86_64"
@@ -70,13 +70,15 @@ EOF
 chmod 755 "$STAGE/install-desktop.sh"
 
 cat > "$STAGE/README.txt" <<'EOF'
-Nagi 1.5.2 for Linux (x86_64)
+Nagi 1.5.3 for Linux (x86_64)
 
 【起動方法】
 1. ターミナルまたはファイルマネージャから `./nagi` を実行します。
    - Google Chrome / Chromium / Microsoft Edge がある場合はアプリ専用ウィンドウで開きます。
    - 見つからない場合は通常のブラウザで開きます。
 2. アプリメニューに登録したい場合は `./install-desktop.sh` を実行してください。
+3. ウィンドウを閉じてもバックグラウンドで動作（生成・ダウンロード継続）します。もう一度 `./nagi` を起動すると画面を開き直せます。
+4. 完全に終了する場合は「モデル管理」→「Nagiを終了」、または `./nagi --quit` を実行してください（`--exit-on-close` で自動終了に切り替えられます）。
 
 【モデルの登録とファイル選択について】
 - Linux 版では OS のファイル選択ダイアログを開くために `zenity` または `kdialog` を使用します。

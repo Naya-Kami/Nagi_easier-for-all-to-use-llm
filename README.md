@@ -1,22 +1,22 @@
 # Nagi-easier-for-all-to-use
 
-**Nagi 1.5.2**（Android / Windows / Linux / macOS）
+**Nagi 1.5.3**（Android / Windows / Linux / macOS）
 
 Android 9以降の端末（API 28）およびデスクトップ環境を対象にしたオフラインのチャット・画像生成アプリです。4B版・デスクトップ版は初回モデル取得用にインターネット通信を行いますが、会話と画像生成は端末上で実行し、入力や履歴を外部に送信しません。写真や端末全体へのアクセス許可も不要です。
 
-## OS別ダウンロード（v1.5.2）
+## OS別ダウンロード（v1.5.3）
 
 ダウンロードページ: https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/
 
 | OS | 配布ファイル | 使い方 |
 | --- | --- | --- |
-| **Android** | [Nagi-4B-1.5.2-unsigned.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.2/android/Nagi-4B-1.5.2-unsigned.apk) / [Nagi-Lite-1.5.2-unsigned.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.2/android/Nagi-Lite-1.5.2-unsigned.apk) | 未署名・16 KB 整列済み。上書き更新時は既存の `nagi.jks` で `apksigner` 署名してください（署名済み旧版は `v1.5.0`） |
-| **Windows** (x86_64) | [Nagi-1.5.2-windows-x86_64.zip](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.2/windows/Nagi-1.5.2-windows-x86_64.zip) | 展開して `Nagi.exe` をダブルクリック（外部DLL不要） |
-| **Linux** (x86_64) | [Nagi-1.5.2-linux-x86_64.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.2/linux/Nagi-1.5.2-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（`./install-desktop.sh` でメニュー登録） |
-| **macOS** (Apple Silicon / Intel) | [Nagi-1.5.2-macos-source.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.2/macos/Nagi-1.5.2-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.2/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
+| **Android** | [Nagi-4B-1.5.3.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/android/Nagi-4B-1.5.3.apk) / [Nagi-Lite-1.5.3.apk](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/android/Nagi-Lite-1.5.3.apk) | 署名済み・16 KB 整列済み（`v1.5.0` と同一署名で上書き更新可能） |
+| **Windows** (x86_64) | [Nagi-1.5.3-windows-x86_64.zip](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/windows/Nagi-1.5.3-windows-x86_64.zip) | 展開して `Nagi.exe` をダブルクリック（外部DLL不要） |
+| **Linux** (x86_64) | [Nagi-1.5.3-linux-x86_64.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/linux/Nagi-1.5.3-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（`./install-desktop.sh` でメニュー登録） |
+| **macOS** (Apple Silicon / Intel) | [Nagi-1.5.3-macos-source.tar.gz](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/macos/Nagi-1.5.3-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
 
 - デスクトップ版の保存先: Windows `%LOCALAPPDATA%\Nagi` / Linux `~/.local/share/nagi` / macOS `~/Library/Application Support/Nagi`（実行ファイルと同じフォルダに `data` フォルダを置くとポータブル保存になります）。
-- 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.2/SHA256SUMS.txt) またはダウンロードページで確認できます。
+- 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.3/SHA256SUMS.txt) またはダウンロードページで確認できます。
 
 ## Android 版のインストールと使い方
 
@@ -38,6 +38,11 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 - ウィンドウ幅が 960 px 以上のときは、左に履歴、右にモデル選択や会話を表示します。履歴は左上のボタンで開閉できます。幅を狭めたときはメニューから開きます。
 - `Ctrl+K`（Mac は `⌘K`）で履歴を検索できます。サイドバーでは上下の矢印キーで会話を選び、`Enter` で開けます。「…」からお気に入りの変更、改名、削除ができます。
 - 入力欄では `Enter` で改行し、`Ctrl+Enter`（Mac は `⌘Enter`）で送信します。日本語の変換中は送信されません。
+
+### バックグラウンド実行（全媒体対応）
+
+- **Android（4B 版 / Lite 版）**: 生成とダウンロード・ファイルコピーはフォアグラウンドサービスと `PARTIAL_WAKE_LOCK` で実行するため、別アプリへの切り替えや画面消灯中も処理を継続します。通知欄から進捗確認・停止ができ、アプリ画面が再作成・終了されても結果を保存して再開時に復元します（Lite 版もネットワーク権限は持ちません）。
+- **Windows / Linux / macOS**: ウィンドウを閉じても本体がバックグラウンドに常駐し、生成やダウンロードを継続します（処理中はディスプレイ消灯を妨げない範囲でスリープを抑止します）。もう一度起動すると実行中の画面に再接続でき、完全に終了するには「モデル管理」→「Nagiを終了」または `--quit` を使います（`--exit-on-close` で従来の自動終了に切り替えられます）。
 
 ## モデルと生成
 - 追加できる会話モデルは llama.cpp v1.2.0 対応の単体 GGUF v2/v3 です。Instruct/Chat 用の軽い量子化モデルから試してください。モデルによって会話テンプレートの対応状況が異なります。Qwen3.5、Gemma 4、Llama、Mistral 等のテキスト生成を対象とし、機種のメモリや量子化形式によっては読み込めません。分割GGUFは事前に結合してください。画像認識用プロジェクター、HFのモデルディレクトリ、ONNX、MLXには対応していません。

@@ -5,6 +5,7 @@
 let setupInfo = null;
 let transferInProgress = '';
 let transferCancelled = false;
+let transferResumed = false;
 let discardOrigin = '';
 const isFourEdition = () => !!(Native.setup4B && Native.setup4B());
 const isBundled = (m) => m.builtin && !isFourEdition();
@@ -90,14 +91,19 @@ function transferPanel(download) {
     '<div id="transferBytes"></div></div>' +
     button('stopTransfer',download ? 'pause' : 'close',download ? '一時停止' : 'コピーを中止','','line spaced');
 }
-function startTransfer(download, title) {
+function startTransfer(download, title, resumed) {
   transferInProgress = download ? 'download' : 'copy';
   transferCancelled = false;
+  transferResumed = !!resumed;
   locked = true;
-  if (download) {
-    sheet('downloading', title || 'Qwen3.5 4B',
-      '<div class="scroll transferSheet">' + transferPanel(true) +
-      '<p class="hint">この画面を開いたままお待ちください。一時停止しても、あとから続きの取得ができます。</p></div>');
+  if (download || resumed) {
+    const label = title || (download ? 'Qwen3.5 4B' : 'モデルをコピー中');
+    const hint = download
+      ? 'バックグラウンドでも取得を続けます。一時停止しても、あとから続きの取得ができます。'
+      : 'バックグラウンドでもコピーを続けます。必要に応じて中止できます。';
+    sheet('downloading', label,
+      '<div class="scroll transferSheet">' + transferPanel(download) +
+      '<p class="hint">' + hint + '</p></div>');
   } else {
     // Keep the header's cancel action available even on a short screen.
     panel.querySelectorAll('button:enabled:not([data-act="close"]),input:enabled').forEach((el) => {
@@ -111,6 +117,32 @@ function startTransfer(download, title) {
   panel.querySelector('.panelHead [data-act="close"]').setAttribute('aria-label',
     download ? '取得を一時停止' : 'コピーを中止');
 }
+function resumeTransfer(info) {
+  if (!info || transferInProgress) return;
+  startTransfer(!!info.download, info.title || '', true);
+  window.transferProgress(info.done || 0, info.total || 0, !!info.verifying);
+}
+window.transferFinished = (raw) => {
+  if (!transferResumed) return;
+  transferResumed = false;
+  endTransfer();
+  close();
+  let v = {};
+  try { v = JSON.parse(raw || '{}'); } catch (_) {}
+  if (v.failure) {
+    refreshSetup().catch(() => {});
+    toast(v.failure);
+  } else if (v.componentId) {
+    if (v.componentState) state.componentState = v.componentState;
+    toast('共有部品の取得が完了しました');
+  } else if (v.models) {
+    setupInfo = null;
+    draw(v, false);
+    toast('モデルの登録が完了しました');
+  } else {
+    call('menu').then((m) => draw(m, false)).catch(() => {});
+  }
+};
 function stopTransfer() {
   if (!transferInProgress || transferCancelled) return;
   transferCancelled = true;
@@ -119,7 +151,7 @@ function stopTransfer() {
   Native.cancelTransfer();
 }
 function endTransfer() {
-  if (transferInProgress === 'copy' && $('transferStatus')) {
+  if (transferInProgress === 'copy' && $('transferStatus') && $('install')) {
     $('transferStatus').remove();
     panel.querySelector('[data-act="stopTransfer"]').remove();
     $('install').hidden = false;

@@ -1,5 +1,8 @@
 use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::process::Child;
 use std::process::{Command, Stdio};
+use std::sync::Mutex;
 
 pub fn no_window(cmd: &mut Command) {
     #[cfg(target_os = "windows")]
@@ -11,6 +14,178 @@ pub fn no_window(cmd: &mut Command) {
     #[cfg(not(target_os = "windows"))]
     {
         let _ = cmd;
+    }
+}
+
+pub fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let tmp = path.with_extension("tmp");
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut file = opts.open(&tmp)?;
+    file.write_all(bytes)?;
+    let _ = file.sync_all();
+    drop(file);
+    #[cfg(target_os = "windows")]
+    if path.exists() {
+        let _ = std::fs::remove_file(path);
+    }
+    std::fs::rename(&tmp, path)
+}
+
+struct InhibitorInner {
+    count: usize,
+    #[cfg(any(target_os = "macos", all(unix, not(target_os = "macos"))))]
+    child: Option<Child>,
+    #[cfg(target_os = "windows")]
+    tx: Option<std::sync::mpsc::Sender<bool>>,
+}
+
+impl InhibitorInner {
+    fn new() -> Self {
+        Self {
+            count: 0,
+            #[cfg(any(target_os = "macos", all(unix, not(target_os = "macos"))))]
+            child: None,
+            #[cfg(target_os = "windows")]
+            tx: None,
+        }
+    }
+
+    fn enable(&mut self) {
+        #[cfg(target_os = "windows")]
+        {
+            if self.tx.is_none() {
+                let (tx, rx) = std::sync::mpsc::channel::<bool>();
+                std::thread::spawn(move || {
+                    #[link(name = "kernel32")]
+                    extern "system" {
+                        fn SetThreadExecutionState(es_flags: u32) -> u32;
+                    }
+                    const ES_CONTINUOUS: u32 = 0x8000_0000;
+                    const ES_SYSTEM_REQUIRED: u32 = 0x0000_0001;
+                    while let Ok(active) = rx.recv() {
+                        unsafe {
+                            if active {
+                                SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
+                            } else {
+                                SetThreadExecutionState(ES_CONTINUOUS);
+                            }
+                        }
+                    }
+                    unsafe {
+                        SetThreadExecutionState(ES_CONTINUOUS);
+                    }
+                });
+                self.tx = Some(tx);
+            }
+            if let Some(tx) = &self.tx {
+                let _ = tx.send(true);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            if self.child.is_none() {
+                let pid = std::process::id().to_string();
+                let mut cmd = Command::new("caffeinate");
+                cmd.args(["-i", "-w", &pid])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                self.child = cmd.spawn().ok();
+            }
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            if self.child.is_none() {
+                let mut cmd = Command::new("systemd-inhibit");
+                cmd.args([
+                    "--what=sleep",
+                    "--who=Nagi",
+                    "--why=Running local inference or download",
+                    "--mode=block",
+                    "cat",
+                ])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+                self.child = cmd.spawn().ok();
+            }
+        }
+    }
+
+    fn disable(&mut self) {
+        #[cfg(target_os = "windows")]
+        {
+            if let Some(tx) = &self.tx {
+                let _ = tx.send(false);
+            }
+        }
+        #[cfg(any(target_os = "macos", all(unix, not(target_os = "macos"))))]
+        {
+            if let Some(mut c) = self.child.take() {
+                // Closing stdin lets `cat` exit under systemd-inhibit cleanly.
+                drop(c.stdin.take());
+                let _ = c.kill();
+                let _ = c.wait();
+            }
+        }
+    }
+}
+
+impl Drop for InhibitorInner {
+    fn drop(&mut self) {
+        self.disable();
+    }
+}
+
+// Reference-counted OS sleep prevention while inference or transfers are active.
+// Allows displays to turn off while keeping CPU and network active.
+pub struct SleepInhibitor {
+    inner: Mutex<InhibitorInner>,
+}
+
+pub struct SleepGuard<'a> {
+    inhibitor: &'a SleepInhibitor,
+}
+
+impl SleepInhibitor {
+    pub fn new() -> Self {
+        Self {
+            inner: Mutex::new(InhibitorInner::new()),
+        }
+    }
+
+    pub fn hold(&self) -> SleepGuard<'_> {
+        let mut g = self.inner.lock().unwrap();
+        g.count += 1;
+        if g.count == 1 {
+            g.enable();
+        }
+        SleepGuard { inhibitor: self }
+    }
+
+    pub fn clear(&self) {
+        let mut g = self.inner.lock().unwrap();
+        g.count = 0;
+        g.disable();
+    }
+}
+
+impl Drop for SleepGuard<'_> {
+    fn drop(&mut self) {
+        let mut g = self.inhibitor.inner.lock().unwrap();
+        if g.count > 0 {
+            g.count -= 1;
+            if g.count == 0 {
+                g.disable();
+            }
+        }
     }
 }
 

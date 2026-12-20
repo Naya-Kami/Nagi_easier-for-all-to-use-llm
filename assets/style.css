@@ -1023,6 +1023,29 @@ main,
   width: 33px;
   margin: 2px 7px 0 0;
 }
+.versionTag {
+  margin-left: 7px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--light);
+  color: var(--jade);
+  font:
+    600 11px/1.3 system-ui,
+    sans-serif;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+.versionRow {
+  margin: 14px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.versionFoot {
+  margin: 14px 0 2px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .startGrid {
   width: 100%;
   max-width: 570px;

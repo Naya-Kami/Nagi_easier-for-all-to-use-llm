@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="1.5.2"
+VERSION="1.5.3"
 ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/win-x86_64"
 PKG_NAME="Nagi-${VERSION}-windows-x86_64"
@@ -94,12 +94,13 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
 with open(sys.argv[2], "w", encoding="utf-8") as f:
     f.write(lic)
 
-readme = """Nagi 1.5.2 for Windows (x86_64)
+readme = """Nagi 1.5.3 for Windows (x86_64)
 
 【起動方法】
 1. このフォルダごと任意の場所（デスクトップや `C:\\Apps\\Nagi` 等）へ展開してください。
 2. `Nagi.exe` をダブルクリックすると、Edge / Chrome のアプリウィンドウで Nagi が起動します。
-3. ウィンドウを閉じるとバックグラウンドの本体も自動的に終了します。
+3. ウィンドウを閉じてもバックグラウンドで動作（生成・ダウンロード継続）します。もう一度 `Nagi.exe` を起動すると画面を開き直せます。
+4. 完全に終了する場合は、アプリ内の「モデル管理」→「Nagiを終了」、または `Nagi.exe --quit` を実行してください（`--exit-on-close` でウィンドウを閉じた際に自動終了することもできます）。
 
 ※ Windows SmartScreen の警告が出た場合:
 未署名（個人ビルド）の実行ファイルのため「WindowsによってPCが保護されました」と表示されることがあります。

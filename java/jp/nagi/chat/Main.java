@@ -1,8 +1,9 @@
 package jp.nagi.chat;
 
+import android.Manifest;
 import android.app.Activity;
-import android.app.ActivityManager;
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.*;
@@ -12,17 +13,16 @@ import android.webkit.*;
 import android.widget.FrameLayout;
 import java.io.*;
 import java.util.*;
-import java.util.concurrent.*;
 import org.json.*;
 
 public final class Main extends Activity {
     static {
         System.loadLibrary("nagi");
     }
-    private static native String core(String path, String json);
+    static native String core(String path, String json);
     static native String probeImage(byte[] header, long length);
-    private static final ExecutorService disk = Executors.newSingleThreadExecutor();
     private static final String HOME = "https://nagi.invalid/";
+    private static final int REQ_NOTIF = 43;
     private WebView web;
     private Uri choice;
     private String fileName;
@@ -31,24 +31,17 @@ public final class Main extends Activity {
     private String imageSlot = "";
     private ImageImport imageImport;
     private String exportId;
-    private Session session;
-    private volatile Transfer transfer;
-    private boolean starting;
+    private volatile boolean pageReady;
     private File partial() { return QwenDownload.partial(getFilesDir()); }
-
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
-        imageImport = new ImageImport(getFilesDir(), getContentResolver(), this::call);
-        disk.execute(() -> {
-            imageImport.recover();
-            File legacy = new File(getFilesDir(), "qwen35.part");
-            if (BuildInfo.FOUR_B && legacy.isFile() && !partial().exists()) legacy.renameTo(partial());
-            // Process death during a manual import must not strand a large model.
-            File[] leftovers = getFilesDir().listFiles((dir, name) -> name.matches("[a-f0-9-]{36}\\.importing"));
-            if (leftovers != null) for (File item : leftovers) item.delete();
-        });
+        Context app = getApplicationContext();
+        imageImport = new ImageImport(getFilesDir(), getContentResolver(), obj -> BackgroundState.callCore(app, obj));
+        BackgroundState.attach(this);
+        BackgroundState.runStartupRecovery(app, imageImport);
+        BackgroundState.tryReconnectInference(app);
         FrameLayout root = new FrameLayout(this);
         web = new WebView(this);
         // Keep the launch mark visible until WebView paints its first page.
@@ -104,67 +97,120 @@ public final class Main extends Activity {
         });
         web.addJavascriptInterface(new Bridge(), "Native");
         web.loadUrl(HOME + "index.html");
+        refreshKeepScreen();
     }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        BackgroundState.setVisible(this, true);
+        refreshKeepScreen();
+        if (pageReady) {
+            BackgroundState.disk.execute(() -> {
+                BackgroundState.commitPendingResults(getApplicationContext());
+                js("window.syncBackground && window.syncBackground()");
+            });
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        BackgroundState.setVisible(this, false);
+        super.onStop();
+    }
+
+    private void maybeRequestNotifications() {
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        SharedPreferences prefs = getSharedPreferences("nagi_prefs", MODE_PRIVATE);
+        if (prefs.getBoolean("asked_notif", false)) return;
+        prefs.edit().putBoolean("asked_notif", true).apply();
+        requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIF);
+    }
+
+    void refreshKeepScreen() {
+        runOnUiThread(() -> {
+            if (isDestroyed() || isFinishing()) return;
+            if (BackgroundState.isBusy() || BackgroundState.isTransferActive()) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+        });
+    }
+
     private void js(String code) {
         runOnUiThread(() -> {
             if (!isDestroyed() && !isFinishing())
                 web.evaluateJavascript(code, null);
         });
     }
-    private static String quote(String text) {
+
+    static String quote(String text) {
         return JSONObject.quote(text).replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
     }
+
     private void respond(long n, String data) {
         js("window.receive(" + n + "," + quote(data) + ")");
     }
+
     private void error(long n, String message) {
         respond(n, "{\"failure\":" + quote(message) + "}");
     }
-    private String call(JSONObject obj) {
-        try {
-            obj.put("fourB", BuildInfo.FOUR_B);
-            String op = obj.optString("op");
-            if (BuildInfo.FOUR_B && ("storage".equals(op) || "menu".equals(op))) {
-                ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
-                getSystemService(ActivityManager.class).getMemoryInfo(info);
-                obj.put("setup", new JSONObject().put("total", QwenDownload.BYTES)
-                    .put("bytes", partial().length()).put("free", getFilesDir().getUsableSpace())
-                    .put("reserve", Transfer.RESERVE).put("ram", info.totalMem));
-            }
-            obj.put("lite", getPackageName().endsWith(".lite"));
-            if ("storage".equals(obj.optString("op")))
-                obj.put("free", getFilesDir().getUsableSpace());
-        } catch (JSONException impossible) {
-            throw new IllegalArgumentException(impossible);
-        }
-        return core(getFilesDir().getPath(), obj.toString());
+
+    void sendStream(String id, int kind, String text) {
+        js("window.stream && window.stream(" + quote(id) + "," + kind + "," + quote(text) + ")");
     }
+
+    void sendDone(String rawJson) {
+        refreshKeepScreen();
+        js("window.done && window.done(" + quote(rawJson) + ")");
+    }
+
+    void sendTransferProgress(long done, long total, boolean verifying) {
+        js("window.transferProgress && window.transferProgress(" + done + "," + total + "," + verifying + ")");
+    }
+
+    void deliverTransferResult(long n, String data, boolean resumed) {
+        refreshKeepScreen();
+        if (resumed) {
+            js("window.transferFinished && window.transferFinished(" + quote(data) + ")");
+        } else {
+            respond(n, data);
+        }
+    }
+
+    private String call(JSONObject obj) {
+        return BackgroundState.callCore(getApplicationContext(), obj);
+    }
+
     @Override
     public void onBackPressed() {
         handleBack();
     }
+
     private void handleBack() {
         web.evaluateJavascript("window.back ? window.back() : false", value -> {
             if (!"true".equals(value))
                 moveTaskToBack(true);
         });
     }
+
     @Override
     protected void onDestroy() {
-        if (session != null)
-            session.cancel();
-        if (transfer != null) transfer.cancel();
+        // Do NOT cancel active inference or transfers: foreground services keep
+        // them running in the background across Activity recreation/destruction.
+        BackgroundState.detach(this);
         web.removeJavascriptInterface("Native");
         web.destroy();
         super.onDestroy();
     }
+
     public final class Bridge {
         @JavascriptInterface public boolean setup4B() { return BuildInfo.FOUR_B; }
         @JavascriptInterface public String version() { return BuildInfo.VERSION; }
         @JavascriptInterface public void cancelTransfer() {
-            runOnUiThread(() -> {
-                if (transfer != null) transfer.cancel();
-            });
+            runOnUiThread(BackgroundState::cancelTransfer);
         }
         @JavascriptInterface
         public boolean images() {
@@ -175,26 +221,38 @@ public final class Main extends Activity {
             runOnUiThread(() -> handle(n, raw));
         }
     }
+
     private void handle(long n, String raw) {
         try {
             JSONObject a = new JSONObject(raw);
             String op = a.getString("op");
-            if (transfer != null && !op.equals("haptic")) {
+            if ("bgStatus".equals(op)) {
+                BackgroundState.disk.execute(() -> {
+                    BackgroundState.commitPendingResults(getApplicationContext());
+                    BackgroundState.tryReconnectInference(getApplicationContext());
+                    JSONObject out = new JSONObject();
+                    BackgroundState.attachBackgroundFields(out);
+                    respond(n, out.toString());
+                });
+                return;
+            }
+            if (BackgroundState.isTransferActive() && !op.equals("haptic")) {
                 error(n, "ファイルの保存が終わるまでお待ちください。");
                 return;
             }
             switch (op) {
                 case "download4B":
                 case "downloadComponent":
-                    if (!BuildInfo.FOUR_B || session != null || starting) {
+                    if (!BuildInfo.FOUR_B || BackgroundState.isBusy()) {
                         error(n, "現在は取得できません。");
                         return;
                     }
+                    maybeRequestNotifications();
                     beginTransfer(true, n, a, null, null, -1);
                     return;
                 case "discard4B":
                     if (!BuildInfo.FOUR_B) throw new IllegalArgumentException();
-                    disk.execute(() -> {
+                    BackgroundState.disk.execute(() -> {
                         try {
                             QwenDownload.discard(partial());
                             respond(n, "{}");
@@ -205,11 +263,11 @@ public final class Main extends Activity {
                     return;
                 case "discardComponent":
                     if (!BuildInfo.FOUR_B) throw new IllegalArgumentException();
-                    disk.execute(() -> respond(n, call(a)));
+                    BackgroundState.disk.execute(() -> respond(n, call(a)));
                     return;
                 case "useComponent":
                     if (!BuildInfo.FOUR_B) throw new IllegalArgumentException();
-                    disk.execute(() -> {
+                    BackgroundState.disk.execute(() -> {
                         try {
                             String cid = a.getString("id");
                             String slot = a.getString("slot");
@@ -256,24 +314,25 @@ public final class Main extends Activity {
                         42);
                     return;
                 case "stop":
-                    if (session != null)
-                        session.cancel();
+                    BackgroundState.cancelInference();
                     respond(n, "{}");
                     return;
                 case "send":
-                    if (session != null || starting) {
+                    if (BackgroundState.isBusy()) {
                         error(n, "生成中です。");
                         return;
                     }
+                    maybeRequestNotifications();
                     a.put("id", UUID.randomUUID().toString()).put("time", System.currentTimeMillis());
-                    starting = true;
+                    BackgroundState.setStarting(true);
                     break;
                 case "register":
                 case "registerLora":
-                    if (session != null) {
+                    if (BackgroundState.isBusy()) {
                         error(n, "生成を停止してから追加してください。");
                         return;
                     }
+                    maybeRequestNotifications();
                     beginTransfer(false, n, a, choice, fileName, fileSize);
                     return;
                 case "haptic":
@@ -298,7 +357,7 @@ public final class Main extends Activity {
                 case "forgetLora":
                 case "disableBuiltin":
                 case "restoreBuiltin":
-                    if (session != null) {
+                    if (BackgroundState.isBusy()) {
                         error(n, "生成を停止してからモデルを管理してください。");
                         return;
                     }
@@ -306,8 +365,20 @@ public final class Main extends Activity {
                 default:
                     throw new IllegalArgumentException();
             }
-            disk.execute(() -> {
+            BackgroundState.disk.execute(() -> {
+                if ("menu".equals(op) || "load".equals(op) || "open".equals(op) || "history".equals(op)) {
+                    BackgroundState.commitPendingResults(getApplicationContext());
+                    BackgroundState.tryReconnectInference(getApplicationContext());
+                }
                 String data = call(a);
+                if ("menu".equals(op) || "load".equals(op)) {
+                    try {
+                        JSONObject out = new JSONObject(data);
+                        BackgroundState.attachBackgroundFields(out);
+                        data = out.toString();
+                    } catch (JSONException ignored) {}
+                    pageReady = true;
+                }
                 if (!op.equals("send")) {
                     respond(n, data);
                     return;
@@ -315,20 +386,26 @@ public final class Main extends Activity {
                 try {
                     JSONObject out = new JSONObject(data);
                     if (!out.has("job")) {
-                        runOnUiThread(() -> starting = false);
+                        BackgroundState.setStarting(false);
                         respond(n, data);
                         return;
                     }
                     JSONObject job = out.getJSONObject("job");
+                    String chatId = out.optJSONObject("view") != null
+                        && out.optJSONObject("view").optJSONObject("chat") != null
+                        ? out.optJSONObject("view").optJSONObject("chat").optString("id", a.optString("id"))
+                        : a.optString("id");
+                    String jobId = a.optString("id");
+                    boolean isImage = job.optBoolean("image", false);
+                    final String sendData = data;
                     runOnUiThread(() -> {
-                        starting = false;
-                        if (isDestroyed() || isFinishing()) return;
-                        session = new Session(a.optString("id"), job);
-                        respond(n, data);
-                        session.start();
+                        BackgroundState.setStarting(false);
+                        BackgroundState.startInference(getApplicationContext(), jobId, chatId, isImage, job);
+                        refreshKeepScreen();
+                        respond(n, sendData);
                     });
                 } catch (Exception e) {
-                    runOnUiThread(() -> starting = false);
+                    BackgroundState.setStarting(false);
                     error(n, "生成を開始できませんでした。");
                 }
             });
@@ -336,6 +413,7 @@ public final class Main extends Activity {
             error(n, "操作を完了できませんでした。");
         }
     }
+
     @Override
     protected void onActivityResult(int code, int status, Intent result) {
         super.onActivityResult(code, status, result);
@@ -352,7 +430,7 @@ public final class Main extends Activity {
         if (code == 41) {
             choice = null;
             String slot = imageSlot;
-            disk.execute(() -> {
+            BackgroundState.disk.execute(() -> {
                 try (Cursor c = getContentResolver().query(uri,
                         new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE},
                         null, null, null)) {
@@ -380,7 +458,7 @@ public final class Main extends Activity {
             });
         } else if (code == 42) {
             String id = exportId;
-            disk.execute(() -> {
+            BackgroundState.disk.execute(() -> {
                 try {
                     try (InputStream in = openFileInput(id + ".img");
                             OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
@@ -396,39 +474,53 @@ public final class Main extends Activity {
             });
         }
     }
+
     private void beginTransfer(boolean download, long n, JSONObject a, Uri uri,
             String name, long size) {
-        Transfer task = new Transfer((done, total, verifying) ->
-            js("window.transferProgress(" + done + "," + total + "," + verifying + ")"));
-        transfer = task;
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        disk.execute(() -> {
-            String result;
-            try {
-                result = install(task, download, a, uri, name, size);
-            } catch (Exception e) {
-                String message = task.stopped() ? (download ? "取得を一時停止しました" : "コピーを中止しました")
+        final Context app = getApplicationContext();
+        final ImageImport importer = this.imageImport;
+        final String opName = a.optString("op");
+        final String title = "download4B".equals(opName) ? "Qwen3.5 4B"
+            : "downloadComponent".equals(opName) ? "共有部品"
+            : a.optString("name");
+        refreshKeepScreen();
+        BackgroundState.startTransfer(this, download, title, n, new BackgroundState.TransferRunner() {
+            @Override
+            public String run(Transfer task) throws Exception {
+                return install(app, importer, task, download, a, uri, name, size);
+            }
+
+            @Override
+            public String formatError(Transfer task, Exception e) {
+                return task.stopped() ? (download ? "取得を一時停止しました" : "コピーを中止しました")
                     : e instanceof Transfer.Problem ? e.getMessage()
                     : download ? "通信が中断されました。接続を確認して再試行してください。"
                     : "読み込めませんでした。ファイルと空き容量をご確認ください。";
-                result = "{\"failure\":" + quote(message) + "}";
             }
-            final String data = result;
-            runOnUiThread(() -> {
-                transfer = null;
-                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                respond(n, data);
-            });
+
+            @Override
+            public String doneMessage(String resultJson) {
+                try {
+                    JSONObject obj = new JSONObject(resultJson);
+                    if (obj.has("failure")) return obj.optString("failure");
+                    if (obj.has("componentId")) return "共有部品の取得が完了しました。";
+                    return download ? "モデルのダウンロードが完了しました。" : "モデルの登録が完了しました。";
+                } catch (JSONException e) {
+                    return null;
+                }
+            }
         });
     }
-    private String install(Transfer task, boolean download, JSONObject a, Uri uri,
-            String name, long size) throws Exception {
+
+    private static String install(Context app, ImageImport imageImport, Transfer task,
+            boolean download, JSONObject a, Uri uri, String name, long size) throws Exception {
+        File filesDir = app.getFilesDir();
         if (download && "downloadComponent".equals(a.optString("op"))) {
             String cid = a.getString("id");
-            String catalogJson = call(new JSONObject().put("op", "imageComponents"));
+            String catalogJson = BackgroundState.callCore(app, new JSONObject().put("op", "imageComponents"));
             JSONObject preset = ComponentDownload.findPreset(catalogJson, cid);
-            ComponentDownload.fetch(getFilesDir(), preset, task);
-            JSONObject status = new JSONObject(call(new JSONObject().put("op", "componentStatus")));
+            ComponentDownload.fetch(filesDir, preset, task);
+            JSONObject status = new JSONObject(BackgroundState.callCore(app, new JSONObject().put("op", "componentStatus")));
             return new JSONObject().put("componentId", cid).put("componentState", status).toString();
         }
         boolean image = "image".equals(a.optString("type"));
@@ -438,8 +530,8 @@ public final class Main extends Activity {
         String ext = image ? ".safetensors" : ".gguf";
         String id = UUID.randomUUID().toString();
         if (image && !lora && !download) return imageImport.install(task, a, id);
-        File stage = download ? partial() : new File(getFilesDir(), id + ".importing");
-        File target = new File(getFilesDir(), id + (lora ? ".lora" : ".model"));
+        File stage = download ? QwenDownload.partial(filesDir) : new File(filesDir, id + ".importing");
+        File target = new File(filesDir, id + (lora ? ".lora" : ".model"));
         boolean keep = false;
         try {
             if (download) {
@@ -449,8 +541,8 @@ public final class Main extends Activity {
             } else {
                 if (uri == null || name == null || !name.toLowerCase(Locale.ROOT).endsWith(ext))
                     throw new Transfer.Problem(ext + " ファイルを選んでください。");
-                Transfer.checkSpace(getFilesDir().getUsableSpace(), size);
-                try (InputStream in = getContentResolver().openInputStream(uri)) {
+                Transfer.checkSpace(filesDir.getUsableSpace(), size);
+                try (InputStream in = app.getContentResolver().openInputStream(uri)) {
                     task.copy(in, stage, 0, size > 0 ? size : -1);
                 }
             }
@@ -460,7 +552,7 @@ public final class Main extends Activity {
             if (download && !preferred) throw new Transfer.Problem("Qwen3.5 4B を確認できませんでした。");
             task.check();
             if (!stage.renameTo(target)) throw new IOException();
-            String state = call(a.put("id", id).put("size", target.length()).put("preferred", preferred));
+            String state = BackgroundState.callCore(app, a.put("id", id).put("size", target.length()).put("preferred", preferred));
             keep = !new JSONObject(state).has("failure");
             return state;
         } finally {
@@ -468,86 +560,6 @@ public final class Main extends Activity {
                 if (!download || !target.renameTo(stage)) target.delete();
             }
             if (!download) stage.delete();
-        }
-    }
-    private final class Session implements ServiceConnection {
-        final String id;
-        final JSONObject job;
-        Messenger worker;
-        boolean bound;
-        String partial = "";
-        Session(String id, JSONObject job) {
-            this.id = id;
-            this.job = job;
-        }
-        void start() {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            try {
-                bound = bindService(new Intent(Main.this, Inference.class), this, BIND_AUTO_CREATE);
-            } catch (Exception ignored) {
-            }
-            if (!bound)
-                finishJob(5, "推論を開始できませんでした。");
-        }
-        public void onServiceConnected(ComponentName component, IBinder binder) {
-            if (session != this)
-                return;
-            worker = new Messenger(binder);
-            Message m = Message.obtain(null, 1);
-            m.getData().putString("id", id);
-            m.getData().putString("job", job.toString());
-            m.replyTo = new Messenger(new Handler(Looper.getMainLooper(), reply -> {
-                if (session != this)
-                    return true;
-                String text = reply.getData().getString("text", "");
-                if (reply.what <= 2) {
-                    if (reply.what == 2)
-                        partial = text;
-                    js("window.stream(" + quote(id) + "," + reply.what + "," + quote(text) + ")");
-                } else
-                    finishJob(reply.what, text);
-                return true;
-            }));
-            try {
-                worker.send(m);
-            } catch (Exception e) {
-                onServiceDisconnected(component);
-            }
-        }
-        public void onServiceDisconnected(ComponentName component) {
-            finishJob(5, "処理が中断されました。メモリ不足やモデルの形式をご確認ください。");
-        }
-        void cancel() {
-            try {
-                if (worker != null)
-                    worker.send(Message.obtain(null, 9));
-            } catch (Exception ignored) {
-            }
-            finishJob(6, partial);
-        }
-        void finishJob(int code, String text) {
-            if (session != this)
-                return;
-            session = null;
-            if (bound)
-                unbindService(this);
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            disk.execute(() -> {
-                try {
-                    JSONObject a = new JSONObject().put("op", "finish").put("id", id);
-                    if (code == 5 || code == 6 && text.isEmpty())
-                        a.put("reason", code == 5 ? text : "生成を停止しました。");
-                    else
-                        a.put("reply", text)
-                            .put("status",
-                                code == 4       ? "limit"
-                                    : code == 6 ? "stopped"
-                                                : "done");
-                    js("window.done(" + quote(call(a)) + ")");
-                } catch (Exception ignored) {
-                    js("window.done('{}')");
-                }
-            });
         }
     }
 }

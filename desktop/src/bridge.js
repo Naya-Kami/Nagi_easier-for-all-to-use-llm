@@ -3,11 +3,16 @@
 window.Native = {
   desktop: true,
   setup4B: () => true,
-  version: () => '1.5.2',
+  version: () => '1.5.3',
   images: () => true,
   cancelTransfer: () => {
     fetch('/api/cancel-transfer', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
   },
+  quit: () =>
+    fetch('/api/quit', { method: 'POST', credentials: 'same-origin' }).then((r) => {
+      if (!r.ok) throw new Error('終了できませんでした。');
+      return r.json();
+    }),
   perform: (n, raw) => {
     let op = '';
     let obj = null;
@@ -55,7 +60,15 @@ window.Native = {
 };
 
 (() => {
+  let openedOnce = false;
   const es = new EventSource('/api/events');
+  es.addEventListener('open', () => {
+    if (openedOnce) {
+      if (window.syncBackground) window.syncBackground();
+    } else {
+      openedOnce = true;
+    }
+  });
   es.addEventListener('stream', (e) => {
     try {
       const d = JSON.parse(e.data);
@@ -72,6 +85,12 @@ window.Native = {
     try {
       const d = JSON.parse(e.data);
       if (window.transferProgress) window.transferProgress(d.done, d.total, d.verifying);
+    } catch (_) {}
+  });
+  es.addEventListener('transferDone', (e) => {
+    try {
+      const d = JSON.parse(e.data);
+      if (window.transferFinished) window.transferFinished(d.raw);
     } catch (_) {}
   });
 })();

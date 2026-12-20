@@ -1,84 +1,316 @@
 package jp.nagi.chat;
 
+import android.app.Notification;
+import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.graphics.Bitmap;
 import android.os.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.*;
 
-// A separate, non-exported process keeps native model failures away from the UI.
+// A separate, non-exported foreground service process keeps native model
+// failures away from the UI and prevents the OS from pausing or killing active
+// generation while the app is in the background or the screen is off.
 public final class Inference extends Service {
+    static final String ACTION_START = "jp.nagi.chat.action.START_INFERENCE";
+    static final String ACTION_STOP = "jp.nagi.chat.action.STOP_INFERENCE";
+    static final String EXTRA_ID = "id";
+    static final String EXTRA_CHAT_ID = "chatId";
+    static final String EXTRA_IS_IMAGE = "isImage";
+
     private native int chat(String path, byte[][] turns, int budget,
         String[] paths, float[] weights);
     private native byte[] image(String[] bindings, byte[] prompt, byte[] negative, int width,
         int height, int steps, int seed, int clipSkip, float cfg, byte[] sampler, byte[] schedule,
         String[] paths, float[] weights);
+
     private final ByteArrayOutputStream answer = new ByteArrayOutputStream();
-    private long last;
-    private Messenger receiver;
-    private String id;
+    private final AtomicBoolean finished = new AtomicBoolean(false);
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private PowerManager.WakeLock wakeLock;
+    private long lastStream;
+    private long lastNotify;
+    private long lastMarker;
+    private volatile Messenger receiver;
+    private volatile String id;
+    private volatile String chatId = "";
+    private volatile boolean isImage;
+    private volatile int lastKind = 1;
+    private volatile String lastText = "モデルを読み込み中";
     private boolean running;
+
     private final Messenger channel = new Messenger(new Handler(Looper.getMainLooper(), msg -> {
         if (msg.what == 9) {
-            android.os.Process.killProcess(android.os.Process.myPid());
+            stopActiveJob();
             return true;
         }
-        if (running)
+        if (msg.what == 2) {
+            receiver = msg.replyTo;
+            if (running && !finished.get()) {
+                sendMessenger(lastKind, lastText);
+            }
             return true;
-        running = true;
+        }
+        if (running) {
+            receiver = msg.replyTo;
+            sendMessenger(lastKind, lastText);
+            return true;
+        }
         receiver = msg.replyTo;
-        id = msg.getData().getString("id");
+        String jobId = msg.getData().getString("id");
         String payload = msg.getData().getString("job");
-        // Tokenizer regexes and image graphs can require a deeper native stack.
-        new Thread(null, () -> runJob(payload), "NagiInference", 16L * 1024 * 1024).start();
+        if (jobId != null && payload != null) {
+            beginForeground(false, "モデルを読み込み中");
+            startWorker(jobId, jobId, payload.contains("\"image\":true"), payload);
+        }
         return true;
     }));
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent == null ? null : intent.getAction();
+        if (ACTION_STOP.equals(action)) {
+            stopActiveJob();
+            return START_NOT_STICKY;
+        }
+        if (!ACTION_START.equals(action)) {
+            if (!running) stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+        beginForeground(intent.getBooleanExtra(EXTRA_IS_IMAGE, false), "モデルを読み込み中");
+        if (running) return START_NOT_STICKY;
+        String jobId = intent.getStringExtra(EXTRA_ID);
+        String cid = intent.getStringExtra(EXTRA_CHAT_ID);
+        boolean img = intent.getBooleanExtra(EXTRA_IS_IMAGE, false);
+        if (jobId == null || !jobId.matches("[a-f0-9-]{36}")) {
+            finishAndExit(5, "生成を開始できませんでした。");
+            return START_NOT_STICKY;
+        }
+        File jf = BackgroundState.jobFile(getFilesDir(), jobId);
+        String payload;
+        try {
+            payload = BackgroundState.readUtf8(jf);
+            jf.delete();
+        } catch (IOException e) {
+            id = jobId;
+            chatId = cid == null ? jobId : cid;
+            isImage = img;
+            finishAndExit(5, "生成を開始できませんでした。");
+            return START_NOT_STICKY;
+        }
+        startWorker(jobId, cid == null ? jobId : cid, img, payload);
+        return START_NOT_STICKY;
+    }
+
+    private void beginForeground(boolean img, String text) {
+        isImage = img;
+        Notification n = buildNotification(text, 0, 0, true);
+        Notifications.startForegroundCompat(
+            this, Notifications.ID_INFERENCE, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+    }
+
+    private Notification buildNotification(String text, int progress, int max, boolean indeterminate) {
+        PendingIntent stop = Notifications.stopServiceIntent(this, Inference.class, ACTION_STOP, 201);
+        return Notifications.ongoing(this, text, progress, max, indeterminate, stop, "停止");
+    }
+
+    private void startWorker(String jobId, String cid, boolean img, String payload) {
+        running = true;
+        id = jobId;
+        chatId = cid;
+        isImage = img;
+        lastKind = 1;
+        lastText = "モデルを読み込み中";
+        wakeLock = Notifications.acquireWakeLock(this, "Nagi:Inference");
+        writeActiveMarker(true);
+        // Tokenizer regexes and image graphs can require a deeper native stack.
+        new Thread(null, () -> runJob(payload), "NagiInference", 16L * 1024 * 1024).start();
+    }
+
     @Override
     public IBinder onBind(Intent intent) {
         return channel.getBinder();
     }
+
     @Override
     public boolean onUnbind(Intent i) {
-        android.os.Process.killProcess(android.os.Process.myPid());
+        if (running && !finished.get()) {
+            receiver = null;
+            return true;
+        }
+        releaseAndStop();
         return false;
     }
-    private void notifyUi(int code, String text) {
+
+    @Override
+    public void onDestroy() {
+        Notifications.releaseWakeLock(wakeLock);
+        wakeLock = null;
+        super.onDestroy();
+    }
+
+    private void writeActiveMarker(boolean force) {
+        String jobId = id;
+        if (jobId == null || finished.get()) return;
+        long now = SystemClock.uptimeMillis();
+        if (!force && now - lastMarker < 1000) return;
+        lastMarker = now;
+        try {
+            JSONObject obj = new JSONObject()
+                .put("pid", android.os.Process.myPid())
+                .put("id", jobId)
+                .put("chatId", chatId)
+                .put("isImage", isImage)
+                .put("code", lastKind)
+                .put("text", lastText);
+            BackgroundState.writeAtomic(BackgroundState.activeInferenceFile(getFilesDir()), obj.toString());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void writeResultFile(int code, String text) {
+        String jobId = id;
+        if (jobId == null || !jobId.matches("[a-f0-9-]{36}")) return;
+        try {
+            JSONObject a = new JSONObject().put("op", "finish").put("id", jobId);
+            if (code == 5 || (code == 6 && text.isEmpty()))
+                a.put("reason", code == 5 ? text : "生成を停止しました。");
+            else
+                a.put("reply", text)
+                    .put("status", code == 4 ? "limit" : code == 6 ? "stopped" : "done");
+            BackgroundState.writeAtomic(BackgroundState.resultFile(getFilesDir(), jobId), a.toString());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private boolean sendMessenger(int code, String text) {
+        Messenger target = receiver;
+        if (target == null) return false;
         try {
             Message msg = Message.obtain(null, code);
             msg.getData().putString("text", text);
             msg.getData().putString("id", id);
-            receiver.send(msg);
+            target.send(msg);
+            return true;
         } catch (RemoteException ignored) {
+            receiver = null;
+            return false;
         }
     }
-    private String reply() {
-        return new String(answer.toByteArray(), StandardCharsets.UTF_8).trim();
-    }
-    private void piece(byte[] b) {
-        answer.write(b, 0, b.length);
+
+    private void updateNotification(String text, boolean force) {
         long now = SystemClock.uptimeMillis();
-        if (now - last >= 80) {
+        if (!force && now - lastNotify < 500) return;
+        lastNotify = now;
+        int prog = 0;
+        int max = 0;
+        boolean indet = true;
+        // Parse "画像を生成中　3 / 16" or "入力を処理中　128 / 256" for progress bar.
+        int slash = text.indexOf(" / ");
+        if (slash > 0) {
+            int start = slash;
+            while (start > 0 && Character.isDigit(text.charAt(start - 1))) start--;
+            int end = slash + 3;
+            while (end < text.length() && Character.isDigit(text.charAt(end))) end++;
+            try {
+                int d = Integer.parseInt(text.substring(start, slash));
+                int t = Integer.parseInt(text.substring(slash + 3, end));
+                if (t > 0) {
+                    prog = d;
+                    max = t;
+                    indet = false;
+                }
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        Notifications.update(this, Notifications.ID_INFERENCE, buildNotification(text, prog, max, indet));
+    }
+
+    private void notifyUi(int code, String text) {
+        if (code <= 2) {
+            lastKind = code;
+            lastText = text;
+            writeActiveMarker(false);
+            if (code == 1) updateNotification(text, false);
+            else updateNotification("返答を生成中…", false);
+            sendMessenger(code, text);
+            return;
+        }
+        finishAndExit(code, text);
+    }
+
+    private void stopActiveJob() {
+        if (!finished.compareAndSet(false, true)) return;
+        String partial = reply();
+        writeResultFile(6, partial);
+        BackgroundState.activeInferenceFile(getFilesDir()).delete();
+        sendMessenger(6, partial);
+        releaseAndStop();
+        android.os.Process.killProcess(android.os.Process.myPid());
+    }
+
+    private void finishAndExit(int code, String text) {
+        if (!finished.compareAndSet(false, true)) return;
+        writeResultFile(code, text);
+        BackgroundState.activeInferenceFile(getFilesDir()).delete();
+        boolean delivered = sendMessenger(code, text);
+        if (!delivered && code != 6) {
+            String summary = code == 5 ? text
+                : isImage ? "画像の生成が完了しました。" : "返答の生成が完了しました。";
+            Notifications.postDone(this, Notifications.ID_DONE_INFERENCE, summary);
+        }
+        Notifications.releaseWakeLock(wakeLock);
+        wakeLock = null;
+        Notifications.stopForegroundCompat(this);
+        stopSelf();
+        mainHandler.postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 200);
+    }
+
+    private void releaseAndStop() {
+        Notifications.releaseWakeLock(wakeLock);
+        wakeLock = null;
+        Notifications.stopForegroundCompat(this);
+        stopSelf();
+    }
+
+    private String reply() {
+        synchronized (answer) {
+            return new String(answer.toByteArray(), StandardCharsets.UTF_8).trim();
+        }
+    }
+
+    private void piece(byte[] b) {
+        synchronized (answer) {
+            answer.write(b, 0, b.length);
+        }
+        long now = SystemClock.uptimeMillis();
+        if (now - lastStream >= 80) {
             String text = reply();
             if (!text.endsWith("\uFFFD")) {
                 notifyUi(2, text);
-                last = now;
+                lastStream = now;
             }
         }
     }
+
     private void prefill(int done, int total) {
         if (done == total)
             notifyUi(1, "返答を生成中");
         else
             notifyUi(1, total > 128 ? "入力を処理中　" + done + " / " + total : "入力を処理中");
     }
+
     private void progress(int done, int total) {
         if (total <= 0) return;
         // Sampling finishes before the VAE decodes and the PNG is saved.
         String stage = done >= total ? "画像を仕上げ中" : "画像を生成中";
         notifyUi(1, stage + "　" + done + " / " + total);
     }
+
     private File model(String modelId) throws IOException {
         File file = new File(getFilesDir(), modelId + ".model");
         if (modelId.equals("qwen") && file.length() != 396705472L) {
@@ -107,6 +339,7 @@ public final class Inference extends Service {
         }
         return file;
     }
+
     private void runJob(String raw) {
         try {
             JSONObject job = new JSONObject(raw);
@@ -153,8 +386,8 @@ public final class Inference extends Service {
                         notifyUi(5, part.getString("title") + "が見つかりません。モデルを再登録してください。");
                         return;
                     }
-                    bindings[2*i] = part.getString("option");
-                    bindings[2*i+1] = component.getPath();
+                    bindings[2 * i] = part.getString("option");
+                    bindings[2 * i + 1] = component.getPath();
                 }
                 byte[] pixels = image(bindings, messages[0],
                     options.getString("negative").getBytes(StandardCharsets.UTF_8), width, height,

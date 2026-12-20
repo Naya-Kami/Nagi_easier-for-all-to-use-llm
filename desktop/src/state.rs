@@ -68,12 +68,30 @@ impl SseHub {
     }
 }
 
+#[derive(Clone)]
+struct ActiveJob {
+    id: String,
+    chat_id: String,
+    code: u8,
+    text: String,
+}
+
+#[derive(Clone)]
+struct ActiveTransfer {
+    download: bool,
+    title: String,
+    done: u64,
+    total: u64,
+    verifying: bool,
+}
+
 pub struct AppState {
     pub data_dir: PathBuf,
     pub exe_dir: PathBuf,
     pub auth_token: String,
     pub disk_lock: Mutex<()>,
     pub hub: SseHub,
+    pub sleep: platform::SleepInhibitor,
 
     single_pick: Mutex<Option<SinglePick>>,
     image_slots: Mutex<HashMap<String, ImageSelection>>,
@@ -81,10 +99,12 @@ pub struct AppState {
     transfer_active: AtomicBool,
     transfer_cancelled: Arc<AtomicBool>,
     transfer_child: Arc<Mutex<Option<Child>>>,
+    active_transfer: Mutex<Option<ActiveTransfer>>,
 
     inference_running: Arc<AtomicBool>,
     inference_cancelled: Arc<AtomicBool>,
     inference_child: Arc<Mutex<Option<Child>>>,
+    active_job: Arc<Mutex<Option<ActiveJob>>>,
 }
 
 impl AppState {
@@ -95,14 +115,17 @@ impl AppState {
             auth_token,
             disk_lock: Mutex::new(()),
             hub: SseHub::new(),
+            sleep: platform::SleepInhibitor::new(),
             single_pick: Mutex::new(None),
             image_slots: Mutex::new(HashMap::new()),
             transfer_active: AtomicBool::new(false),
             transfer_cancelled: Arc::new(AtomicBool::new(false)),
             transfer_child: Arc::new(Mutex::new(None)),
+            active_transfer: Mutex::new(None),
             inference_running: Arc::new(AtomicBool::new(false)),
             inference_cancelled: Arc::new(AtomicBool::new(false)),
             inference_child: Arc::new(Mutex::new(None)),
+            active_job: Arc::new(Mutex::new(None)),
         };
         state.startup_recover();
         state
@@ -111,6 +134,38 @@ impl AppState {
     pub fn busy(&self) -> bool {
         self.transfer_active.load(Ordering::Relaxed)
             || self.inference_running.load(Ordering::Relaxed)
+    }
+
+    pub fn status_json(&self) -> Value {
+        let mut out = json!({});
+        if let Some(j) = self.active_job.lock().unwrap().clone() {
+            out["activeJob"] = json!({
+                "id": j.id,
+                "chatId": j.chat_id,
+                "code": j.code,
+                "text": j.text,
+            });
+        }
+        if let Some(t) = self.active_transfer.lock().unwrap().clone() {
+            out["activeTransfer"] = json!({
+                "download": t.download,
+                "title": t.title,
+                "done": t.done,
+                "total": t.total,
+                "verifying": t.verifying,
+            });
+        }
+        out
+    }
+
+    fn attach_status(&self, obj: &mut Value) {
+        let st = self.status_json();
+        if let Some(j) = st.get("activeJob") {
+            obj["activeJob"] = j.clone();
+        }
+        if let Some(t) = st.get("activeTransfer") {
+            obj["activeTransfer"] = t.clone();
+        }
     }
 
     pub fn cancel_transfer(&self) {
@@ -125,6 +180,12 @@ impl AppState {
         if let Some(c) = self.inference_child.lock().unwrap().as_mut() {
             let _ = c.kill();
         }
+    }
+
+    pub fn shutdown(&self) {
+        self.cancel_transfer();
+        self.cancel_inference();
+        self.sleep.clear();
     }
 
     fn startup_recover(&self) {
@@ -215,10 +276,7 @@ impl AppState {
         let mut buf = vec![0u8; download::BLOCK];
         let mut copied = 0u64;
         let mut last_report = Instant::now();
-        self.hub.emit(
-            "progress",
-            json!({"done": offset, "total": total, "verifying": false}),
-        );
+        self.emit_progress(offset, total, false);
         loop {
             if self.transfer_cancelled.load(Ordering::Relaxed) {
                 return Err("コピーを中止しました".to_string());
@@ -236,10 +294,7 @@ impl AppState {
             out.write_all(&buf[..n])
                 .map_err(|_| "ファイルを保存できません。空き容量をご確認ください。".to_string())?;
             if last_report.elapsed().as_millis() >= 120 {
-                self.hub.emit(
-                    "progress",
-                    json!({"done": offset + copied, "total": total, "verifying": false}),
-                );
+                self.emit_progress(offset + copied, total, false);
                 last_report = Instant::now();
             }
         }
@@ -250,14 +305,16 @@ impl AppState {
                 return Err("ファイルが途中で切れています。再取得してください。".to_string());
             }
         }
-        self.hub.emit(
-            "progress",
-            json!({"done": offset + copied, "total": total, "verifying": true}),
-        );
+        self.emit_progress(offset + copied, total, true);
         Ok(copied)
     }
 
     fn emit_progress(&self, done: u64, total: u64, verifying: bool) {
+        if let Some(t) = self.active_transfer.lock().unwrap().as_mut() {
+            t.done = done;
+            t.total = total;
+            t.verifying = verifying;
+        }
         self.hub.emit(
             "progress",
             json!({"done": done, "total": total, "verifying": verifying}),
@@ -278,6 +335,10 @@ impl AppState {
             .as_str()
             .ok_or_else(|| "操作を完了できませんでした。".to_string())?
             .to_string();
+
+        if op == "bgStatus" {
+            return Ok(self.status_json());
+        }
 
         if self.transfer_active.load(Ordering::Relaxed) && op != "haptic" {
             return Err("ファイルの保存が終わるまでお待ちください。".to_string());
@@ -492,9 +553,20 @@ impl AppState {
                         return Err("生成中です。".to_string());
                     }
                     self.inference_cancelled.store(false, Ordering::Relaxed);
+                    let chat_id = out["view"]["chat"]["id"]
+                        .as_str()
+                        .unwrap_or(&id)
+                        .to_string();
+                    *self.active_job.lock().unwrap() = Some(ActiveJob {
+                        id: id.clone(),
+                        chat_id,
+                        code: 1,
+                        text: "モデルを読み込み中".to_string(),
+                    });
                     let me = Arc::clone(self);
                     let entry_id = id;
                     std::thread::spawn(move || {
+                        let _sleep_guard = me.sleep.hold();
                         let handles = inference::RunnerHandles {
                             active_child: Arc::clone(&me.inference_child),
                             cancelled: Arc::clone(&me.inference_cancelled),
@@ -507,22 +579,39 @@ impl AppState {
                             &me.disk_lock,
                             handles,
                             |eid, code, text| {
+                                if let Some(cur) = me.active_job.lock().unwrap().as_mut() {
+                                    if cur.id == eid {
+                                        cur.code = code;
+                                        cur.text = text.to_string();
+                                    }
+                                }
                                 me.hub.emit(
                                     "stream",
                                     json!({"id": eid, "code": code, "text": text}),
                                 );
                             },
                             |raw_done| {
+                                *me.active_job.lock().unwrap() = None;
                                 me.inference_running.store(false, Ordering::SeqCst);
                                 me.hub.emit("done", json!({"raw": raw_done}));
                             },
                         );
+                        *me.active_job.lock().unwrap() = None;
+                        me.inference_running.store(false, Ordering::SeqCst);
                     });
                 }
                 return Ok(out);
             }
-            "menu" | "favorite" | "load" | "history" | "rename" | "open" | "new" | "remove"
-            | "settings" | "storage" | "select" => {
+            "menu" | "load" => {
+                let mut out = {
+                    let _g = self.disk_lock.lock().unwrap();
+                    self.call_core(a)?
+                };
+                self.attach_status(&mut out);
+                return Ok(out);
+            }
+            "favorite" | "history" | "rename" | "open" | "new" | "remove" | "settings"
+            | "storage" | "select" => {
                 let _g = self.disk_lock.lock().unwrap();
                 return self.call_core(a);
             }
@@ -547,8 +636,34 @@ impl AppState {
             return Err("ファイルの保存が終わるまでお待ちください。".to_string());
         }
         self.transfer_cancelled.store(false, Ordering::Relaxed);
+        let _sleep_guard = self.sleep.hold();
+        let op = a["op"].as_str().unwrap_or("");
+        let title = if op == "download4B" {
+            "Qwen3.5 4B".to_string()
+        } else if op == "downloadComponent" {
+            let cid = a["id"].as_str().unwrap_or("");
+            nagi::image_formats::component_json(cid)
+                .ok()
+                .and_then(|v| v["label"].as_str().map(|s| s.to_string()))
+                .unwrap_or_else(|| "共有部品".to_string())
+        } else {
+            a["name"].as_str().unwrap_or("").to_string()
+        };
+        *self.active_transfer.lock().unwrap() = Some(ActiveTransfer {
+            download: download_4b,
+            title,
+            done: 0,
+            total: 0,
+            verifying: false,
+        });
         let res = self.execute_transfer(download_4b, a);
+        let raw_event = match &res {
+            Ok(v) => v.to_string(),
+            Err(msg) => json!({"failure": msg}).to_string(),
+        };
+        *self.active_transfer.lock().unwrap() = None;
         self.transfer_active.store(false, Ordering::SeqCst);
+        self.hub.emit("transferDone", json!({"raw": raw_event}));
         res
     }
 

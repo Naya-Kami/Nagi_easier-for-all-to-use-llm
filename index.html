@@ -559,35 +559,30 @@
             </div>
           </div>
           <p class="desc">4B版はアプリ内でモデルを取得できます。Lite版は通信権限を持たず、手元のモデルを使います。</p>
-          <p class="editionNote"><strong>v1.5.4は署名用の未署名APKです。</strong>そのままではインストールできません。すぐに使える署名済みの旧版は下にあります。</p>
+          <p class="editionNote"><strong>v1.5.0・v1.5.3 と同一の署名鍵で署名済みです。</strong>そのままインストール・上書き更新できます。</p>
           <div class="actions">
-            <a class="dlBtn" href="downloads/v1.5.4/android/Nagi-4B-1.5.4-unsigned.apk" download title="Nagi-4B-1.5.4-unsigned.apk">
+            <a class="dlBtn" href="downloads/v1.5.4/android/Nagi-4B-1.5.4.apk" download title="Nagi-4B-1.5.4.apk">
               <span class="dlMain">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                4B版（未署名）
+                4B版
               </span>
               <span class="dlMeta">APK · 91.3 MiB</span>
             </a>
-            <a class="dlBtn secondary" href="downloads/v1.5.4/android/Nagi-Lite-1.5.4-unsigned.apk" download title="Nagi-Lite-1.5.4-unsigned.apk">
+            <a class="dlBtn secondary" href="downloads/v1.5.4/android/Nagi-Lite-1.5.4.apk" download title="Nagi-Lite-1.5.4.apk">
               <span class="dlMain">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                Lite版（未署名）
+                Lite版
               </span>
               <span class="dlMeta">APK · 96.2 MiB</span>
             </a>
           </div>
-          <div class="archive">
-            <strong>署名済み v1.5.3</strong>
-            <a href="downloads/v1.5.3/android/Nagi-4B-1.5.3.apk" download>4B版</a>
-            <a href="downloads/v1.5.3/android/Nagi-Lite-1.5.3.apk" download>Lite版</a>
-          </div>
           <details>
-            <summary>対応端末と署名方法</summary>
+            <summary>対応端末と署名情報</summary>
             <ul>
               <li>4B版は64ビット（ARM64・x86_64）専用です。モデルを取得する場合は約3 GBの空き容量を確保してください。</li>
               <li>Lite版は32ビット（ARM・x86）でもCPUでチャットを利用できます。GPUと画像生成は64ビット専用です。</li>
-              <li>配布APKは16 KBページ対応で整列済みです。Android SDKの <code>apksigner</code> を使います。<a href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm#github-pages向けの未署名apk">署名手順を見る</a></li>
-              <li>旧版を更新する場合は同じ署名鍵が必要です。旧版のアンインストールで履歴が失われるためご注意ください。</li>
+              <li>v3署名済み・16 KBページ対応で整列済みです。旧版（v1.5.0・v1.5.3）と同一の署名証明書（<code>64810e21…f13189</code>）を使用しています。</li>
+              <li>4B版とLite版はパッケージ名が異なるため、相互の上書き更新はできません。旧版のアンインストールで履歴が失われるためご注意ください。</li>
             </ul>
           </details>
         </article>
@@ -755,14 +750,14 @@ cd Nagi-1.5.4-macos-source
         <table class="hashTable">
           <tbody>
             <tr>
-              <td class="hashFile">Nagi-4B-1.5.4-unsigned.apk</td>
-              <td class="hashVal">e0f2ef879fa2697b966051671e71d0ff48047cc3e5976eceede7c756fe6e955d</td>
-              <td><button class="copyBtn" data-copy="e0f2ef879fa2697b966051671e71d0ff48047cc3e5976eceede7c756fe6e955d" aria-label="Nagi-4B-1.5.4-unsigned.apk のSHA-256をコピー">コピー</button></td>
+              <td class="hashFile">Nagi-4B-1.5.4.apk</td>
+              <td class="hashVal">a498198f744cbfeb1f2d4d75b841a01775c68466e5afbf9a43b7b71fb8896d27</td>
+              <td><button class="copyBtn" data-copy="a498198f744cbfeb1f2d4d75b841a01775c68466e5afbf9a43b7b71fb8896d27" aria-label="Nagi-4B-1.5.4.apk のSHA-256をコピー">コピー</button></td>
             </tr>
             <tr>
-              <td class="hashFile">Nagi-Lite-1.5.4-unsigned.apk</td>
-              <td class="hashVal">2b8714eb8e791dd9c1a0d5048cf3d8d15ad1236bb442fe1504ee3a580b6171dc</td>
-              <td><button class="copyBtn" data-copy="2b8714eb8e791dd9c1a0d5048cf3d8d15ad1236bb442fe1504ee3a580b6171dc" aria-label="Nagi-Lite-1.5.4-unsigned.apk のSHA-256をコピー">コピー</button></td>
+              <td class="hashFile">Nagi-Lite-1.5.4.apk</td>
+              <td class="hashVal">1252af0aea1260cf90240aea303708cdf15317da93e0c76d63fdd82efe4b3d9f</td>
+              <td><button class="copyBtn" data-copy="1252af0aea1260cf90240aea303708cdf15317da93e0c76d63fdd82efe4b3d9f" aria-label="Nagi-Lite-1.5.4.apk のSHA-256をコピー">コピー</button></td>
             </tr>
             <tr>
               <td class="hashFile">Nagi-1.5.4-windows-x86_64.zip</td>

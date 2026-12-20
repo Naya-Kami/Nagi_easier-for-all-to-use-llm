@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Nagi 1.5.4 ダウンロード</title>
+    <title>Nagi ダウンロード · 安定版 v1.5.4 / 開発版 v1.5.6</title>
     <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
     <style>
       :root {
@@ -491,6 +491,24 @@
         border-radius: 12px;
         margin: 0;
       }
+      #preview { scroll-margin-top: 16px; }
+      .previewLink {
+        display: inline-block;
+        margin-top: 10px;
+        font-size: 14px;
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      .previewFiles {
+        display: grid;
+        gap: 10px;
+        grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+        margin: 14px 0;
+      }
+      #preview .dlBtn { text-decoration: none; }
+      #preview details { margin-top: 12px; }
+      #preview details p { margin: 8px 0; }
       .archive {
         display: flex;
         align-items: baseline;
@@ -537,15 +555,16 @@
     <main class="wrap">
       <section class="hero">
         <img src="assets/nagi.webp" alt="Nagi" />
-        <div class="versionPill"><em class="dot"></em>v1.5.4 · GPU 切り替えと端末情報</div>
+        <div class="versionPill"><em class="dot"></em>安定版 v1.5.4</div>
         <h1>Nagi ダウンロード</h1>
         <p class="subtitle">
           内蔵GPU・専用GPU・CPUを選べます。<br />生成中もメモリ使用量を確認できます。
         </p>
+        <a class="previewLink" href="#preview">「性能を優先」を試す · 開発版 v1.5.6 ↓</a>
       </section>
 
       <section class="grid" aria-label="OS別ダウンロード">
-        <article class="card" data-os="android">
+        <article class="card" id="android" data-os="android">
           <div class="cardHead">
             <div class="osIcon" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -708,9 +727,41 @@ cd Nagi-1.5.4-macos-source
         </article>
       </section>
 
+      <section class="sectionCard" id="preview" aria-labelledby="previewTitle">
+        <div class="sectionHead">
+          <h3 id="previewTitle">開発版 v1.5.6 · 性能を優先</h3>
+          <div class="linksRow">
+            <a href="downloads/v1.5.6/SHA256SUMS.txt" download>SHA-256</a>
+            <a href="downloads/v1.5.6/macos/README-macOS.txt">macOSの手順</a>
+          </div>
+        </div>
+        <p class="desc">「生成設定」で端末のCPU・GPUを機種名から選べます。「自動で選ぶ」のまま「性能を優先」をオンにしても使えます。保存すると、次の生成から使えるCPUコアを活用し、メモリに余裕があれば長い入力をまとめて処理します。発熱や消費電力が増えることがあります。</p>
+        <p class="desc" style="margin-top: 8px">Windows・LinuxはAVX2対応のx86_64向けです。macOSはMac上でアプリを作成するビルドキットです。</p>
+        <div class="previewFiles">
+          <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/ca373fa4bda74cfb35ffbec50c2dad8f5d6ce235/downloads/v1.5.6/windows/Nagi-1.5.6-windows-x86_64.zip">
+            <span class="dlMain">Windows</span><span class="dlMeta">ZIP · 55.5 MiB</span>
+          </a>
+          <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/ca373fa4bda74cfb35ffbec50c2dad8f5d6ce235/downloads/v1.5.6/linux/Nagi-1.5.6-linux-x86_64.tar.gz">
+            <span class="dlMain">Linux</span><span class="dlMeta">tar.gz · 55.0 MiB</span>
+          </a>
+          <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/ca373fa4bda74cfb35ffbec50c2dad8f5d6ce235/downloads/v1.5.6/macos/Nagi-1.5.6-macos-source.tar.gz">
+            <span class="dlMain">macOS キット</span><span class="dlMeta">tar.gz · 320 KiB</span>
+          </a>
+        </div>
+        <p class="editionNote">Androidにそのままインストールできるのは<a href="#android">署名済みの安定版 v1.5.4</a>です。</p>
+        <details>
+          <summary>Android 開発者向け · 署名用ファイル</summary>
+          <p class="desc">開発版のAPKは未署名です。インストールには署名が必要です。上書き更新には旧版と同じ署名鍵を使ってください。</p>
+          <div class="archive">
+            <a href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/ca373fa4bda74cfb35ffbec50c2dad8f5d6ce235/downloads/v1.5.6/android/Nagi-4B-1.5.6-unsigned.apk">4B版 · 未署名 APK</a>
+            <a href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/ca373fa4bda74cfb35ffbec50c2dad8f5d6ce235/downloads/v1.5.6/android/Nagi-Lite-1.5.6-unsigned.apk">Lite版 · 未署名 APK</a>
+          </div>
+        </details>
+      </section>
+
       <section class="sectionCard">
         <div class="sectionHead">
-          <h3>GPUの選び方とメモリの確認</h3>
+          <h3>安定版 v1.5.4 のGPU設定とメモリの確認</h3>
         </div>
         <p class="desc">「生成設定」→「処理デバイス」の初期値は「自動」です。専用GPU、内蔵GPU、CPUの順で選択します。手動で変更したら「設定を保存」を押すと、次の生成から反映されます。</p>
         <p class="desc" style="margin-top: 8px">Android・Windows・LinuxでGPUを使うには、64ビット環境とVulkan 1.2以上の対応ドライバーが必要です。macOSではMetalの既定GPUを使います。GPUのメモリ不足などで生成できない場合は「CPUのみ」を選んでください。</p>
@@ -741,7 +792,7 @@ cd Nagi-1.5.4-macos-source
 
       <section class="sectionCard">
         <div class="sectionHead">
-          <h3>SHA-256 チェックサム（改ざん・破損確認）</h3>
+          <h3>安定版 v1.5.4 のSHA-256 チェックサム</h3>
           <div class="linksRow">
             <a href="downloads/v1.5.4/SHA256SUMS.txt" download>SHA256SUMS.txt</a>
             <a href="downloads/v1.5.4/README.txt" download>README.txt</a>

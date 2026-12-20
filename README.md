@@ -6,7 +6,9 @@
 
 Android 9以降の端末（API 28）およびデスクトップ環境を対象にしたオフラインのチャット・画像生成アプリです。4B版・デスクトップ版は初回モデル取得用にインターネット通信を行いますが、会話と画像生成は端末上で実行し、入力や履歴を外部に送信しません。写真や端末全体へのアクセス許可も不要です。
 
-## OS別ダウンロード（v1.5.4）
+**[開発版 v1.5.6 をダウンロード](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/#preview)** · Windows、Linux、macOSビルドキット、Android署名用APKを掲載しています。Androidですぐに使える署名済み版は下のv1.5.4です。
+
+## OS別ダウンロード（安定版 v1.5.4）
 
 **[Nagi ダウンロードページ](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/)**
 
@@ -233,6 +235,8 @@ done
 ```
 
 署名するとファイルのSHA-256が変わります。公開時は署名後のファイルからチェックサムを作成してください。
+
+v1.5.6の配布ファイルは [gh-pages-assets](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages-assets/downloads/v1.5.6) にあります。[gh-pages](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages) の `index.html` はファイルのあるコミットを指定しています。署名済み版を公開する際は、リンク先のコミットとファイル名、署名に関する説明、`downloads/v1.5.6/SHA256SUMS.txt` を合わせて更新してください。
 
 ## 検証
 

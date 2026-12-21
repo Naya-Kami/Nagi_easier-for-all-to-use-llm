@@ -35,7 +35,7 @@ pub fn total_ram() -> u64 {
     }
 }
 
-pub fn memory() -> Value {
+fn memory_sample() -> Option<(u64, u64)> {
     #[cfg(target_os = "linux")]
     let sample = {
         let text = std::fs::read_to_string("/proc/meminfo").unwrap_or_default();
@@ -47,12 +47,60 @@ pub fn memory() -> Value {
     let sample = mac_available(&output(Command::new("/usr/bin/vm_stat").env("LC_ALL", "C")))
         .map(|available| (total_ram(), available));
 
-    match sample {
-        Some((total, available)) if total > 0 && available <= total => {
-            json!({ "total": total, "available": available })
-        }
-        _ => json!({}),
+    sample.filter(|&(total, available)| total > 0 && available <= total)
+}
+
+pub fn memory() -> Value {
+    match memory_sample() {
+        Some((total, available)) => json!({ "total": total, "available": available }),
+        None => json!({}),
     }
+}
+
+// The hardware panel shows the whole host. Inference may have a lower
+// memory limit, e.g. in a container or a systemd user slice on Linux.
+pub fn inference_available() -> Option<u64> {
+    let (_, available) = memory_sample()?;
+    #[cfg(target_os = "linux")]
+    let available = linux_memory_limit(
+        available,
+        Path::new("/sys/fs/cgroup"),
+        &std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default(),
+    );
+    Some(available)
+}
+
+#[cfg(target_os = "linux")]
+fn linux_memory_limit(mut available: u64, root: &Path, membership: &str) -> u64 {
+    use std::fs::read_to_string;
+    let Some(group) = membership.lines().find_map(|s| s.strip_prefix("0::/")) else {
+        return available;
+    };
+    let group = Path::new(group);
+    if group
+        .components()
+        .any(|c| !matches!(c, std::path::Component::Normal(_)))
+    {
+        return available;
+    }
+    for dir in group.ancestors() {
+        let read = |name| read_to_string(root.join(dir).join(name)).unwrap_or_default();
+        // In cgroup v2 "max" means this level imposes no hard limit.
+        let Ok(limit) = read("memory.max").trim().parse::<u64>() else {
+            continue;
+        };
+        let Ok(current) = read("memory.current").trim().parse::<u64>() else {
+            continue;
+        };
+        // File-backed pages can be reclaimed, including previous model loads.
+        let inactive = read("memory.stat")
+            .lines()
+            .find_map(|s| s.strip_prefix("inactive_file "))
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+        available = available.min(limit.saturating_sub(current.saturating_sub(inactive)));
+    }
+    available
 }
 
 // Driver enumeration and OS queries run outside the app. Bound their lifetime,
@@ -462,6 +510,31 @@ mod tests {
             meminfo("MemTotal: 18446744073709551615 kB", "MemTotal:"),
             None
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn linux_inference_respects_parent_limits_and_reclaimable_cache() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("nagi-limits-{}", std::process::id()));
+        let child = root.join("jobs/worker");
+        fs::create_dir_all(&child).unwrap();
+        let available = || linux_memory_limit(1000, &root, "0::/jobs/worker\n");
+        fs::write(root.join("memory.max"), "max\n").unwrap();
+        fs::write(root.join("jobs/memory.max"), "900\n").unwrap();
+        fs::write(root.join("jobs/memory.current"), "500\n").unwrap();
+        fs::write(
+            root.join("jobs/memory.stat"),
+            "anon 200\ninactive_file 100\n",
+        )
+        .unwrap();
+        assert_eq!(available(), 500);
+        fs::write(child.join("memory.max"), "250").unwrap();
+        fs::write(child.join("memory.current"), "300").unwrap();
+        assert_eq!(available(), 0);
+        assert_eq!(linux_memory_limit(1000, &root, "1:memory:/jobs"), 1000);
+        assert_eq!(linux_memory_limit(300, &root, "0::/jobs"), 300);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[cfg(target_os = "linux")]

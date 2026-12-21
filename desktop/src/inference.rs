@@ -77,25 +77,24 @@ fn select_worker(
     find_worker(exe_dir, base)
 }
 
-// Keep the CPU budget and memory estimate local to this one worker.
-fn worker_command(path: &Path, mode: &str, job: &Value, model: &Path) -> Command {
+// Sample the OS limits for each job. Both engines account for the actual
+// files they are about to use, including auxiliary weights and LoRAs.
+fn worker_command(path: &Path, mode: &str, job: &Value) -> Command {
     let mut cmd = Command::new(path);
     platform::no_window(&mut cmd);
-    let boost = job["highPerformance"] == true;
-    let threads = if boost {
-        std::thread::available_parallelism().map_or(0, |n| n.get())
+    let threads = std::thread::available_parallelism().map_or(0, |n| n.get());
+    let boost = if job["highPerformance"] == true {
+        threads
     } else {
         0
     };
-    let room_mib = if boost && job["image"] != true {
-        let available = crate::hardware::memory()["available"].as_u64().unwrap_or(0);
-        model.metadata().map_or(0, |m| available.saturating_sub(m.len()) >> 20)
-    } else {
-        0
-    };
+    let available = crate::hardware::inference_available()
+        .map(|bytes| (bytes >> 20).to_string())
+        .unwrap_or_default();
     cmd.env("NAGI_COMPUTE", mode)
-        .env("NAGI_PERFORMANCE_THREADS", threads.to_string())
-        .env("NAGI_HEADROOM_MIB", room_mib.to_string())
+        .env("NAGI_CPU_THREADS", threads.to_string())
+        .env("NAGI_PERFORMANCE_THREADS", boost.to_string())
+        .env("NAGI_AVAILABLE_MIB", available)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
@@ -115,6 +114,28 @@ fn write_field(w: &mut impl Write, key: &str, val: &[u8]) -> std::io::Result<()>
     writeln!(w, "{key}={}", val.len())?;
     w.write_all(val)?;
     w.write_all(b"\n")
+}
+
+// Append directly to the accumulated reply. A cancelled worker can close
+// its pipe halfway through a piece, and a token may split a UTF-8 character.
+fn read_piece(reader: &mut impl Read, reply: &mut Vec<u8>, len: usize) -> bool {
+    if len > 1024 * 1024 {
+        return false;
+    }
+    let start = reply.len();
+    reply.resize(start + len, 0);
+    if reader.read_exact(&mut reply[start..]).is_err() {
+        reply.truncate(start);
+        return false;
+    }
+    true
+}
+
+fn reply_prefix(bytes: &[u8]) -> &str {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(e) => std::str::from_utf8(&bytes[..e.valid_up_to()]).unwrap_or_default(),
+    }
 }
 
 fn is_safe_uuid(s: &str) -> bool {
@@ -147,7 +168,6 @@ pub fn run_job<S, D>(
     D: FnMut(&str),
 {
     let is_image = job["image"].as_bool().unwrap_or(false);
-    let mut partial_text = String::new();
 
     let finish_error = |reason: &str, on_done: &mut D| {
         let cmd = json!({"op": "finish", "id": entry_id, "reason": reason});
@@ -253,7 +273,7 @@ pub fn run_job<S, D>(
             .unwrap_or("");
         let out_path = data_dir.join(format!("{entry_id}.img"));
 
-        let mut cmd = worker_command(&worker, mode, &job, &model_file);
+        let mut cmd = worker_command(&worker, mode, &job);
         let mut child = match cmd.spawn() {
             Ok(c) => c,
             Err(_) => {
@@ -398,7 +418,7 @@ pub fn run_job<S, D>(
         }
     };
 
-    let mut cmd = worker_command(&worker, mode, &job, &model_file);
+    let mut cmd = worker_command(&worker, mode, &job);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(_) => {
@@ -461,26 +481,14 @@ pub fn run_job<S, D>(
                 }
             } else if let Some(len_s) = trimmed.strip_prefix("T ") {
                 if let Ok(n) = len_s.trim().parse::<usize>() {
-                    if n <= 1024 * 1024 {
-                        let mut chunk = vec![0u8; n];
-                        if reader.read_exact(&mut chunk).is_ok() {
-                            answer_bytes.extend_from_slice(&chunk);
-                            if last_emit.elapsed().as_millis() >= 80 {
-                                let valid_len = match std::str::from_utf8(&answer_bytes) {
-                                    Ok(_) => answer_bytes.len(),
-                                    Err(e) => e.valid_up_to(),
-                                };
-                                let txt = std::str::from_utf8(&answer_bytes[..valid_len])
-                                    .unwrap_or("")
-                                    .trim();
-                                if !txt.is_empty() {
-                                    partial_text = txt.to_string();
-                                    on_stream(entry_id, 2, &partial_text);
-                                    last_emit = Instant::now();
-                                }
-                            }
-                        } else {
-                            break;
+                    if !read_piece(&mut reader, &mut answer_bytes, n) {
+                        break;
+                    }
+                    if last_emit.elapsed().as_millis() >= 80 {
+                        let text = reply_prefix(&answer_bytes).trim();
+                        if !text.is_empty() {
+                            on_stream(entry_id, 2, text);
+                            last_emit = Instant::now();
                         }
                     }
                 }
@@ -495,16 +503,14 @@ pub fn run_job<S, D>(
         .and_then(|s| s.code())
         .unwrap_or(3);
 
-    let full_reply = String::from_utf8_lossy(&answer_bytes).trim().to_string();
-    if !full_reply.is_empty() {
-        partial_text = full_reply.clone();
-    }
+    let text = String::from_utf8_lossy(&answer_bytes);
+    let full_reply = text.trim();
 
     if handles.cancelled.load(Ordering::Relaxed) {
-        if partial_text.is_empty() {
+        if full_reply.is_empty() {
             finish_error("生成を停止しました。", &mut on_done);
         } else {
-            finish_ok(&partial_text, "stopped", &mut on_done);
+            finish_ok(full_reply, "stopped", &mut on_done);
         }
         return;
     }
@@ -521,7 +527,11 @@ pub fn run_job<S, D>(
     } else if code == 3 || full_reply.is_empty() {
         finish_error("返答を生成できません。軽いモデルや短い質問をお試しください。", &mut on_done);
     } else {
-        finish_ok(&full_reply, if code == 4 { "limit" } else { "done" }, &mut on_done);
+        finish_ok(
+            full_reply,
+            if code == 4 { "limit" } else { "done" },
+            &mut on_done,
+        );
     }
 }
 
@@ -530,6 +540,46 @@ mod tests {
     use super::*;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn reply_keeps_complete_pieces_across_split_characters_and_interruption() {
+        let mut input = "山と海".as_bytes();
+        let mut reply = Vec::new();
+        assert!(read_piece(&mut input, &mut reply, 4));
+        assert_eq!(reply_prefix(&reply), "山");
+        assert!(read_piece(&mut input, &mut reply, 2));
+        assert_eq!(reply_prefix(&reply), "山と");
+        assert!(!read_piece(&mut input, &mut reply, 1024 * 1024 + 1));
+        assert_eq!(input, "海".as_bytes());
+        assert!(!read_piece(&mut input, &mut reply, 4));
+        assert_eq!(reply, "山と".as_bytes());
+    }
+
+    #[test]
+    fn both_engines_get_os_limits_and_boost_is_opt_in() {
+        for image in [false, true] {
+            for boost in [true, false] {
+                let job = json!({"image": image, "highPerformance": boost});
+                let cmd = worker_command(Path::new("test-worker"), "cpu", &job);
+                let setting = |key: &str| {
+                    cmd.get_envs()
+                        .find(|(k, _)| *k == key)
+                        .and_then(|(_, v)| v)
+                        .and_then(|v| v.to_str())
+                        .unwrap()
+                };
+                assert_eq!(setting("NAGI_COMPUTE"), "cpu");
+                let quota = setting("NAGI_CPU_THREADS");
+                assert!(quota.parse::<usize>().is_ok());
+                assert_eq!(
+                    setting("NAGI_PERFORMANCE_THREADS"),
+                    if boost { quota } else { "0" }
+                );
+                let memory = setting("NAGI_AVAILABLE_MIB");
+                assert!(memory.is_empty() || memory.parse::<u64>().is_ok());
+            }
+        }
+    }
 
     #[test]
     fn worker_selection_handles_missing_or_unusable_gpu() {

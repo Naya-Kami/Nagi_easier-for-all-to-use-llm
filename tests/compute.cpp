@@ -7,6 +7,7 @@
 struct ggml_backend_device {
     enum ggml_backend_dev_type type;
     const char* name;
+    size_t freeBytes = 0, totalBytes = 0;
 };
 static std::vector<ggml_backend_dev_t> inventory;
 static int scans;
@@ -18,6 +19,10 @@ ggml_backend_dev_t ggml_backend_dev_get(size_t i) { return inventory.at(i); }
 enum ggml_backend_dev_type ggml_backend_dev_type(ggml_backend_dev_t d) { return d->type; }
 const char* ggml_backend_dev_name(ggml_backend_dev_t d) { return d->name; }
 const char* ggml_backend_dev_description(ggml_backend_dev_t d) { return d->name; }
+void ggml_backend_dev_memory(ggml_backend_dev_t d, size_t* free, size_t* total) {
+    *free = d->freeBytes;
+    *total = d->totalBytes;
+}
 
 static void check(const char* mode, ggml_backend_dev_t expected) {
     auto choice = nagiSelectDevice(mode);
@@ -31,16 +36,84 @@ int main() {
     assert(nagiThreadCount(24, 16) == 16);
     assert(nagiThreadCount(8, 24) == 8);
     assert(nagiThreadCount(4096, 4096) == GGML_MAX_N_THREADS);
-    assert(nagiPromptBatch(128, 8192) == 128);
-    assert(nagiPromptBatch(600, 1023) == 128);
-    assert(nagiPromptBatch(129, 4096) == 256);
-    assert(nagiPromptBatch(512, 1024) == 256);
-    assert(nagiPromptBatch(512, 2048) == 512);
+    assert(nagiPoolThreads(8, {}) == 8);
+    assert(nagiPoolThreads(8, 16) == 1);
+    assert(nagiPoolThreads(1, 0) == 1);
+    assert(nagiPoolThreads(4, 17) <= 2);
+    assert(nagiPromptBatch(19, 8192, true) == 19);
+    assert(nagiPromptBatch(600, {}, true) == 128);
+    assert(nagiPromptBatch(600, 0, true) == 32);
+    assert(nagiPromptBatch(600, 255, false) == 32);
+    assert(nagiPromptBatch(600, 256, true) == 64);
+    assert(nagiPromptBatch(600, 511, false) == 64);
+    assert(nagiPromptBatch(600, 512, false) == 128);
+    assert(nagiPromptBatch(600, 1023, true) == 128);
+    assert(nagiPromptBatch(1200, 8192, false) == 128);
+    if (sizeof(void*) >= 8) {
+        assert(nagiPromptBatch(129, 4096, true) == 129);
+        assert(nagiPromptBatch(512, 1024, true) == 256);
+        assert(nagiPromptBatch(1024, 2048, true) == 512);
+        assert(nagiPromptBatch(1200, 4096, true) == 1024);
+    } else {
+        assert(nagiPromptBatch(1200, 4096, true) == 128);
+    }
+    assert(!nagiRemaining({}, 100));
+    assert(nagiRemaining(42, 100) == 0);
+    assert(nagiRemaining(2048, 1024) == 1024);
+    assert(nagiMinimum(1024, {}) == 1024);
+    assert(nagiMinimum(2048, 512) == 512);
+    assert(!nagiMinimum({}, {}));
+    assert(nagiMinimum(0, 1024) == 0);
+#ifndef _WIN32
+    for (const char* value : {"", "-1", "1024MB", " 2048", "18446744073709551616"}) {
+        setenv("NAGI_AVAILABLE_MIB", value, 1);
+        assert(!nagiLimit("NAGI_AVAILABLE_MIB"));
+    }
+    setenv("NAGI_AVAILABLE_MIB", "0", 1);
+    assert(nagiAvailableMiB() == 0);
+    setenv("NAGI_CPU_THREADS", "1", 1);
+    setenv("NAGI_PERFORMANCE_THREADS", "16", 1);
+    assert(nagiThreads() == 1);
+#ifdef __linux__
+    struct rlimit previous;
+    assert(getrlimit(RLIMIT_AS, &previous) == 0);
+    auto capped = previous;
+    capped.rlim_cur = std::min<rlim_t>(previous.rlim_cur, 800 * nagiMiB);
+    assert(setrlimit(RLIMIT_AS, &capped) == 0);
+    setenv("NAGI_AVAILABLE_MIB", "8192", 1);
+    const auto room = nagiAvailableMiB();
+    assert(room && *room <= 800);
+    assert(nagiAddressSpaceMiB().value() <= 800);
+    setenv("NAGI_AVAILABLE_MIB", "128", 1);
+    assert(nagiAvailableMiB().value() <= 128);
+    assert(setrlimit(RLIMIT_AS, &previous) == 0);
+    unsetenv("NAGI_CPU_THREADS");
+    cpu_set_t allowed;
+    if (sched_getaffinity(0, sizeof(allowed), &allowed) == 0)
+        assert(nagiThreads() == nagiThreadCount(CPU_COUNT(&allowed), 16));
+    setenv("NAGI_CPU_THREADS", "1", 1);
+#endif
+    unsetenv("NAGI_PERFORMANCE_THREADS");
+    assert(nagiThreads() == 1);
+#endif
     ggml_backend_device cpu{GGML_BACKEND_DEVICE_TYPE_CPU, "CPU"};
     ggml_backend_device integrated{GGML_BACKEND_DEVICE_TYPE_IGPU, "Vulkan0"};
     ggml_backend_device discrete{GGML_BACKEND_DEVICE_TYPE_GPU, "Vulkan1"};
     ggml_backend_device software{GGML_BACKEND_DEVICE_TYPE_GPU, "llvmpipe (LLVM)"};
     ggml_backend_device shader{GGML_BACKEND_DEVICE_TYPE_IGPU, "SwiftShader Device"};
+    assert(!nagiGpuMiB(nullptr));
+    assert(!nagiGpuMiB(&discrete));
+    discrete.totalBytes = 2048 * nagiMiB;
+    assert(nagiGpuMiB(&discrete) == 0);
+    discrete.freeBytes = SIZE_MAX;
+    assert(nagiGpuMiB(&discrete) == 0);
+    discrete.freeBytes = 1024 * nagiMiB + 123;
+    assert(nagiGpuMiB(&discrete) == 1024);
+    integrated.freeBytes = 1024 * nagiMiB;
+    assert(!nagiDeviceMiB({}, 128));
+    assert(nagiDeviceMiB({{&integrated}, "integrated"}, 128) == 128);
+    assert(nagiDeviceMiB({{&integrated}, "integrated"}, {}) == 1024);
+    assert(nagiDeviceMiB({{&discrete}, "discrete"}, 128) == 1024);
     inventory = {&cpu, &integrated, &discrete};
     check("cpu", nullptr);
     assert(scans == 0);

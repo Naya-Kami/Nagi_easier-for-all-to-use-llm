@@ -21,9 +21,10 @@ function core(commands) {
 }
 function seed() {
   const image = randomUUID();
+  const time = new Date(2020, 1, 1).getTime();
   const commands = [
     { op: 'register', id: art, type: 'image', name: 'SD 1.5', size: 2000000000 },
-    { op: 'send', id: image, text: '水彩の風景', time: Date.now() },
+    { op: 'send', id: image, text: '水彩の風景', time: new Date(2020, 0, 1).getTime() },
     { op: 'finish', id: image, status: 'done' },
     { op: 'register', id: chat, type: 'chat', preferred: true, name: 'テスト'.repeat(19), size: 2700000000 },
   ];
@@ -32,7 +33,7 @@ function seed() {
     const id = randomUUID();
     commands.push(
       { op: 'new' },
-      { op: 'send', id, text: '会話 ' + i, time: Date.now() },
+      { op: 'send', id, text: '会話 ' + i, time },
       { op: 'finish', id, reply: '回答 ' + i, status: 'done' },
     );
     if (i === 1) commands.push({ op: 'rename', id, name: '長いタイトル'.repeat(12) });
@@ -136,8 +137,12 @@ async function test() {
     await page.waitForFunction(() => document.getElementById('input').value === '下書き');
 
     // The second page, including a long title, survives a resize during rename.
-    await page.locator('#historyList [data-act=open]').nth(19).focus();
+    const last = await page.locator('#historyList [data-act=open]').nth(19).elementHandle();
+    await last.focus();
     await rows(22);
+    assert(await last.evaluate((el) => el === document.activeElement));
+    assert.deepEqual(await page.locator('#historyList h3').allTextContents(), ['2020年2月', '2020年1月']);
+    assert.equal(await page.locator('#historyList [data-act=older]').count(), 0);
     await page.keyboard.press('ArrowDown');
     assert.match(await page.locator(':focus').innerText(), /長いタイトル/);
     await click('#historyList .row:has-text("長いタイトル") [data-act=options]');

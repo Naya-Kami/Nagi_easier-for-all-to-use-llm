@@ -15,9 +15,6 @@ function imageFormatSummary() {
   if (list.length <= 3) return list.map((f) => esc(f.name)).join(' · ');
   return 'SD 1.5 · SDXL · FLUX · Anima <span>他' + list.length + '方式</span>';
 }
-function activeFormat() {
-  return active().type === 'image' && active().id ? imageFormat(active().imageFormat) : null;
-}
 function canUseLora(model) {
   const f = model.type === 'image' && imageFormat(model.imageFormat);
   return model.type === 'chat' || (f && f.lora);

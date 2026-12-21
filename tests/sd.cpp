@@ -1,5 +1,5 @@
 // Real SD library smoke test. Optional argument: a local SD 1.5 checkpoint.
-#include "image_options.h"
+#include "image_generation.h"
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
@@ -35,6 +35,7 @@ static void replay(NagiPicture& p) {
         p.clipSkip = 0;
         p.sampler = p.schedule = "auto";
     }
+    if (const char* schedule = std::getenv("NAGI_SCHEDULE")) p.schedule = schedule;
     std::printf("settings %d x %d, steps %d, CFG %.1f, seed %d, %s, %s, CLIP skip %d\n",
                 p.width, p.height, p.steps, p.cfg, p.seed,
                 p.sampler.c_str(), p.schedule.c_str(), p.clipSkip);
@@ -42,6 +43,22 @@ static void replay(NagiPicture& p) {
 
 int main(int argc, char** argv) {
     using Option = std::unique_ptr<sd_opt_t, decltype(&sd_opt_free)>;
+    require(!NagiPicture::tileSize(768, {}, true), "unknown memory");
+    require(!NagiPicture::tileSize(768, 4095, true), "limited memory");
+    require(!NagiPicture::tileSize(768, 8192, false), "normal mode");
+    if (sizeof(void*) >= 8) {
+        for (int side = 256; side <= 1024; side += 64) {
+            const int tile = NagiPicture::tileSize(side, 4096, true);
+            require(tile >= 256 && tile <= std::min(side, 512) && !(tile % 64), "aligned VAE tile");
+            // The engine places tiles at 50% target overlap and avoids
+            // covering a pixel three times. Check all supported axis sizes.
+            auto count = [side](int size) {
+                return size == side ? 1 : 1 + std::max(1, 2 * (side - size) / size);
+            };
+            require(tile * count(tile) <= 256 * count(256), "no extra VAE work");
+            require((tile - 128) * count(tile) + 128 >= side, "VAE overlap");
+        }
+    }
     NagiPicture p{512, 288, 4, 0, 0, 7.f, "auto", "auto", "watercolor blue origami crane", "blurry"};
     for (const auto sampler : {"auto","euler","euler_a","dpm++2m","dpm++2m_sde","heun"}) {
         for (const auto schedule : {"auto","discrete","karras","exponential"}) {
@@ -87,16 +104,24 @@ int main(int argc, char** argv) {
         p.width = size.first;
         p.height = size.second;
         auto bytes = p.pixels(tensor);
-        require(bytes.size()==size_t(p.width*p.height*3),"RGB size");
+        require(bytes.data && bytes.stride == 512*3 && bytes.width == p.width,"RGB view");
+        std::vector<int32_t> colors(p.width);
         for (int y=0; y<p.height; y++) {
             int start = ((y+(320-p.height)/2)*512+(512-p.width)/2)*3;
-            require(!std::memcmp(&bytes[y*p.width*3],&data[start],p.width*3),"center crop");
+            require(!std::memcmp(bytes.row(y), &data[start], p.width*3),"center crop");
+            bytes.argbRow(y, colors.data());
+            for (int x = 0; x < p.width; ++x) {
+                uint32_t c = colors[x];
+                const auto* src = data.data() + start + x*3;
+                require((c >> 24) == 255 && ((c >> 16) & 255) == src[0] &&
+                        ((c >> 8) & 255) == src[1] && (c & 255) == src[2], "Android ARGB");
+            }
         }
     }
     p.width = 257;
-    require(p.pixels(tensor).empty(),"reject swapped shape");
+    require(!p.pixels(tensor).data,"reject swapped shape");
     sd_tensor_free(tensor);
-    std::puts("SD 1.5 options, 769 dimensions, exact RGB crop OK");
+    std::puts("SD 1.5 options, 769 dimensions, exact RGB crop and Android ARGB OK");
     if (argc >= 2) {
         p = {333, 257, 4, 123, 2, 6.5f, "dpm++2m", "karras", "blue origami crane", "text"};
         NagiImageInputs inputs{{"model_path",argv[1]}};
@@ -109,21 +134,26 @@ int main(int argc, char** argv) {
         if(argc>2) p.width=std::atoi(argv[2]);
         if(argc>3) p.height=std::atoi(argv[3]);
         replay(p);
-        Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
-        require(p.configure(model.get(),gen.get(),inputs),"configure");
-        sd_ctx_t* ctx=nullptr;
-        require(sd_ctx_create(model.get(),&ctx)==SD_STATUS_OK && ctx,"create");
-        sd_result_t* result=nullptr;
-        require(sd_generate_image(ctx,gen.get(),&result)==SD_STATUS_OK && result,"generate");
-        sd_ctx_free(ctx);
-        auto out=p.pixels(sd_result_get_image(result,0));
-        require(out.size()==size_t(p.width*p.height*3),"output");
-        std::printf("output %d x %d, RGB %zu bytes\n",p.width,p.height,out.size());
+        nagi_image::Result result(nullptr, sd_result_free);
+        int completed = 0;
+        int code = nagi_image::generate(p, inputs, result,
+            [](const NagiDevice&, sd_opt_t*) { return true; },
+            [&](int done, int total) {
+                completed = done;
+                std::printf("step %d / %d\n", done, total);
+            });
+        require(code == 0 && result, "generate");
+        if (p.steps == 1) require(completed == 1, "one sampling step");
+        auto out=p.pixels(sd_result_get_image(result.get(),0));
+        require(out.data && out.width == p.width,"output");
+        size_t rowBytes = p.width*3;
+        std::printf("output %d x %d, RGB %zu bytes\n",p.width,p.height,rowBytes*p.height);
         if(argc>4) {
             auto f=std::fopen(argv[4],"wb");
-            require(f && std::fwrite(out.data(),1,out.size(),f)==out.size(),"write pixels");
+            require(f,"open output");
+            for (int y=0; y<p.height; y++)
+                require(std::fwrite(out.row(y),1,rowBytes,f)==rowBytes,"write pixels");
             std::fclose(f);
         }
-        sd_result_free(result);
     }
 }

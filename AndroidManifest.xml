@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="jp.nagi.chat" android:versionName="1.5.6" android:versionCode="13">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="jp.nagi.chat" android:versionName="1.5.7" android:versionCode="14">
  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>

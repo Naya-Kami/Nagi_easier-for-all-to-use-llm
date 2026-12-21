@@ -60,6 +60,11 @@ for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
   # CPU-only installations must work even without a Vulkan loader.
   for library in "$path"/*.so; do
    deps=$(llvm-readelf -d "$library")
+   # API 28 and 29 require DT_ANDROID_RELR when packing relative relocations.
+   if grep -Fq '(RELR)' <<< "$deps"; then
+    echo "Standard RELR tags need Android 11 or later in $library" >&2
+    exit 1
+   fi
    if [[ $library == *_vk.so ]]; then
     grep -Fq '[libvulkan.so]' <<< "$deps"
    elif grep -Fq '[libvulkan.so]' <<< "$deps"; then

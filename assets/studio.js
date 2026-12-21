@@ -279,7 +279,7 @@ function settings(kind, entry) {
       <label class="computeChoice performanceChoice">
         <input id="highPerformance" type="checkbox" role="switch" aria-labelledby="performanceTitle" aria-describedby="performanceHint">
         <span><b id="performanceTitle">性能を優先</b>
-          <small id="performanceHint">使えるCPUコアを活用し、長文をまとめて処理します。発熱や電池消費が増えます。</small>
+          <small id="performanceHint">オフでもメモリを節約します。オンにするとCPUの利用上限が上がり、発熱や電池消費が増える場合があります。</small>
           <i aria-hidden="true"></i></span>
       </label>
       <button class="hardwareLink" data-act="hardware" aria-haspopup="dialog">

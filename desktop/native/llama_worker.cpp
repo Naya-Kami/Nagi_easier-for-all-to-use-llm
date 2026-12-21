@@ -1,132 +1,7 @@
-#include "compute.h"
-#include "llama_options.h"
-#include "adapters.h"
+#include "chat.h"
 #include "protocol.h"
 
-#include <algorithm>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <functional>
-#include <iostream>
-#include <memory>
-#include <string>
-#include <vector>
-
 using namespace std;
-
-static int generate(const string& file, const vector<string>& turns, int budget,
-                    function<void(const char*, int)> emit, function<void(int, int)> progress = {},
-                    const NagiAdapters& adapters = {}) {
-    llama_log_set([](ggml_log_level, const char*, void*) {}, nullptr);
-    llama_backend_init();
-    auto device = nagiSelectDevice(nagiComputeMode());
-    nagiReportDevice(device);
-    auto mp = llama_model_default_params();
-    mp.devices = device.devices;
-    mp.n_gpu_layers = device.devices[0] ? -1 : 0;
-    mp.load_mode = LLAMA_LOAD_MODE_MMAP;
-    unique_ptr<llama_model, decltype(&llama_model_free)> model(
-        llama_model_load_from_file(file.c_str(), mp), llama_model_free);
-    if (!model) return 1;
-    auto* vocab = llama_model_get_vocab(model.get());
-    auto cp = llama_context_default_params();
-    cp.n_ctx = min(2048, llama_model_n_ctx_train(model.get()));
-    if (cp.n_ctx < 256 || turns.empty()) return 1;
-    const char* tmpl = llama_model_chat_template(model.get(), nullptr);
-    string arch(128, 0);
-    llama_model_meta_val_str(model.get(), "general.architecture", &arch[0], arch.size());
-    bool qwen3 = strncmp(arch.c_str(), "qwen3", 5) == 0;
-    const char* system =
-        "あなたはNagiというアシスタントです。原則として自然で簡潔な日本語で答えてください。分からないこ"
-        "とは分からないと伝えてください。";
-    vector<llama_token> tokens;
-    for (size_t first = 0; first < turns.size(); first += 2) {
-        vector<llama_chat_message> chat;
-        if (qwen3) chat.push_back({"system", system});
-        for (size_t i = first; i < turns.size(); ++i)
-            chat.push_back({i % 2 ? "assistant" : "user", turns[i].c_str()});
-        vector<char> buf(4096);
-        auto format = [&](const char* t) {
-            int n =
-                llama_chat_apply_template(t, chat.data(), chat.size(), true, buf.data(), buf.size());
-            if (n >= (int)buf.size()) {
-                buf.resize(n + 1);
-                n = llama_chat_apply_template(t, chat.data(), chat.size(), true, buf.data(),
-                                              buf.size());
-            }
-            return n;
-        };
-        string prompt;
-        if (strcmp(arch.c_str(), "gemma4") == 0) {
-            for (size_t i = first; i < turns.size(); ++i) {
-                prompt += i % 2 ? "<|turn>model\n" : "<|turn>user\n";
-                prompt += turns[i] + "<turn|>\n";
-            }
-            prompt += "<|turn>model\n<|channel>thought\n<channel|>";
-        } else {
-            int len = format(tmpl);
-            if (len < 0) len = format("chatml");
-            if (len < 0) return 1;
-            prompt.assign(buf.data(), len);
-        }
-        if (qwen3) prompt += "<think>\n\n</think>\n\n";
-        if (prompt.size() > 16384) {
-            if (first + 2 < turns.size()) continue;
-            return 2;
-        }
-        auto count = -llama_tokenize(vocab, prompt.data(), prompt.size(), nullptr, 0, true, true);
-        if (count <= 0) return 1;
-        if (count + min(budget, 512) > (int)cp.n_ctx && first + 2 < turns.size()) continue;
-        if (count + 64 > (int)cp.n_ctx) return 2;
-        tokens.resize(count);
-        if (llama_tokenize(vocab, prompt.data(), prompt.size(), tokens.data(), count, true, true) !=
-            count)
-            return 1;
-        break;
-    }
-    unique_ptr<llama_context, decltype(&llama_free)> ctx(
-        nagiCreateContext(model.get(), cp, device.devices[0], tokens.size()), llama_free);
-    if (!ctx) return 3;
-    vector<llama_adapter_lora*> loaded;
-    vector<float> scales;
-    for (const auto& a : adapters) {
-        auto* lora = llama_adapter_lora_init(model.get(), a.first.c_str());
-        if (!lora) return 5;
-        loaded.push_back(lora);
-        scales.push_back(a.second);
-    }
-    if (!loaded.empty() &&
-        llama_set_adapters_lora(ctx.get(), loaded.data(), loaded.size(), scales.data()) != 0)
-        return 5;
-    if (progress) progress(0, tokens.size());
-    for (size_t i = 0; i < tokens.size(); i += cp.n_batch) {
-        auto b = llama_batch_get_one(tokens.data() + i, min<size_t>(cp.n_batch, tokens.size() - i));
-        if (llama_decode(ctx.get(), b)) return 3;
-        if (progress) progress(min(tokens.size(), i + cp.n_batch), tokens.size());
-    }
-    unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(
-        llama_sampler_chain_init(llama_sampler_chain_default_params()), llama_sampler_free);
-    llama_sampler_chain_add(
-        sampler.get(), llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 64, 1.08f, 0, 0));
-    llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_k(20));
-    llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_p(0.8f, 1));
-    llama_sampler_chain_add(sampler.get(), llama_sampler_init_temp(0.35f));
-    llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
-    vector<char> piece(512);
-    for (int i = 0; i < budget && tokens.size() + i < cp.n_ctx; ++i) {
-        auto token = llama_sampler_sample(sampler.get(), ctx.get(), -1);
-        if (llama_vocab_is_eog(vocab, token)) return 0;
-        int n = llama_token_to_piece(vocab, token, piece.data(), piece.size(), 0, false);
-        if (n < 0) {
-            piece.resize(-n);
-            n = llama_token_to_piece(vocab, token, piece.data(), piece.size(), 0, false);
-        }
-        if (n > 0) emit(piece.data(), n);
-        if (llama_decode(ctx.get(), llama_batch_get_one(&token, 1))) return 3;
-    }
-    return 4;
-}
 
 int main(int argc, char** argv) {
     if (argc == 2 && !std::strcmp(argv[1], "--devices")) return nagiListGpus();
@@ -160,7 +35,7 @@ int main(int argc, char** argv) {
     }
     if (havePendingLora || modelPath.empty() || turns.empty()) return 1;
     try {
-        return generate(
+        return nagi_chat::generate(
             modelPath, turns, budget,
             [](const char* data, int n) {
                 fprintf(stdout, "T %d\n", n);
@@ -171,7 +46,7 @@ int main(int argc, char** argv) {
                 fprintf(stdout, "P %d %d\n", done, total);
                 fflush(stdout);
             },
-            adapters);
+            adapters, nagiReportDevice);
     } catch (...) {
         return 3;
     }

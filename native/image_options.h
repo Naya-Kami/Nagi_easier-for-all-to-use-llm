@@ -1,6 +1,7 @@
 #pragma once
 #include <stable-diffusion.h>
 #include "adapters.h"
+#include "compute.h"
 #include "performance.h"
 
 #include <algorithm>
@@ -34,6 +35,21 @@ inline bool bindImageInputs(sd_opt_t* model, const NagiImageInputs& inputs) {
     return haveBase;
 }
 
+// Borrow the generated tensor until sd_result_free. Cropped rows still
+// have the original stride, so neither platform needs a second RGB image.
+struct NagiRgbView {
+    const unsigned char* data = nullptr;
+    int stride = 0, width = 0;
+
+    const unsigned char* row(int y) const { return data + y * stride; }
+
+    void argbRow(int y, int32_t* dst) const {
+        const auto* src = row(y);
+        for (int x = 0; x < width; ++x, src += 3)
+            dst[x] = 0xff000000u | (src[0] << 16) | (src[1] << 8) | src[2];
+    }
+};
+
 // stable-diffusion.cpp aligns dimensions to each architecture's multiple
 // (up to 64 for UNet models). Round up to 64, then take a centered crop.
 struct NagiPicture {
@@ -43,7 +59,21 @@ struct NagiPicture {
     NagiAdapters adapters{};
     static int aligned(int n) { return (n + 63) & ~63; }
 
-    bool configure(sd_opt_t* model, sd_opt_t* gen, const NagiImageInputs& inputs) const {
+    // The engine normally decodes overlapping 256 px tiles. With ample
+    // memory, cover each axis with fewer tiles. Keep at least 128 px of
+    // overlap and never exceed the untiled 512 x 512 working size.
+    static int tileSize(int side, NagiMiB room, bool boost) {
+        if (sizeof(void*) < 8 || !boost || !room || *room < 4096) return 0;
+        if (side <= 512) return side;
+        constexpr int overlap = 128, stride = 512 - overlap;
+        const int count = (side - overlap + stride - 1) / stride;
+        const int total = side + overlap * (count - 1);
+        return aligned((total + count - 1) / count);
+    }
+
+    bool configure(sd_opt_t* model, sd_opt_t* gen, const NagiImageInputs& inputs,
+                   const NagiDevice& device = {},
+                   NagiMiB available = nagiAvailableMiB(), bool boost = false) const {
         if (!gen || !bindImageInputs(model, inputs) || width < 256 || width > 1024 || height < 256 ||
             height > 1024 || steps < 1 || steps > 100 || clipSkip < 0 || clipSkip > 2 ||
             seed < 0 || !std::isfinite(cfg) || cfg < 1 || cfg > 15) return false;
@@ -55,14 +85,30 @@ struct NagiPicture {
             loras.push_back({false,a.second,a.first.c_str()});
         }
         if (!loras.empty() && sd_opt_set_loras(gen,"loras",loras.data(),loras.size())) return false;
+        uint64_t weights = 0;
+        for (const auto& input : inputs) weights += nagiFileMiB(input.second);
+        for (const auto& a : adapters) weights += nagiFileMiB(a.first);
+        const auto room = nagiRemaining(available, weights);
+        const bool tight = room && *room < 1024;
         int w = aligned(width), h = aligned(height);
         // Avoid materializing the full attention matrix and full-size VAE for
         // larger canvases. Leave the engine defaults intact for small images.
-        bool large = w * h > 512 * 512;
-        return !(sd_opt_set_int(model, "n_threads", nagiThreads()) ||
+        const bool large = w * h > 512 * 512;
+        const int tileW = tileSize(w, room, large && boost);
+        const int tileH = tileSize(h, room, large && boost);
+        // Pin computation to the selected device, but allow the engine to
+        // manage weight placement. Each worker generates exactly one image.
+        return !(sd_opt_set_string(model, "backend", device.backend()) ||
+                 sd_opt_set_int(model, "n_threads", nagiThreads()) ||
                  sd_opt_set_bool(model, "enable_mmap", true) ||
+                 sd_opt_set_bool(model, "run_once", true) ||
+                 sd_opt_set_int(model, "conditioning_cache_size", 0) ||
+                 (tight && sd_opt_set_bool(model, "disable_prefetch", true)) ||
+                 (tight && sd_opt_set_bool(model, "batched_cfg", false)) ||
                  (large && sd_opt_set_bool(model, "diffusion_flash_attn", true)) ||
                  (large && sd_opt_set_bool(gen, "vae_tiling.enabled", true)) ||
+                 (tileW && sd_opt_set_int(gen, "vae_tiling.tile_size_w", tileW)) ||
+                 (tileH && sd_opt_set_int(gen, "vae_tiling.tile_size_h", tileH)) ||
                  sd_opt_set_string(gen, "prompt", prompt.c_str()) ||
                  sd_opt_set_string(gen, "negative_prompt", negative.c_str()) ||
                  sd_opt_set_int(gen, "width", w) || sd_opt_set_int(gen, "height", h) ||
@@ -73,7 +119,7 @@ struct NagiPicture {
                  (schedule != "auto" && sd_opt_set_string(gen, "sample.scheduler", schedule.c_str())));
     }
 
-    std::vector<unsigned char> pixels(const sd_tensor_t* t) const {
+    NagiRgbView pixels(const sd_tensor_t* t) const {
         if (width < 256 || width > 1024 || height < 256 || height > 1024) return {};
         int w = aligned(width), h = aligned(height);
         if (!t || sd_tensor_type(t) != SD_TENSOR_U8 || sd_tensor_rank(t) != 3 ||
@@ -81,10 +127,7 @@ struct NagiPicture {
             sd_tensor_byte_size(t) != size_t(w * h * 3)) return {};
         auto src = static_cast<const unsigned char*>(sd_tensor_data(t));
         if (!src) return {};
-        std::vector<unsigned char> out(width * height * 3);
         int left = (w - width) / 2, top = (h - height) / 2;
-        for (int y = 0; y < height; y++)
-            std::memcpy(out.data() + y * width * 3, src + ((y + top) * w + left) * 3, width * 3);
-        return out;
+        return {src + (top * w + left) * 3, w * 3, width};
     }
 };

@@ -25,11 +25,18 @@ public final class Inference extends Service {
 
     private native int chat(String path, byte[][] turns, int budget,
         String[] paths, float[] weights);
-    private native byte[] image(String[] bindings, byte[] prompt, byte[] negative, int width,
+    private native int[] image(String[] bindings, byte[] prompt, byte[] negative, int width,
         int height, int steps, int seed, int clipSkip, float cfg, byte[] sampler, byte[] schedule,
         String[] paths, float[] weights);
 
-    private final ByteArrayOutputStream answer = new ByteArrayOutputStream();
+    // Decode the bytes in place for UI updates. Copying the entire growing
+    // buffer on every refresh is especially expensive on long replies.
+    private static final class Reply extends ByteArrayOutputStream {
+        synchronized String text() {
+            return new String(buf, 0, count, StandardCharsets.UTF_8).trim();
+        }
+    }
+    private final Reply answer = new Reply();
     private final AtomicBoolean finished = new AtomicBoolean(false);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakeLock;
@@ -246,7 +253,7 @@ public final class Inference extends Service {
 
     private void stopActiveJob() {
         if (!finished.compareAndSet(false, true)) return;
-        String partial = reply();
+        String partial = answer.text();
         writeResultFile(6, partial);
         BackgroundState.activeInferenceFile(getFilesDir()).delete();
         sendMessenger(6, partial);
@@ -278,19 +285,13 @@ public final class Inference extends Service {
         stopSelf();
     }
 
-    private String reply() {
+    private void piece(byte[] b, int length) {
         synchronized (answer) {
-            return new String(answer.toByteArray(), StandardCharsets.UTF_8).trim();
-        }
-    }
-
-    private void piece(byte[] b) {
-        synchronized (answer) {
-            answer.write(b, 0, b.length);
+            answer.write(b, 0, length);
         }
         long now = SystemClock.uptimeMillis();
         if (now - lastStream >= 80) {
-            String text = reply();
+            String text = answer.text();
             if (!text.endsWith("\uFFFD")) {
                 notifyUi(2, text);
                 lastStream = now;
@@ -341,26 +342,27 @@ public final class Inference extends Service {
         return file;
     }
 
-    private void configurePerformance(JSONObject job, File file) throws android.system.ErrnoException {
-        int threads = 0;
-        long roomMiB = 0;
-        if (job.optBoolean("highPerformance", false)) {
-            try {
-                ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
-                getSystemService(ActivityManager.class).getMemoryInfo(info);
+    private void configurePerformance(JSONObject job) throws android.system.ErrnoException {
+        int threads = Runtime.getRuntime().availableProcessors();
+        int boost = 0;
+        String available = "";
+        try {
+            ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
+            getSystemService(ActivityManager.class).getMemoryInfo(info);
+            // Keep Android's low-memory reserve free, even in normal mode.
+            available = Long.toString(info.lowMemory ? 0 : Math.max(0L, info.availMem - info.threshold) >> 20);
+            if (job.optBoolean("highPerformance", false) && !info.lowMemory) {
                 boolean hot = Build.VERSION.SDK_INT >= 29 &&
                     getSystemService(PowerManager.class).getCurrentThermalStatus() >=
                         PowerManager.THERMAL_STATUS_SEVERE;
-                if (!hot && !info.lowMemory) {
-                    threads = Runtime.getRuntime().availableProcessors();
-                    roomMiB = Math.max(0L, info.availMem - file.length()) >> 20;
-                }
-            } catch (RuntimeException ignored) {
-                // Use normal limits if this device cannot report its status.
+                if (!hot) boost = threads;
             }
+        } catch (RuntimeException ignored) {
+            // Use normal limits if this device cannot report its status.
         }
-        android.system.Os.setenv("NAGI_PERFORMANCE_THREADS", Integer.toString(threads), true);
-        android.system.Os.setenv("NAGI_HEADROOM_MIB", Long.toString(roomMiB), true);
+        android.system.Os.setenv("NAGI_CPU_THREADS", Integer.toString(threads), true);
+        android.system.Os.setenv("NAGI_PERFORMANCE_THREADS", Integer.toString(boost), true);
+        android.system.Os.setenv("NAGI_AVAILABLE_MIB", available, true);
     }
 
     // The service process exits after one job, so both native engines can read
@@ -413,7 +415,7 @@ public final class Inference extends Service {
                 weights[i] = (float) ref.getDouble("weight");
             }
             notifyUi(1, refs.length() > 0 ? "モデルとLoRAを読み込み中" : "モデルを読み込み中");
-            configurePerformance(job, file);
+            configurePerformance(job);
             if (job.getBoolean("image")) {
                 if (!"stable-diffusion.cpp".equals(job.optString("imageBackend"))) {
                     notifyUi(5, "この画像生成エンジンは利用できません。");
@@ -436,22 +438,18 @@ public final class Inference extends Service {
                     bindings[2 * i] = part.getString("option");
                     bindings[2 * i + 1] = component.getPath();
                 }
-                byte[] pixels = image(bindings, messages[0],
+                int[] colors = image(bindings, messages[0],
                     options.getString("negative").getBytes(StandardCharsets.UTF_8), width, height,
                     options.getInt("steps"), options.getInt("seed"), options.getInt("clipSkip"),
                     (float) options.getDouble("cfg"),
                     options.getString("sampler").getBytes(StandardCharsets.UTF_8),
                     options.getString("schedule").getBytes(StandardCharsets.UTF_8), paths, weights);
-                if (pixels == null || pixels.length != width * height * 3) {
+                if (colors == null || colors.length != width * height) {
                     notifyUi(
                         5, paths.length > 0 ? "LoRAと画像モデルの組み合わせを確認してください。LoRAをオフにして再試行できます。"
                         : job.optString("imageFormat") + "で画像を生成できません。ファイルの組み合わせと空きメモリをご確認ください。");
                     return;
                 }
-                int[] colors = new int[width * height];
-                for (int i = 0, j = 0; i < colors.length; i++)
-                    colors[i] = 0xff000000 | ((pixels[j++] & 255) << 16) | ((pixels[j++] & 255) << 8)
-                        | (pixels[j++] & 255);
                 Bitmap bitmap = Bitmap.createBitmap(colors, width, height, Bitmap.Config.ARGB_8888);
                 try (FileOutputStream out = openFileOutput(id + ".img", MODE_PRIVATE)) {
                     if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
@@ -461,16 +459,17 @@ public final class Inference extends Service {
             } else {
                 loadEngine("nagi_llama", job);
                 int code = chat(file.getPath(), messages, job.getInt("budget"), paths, weights);
+                String reply = answer.text();
                 if (code == 1)
                     notifyUi(5, "このGGUFを開けません。対応形式やファイルの破損をご確認ください。");
                 else if (code == 2)
                     notifyUi(5, "入力が長すぎます。メッセージを短くしてください。");
                 else if (code == 5)
                     notifyUi(5, "LoRAを適用できません。ベースモデルに対応したGGUF形式のLoRAを選んでください。");
-                else if (code == 3 || reply().isEmpty())
+                else if (code == 3 || reply.isEmpty())
                     notifyUi(5, "返答を生成できません。軽いモデルや短い質問をお試しください。");
                 else
-                    notifyUi(code == 4 ? 4 : 3, reply());
+                    notifyUi(code == 4 ? 4 : 3, reply);
             }
         } catch (IOException e) {
             notifyUi(5, "ファイルを保存できません。空き容量をご確認ください。");

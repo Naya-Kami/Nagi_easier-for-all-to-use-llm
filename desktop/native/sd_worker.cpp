@@ -1,5 +1,4 @@
-#include "compute.h"
-#include "image_options.h"
+#include "image_generation.h"
 #include "protocol.h"
 
 #define STB_IMAGE_WRITE_STATIC
@@ -27,12 +26,6 @@ static bool parseInt(const string& s, int& out) {
     const char* end = begin + s.size();
     auto res = from_chars(begin, end, out);
     return res.ec == errc{} && res.ptr == end;
-}
-
-static void updateProgress(const sd_generation_progress_t* info, void*) {
-    if (!info || !info->stage || strcmp(info->stage, "sampling") != 0) return;
-    fprintf(stdout, "S %d %d\n", info->completed, info->total);
-    fflush(stdout);
 }
 
 int main(int argc, char** argv) {
@@ -99,32 +92,23 @@ int main(int argc, char** argv) {
 
     try {
         sd_set_log_callback([](sd_log_level_t, const char*, void*) {}, nullptr, false);
-        using Option = unique_ptr<sd_opt_t, decltype(&sd_opt_free)>;
-        Option model(sd_ctx_opt_create(), sd_opt_free),
-            gen(sd_img_gen_opt_create(), sd_opt_free);
-        auto device = nagiSelectDevice(nagiComputeMode());
-        nagiReportDevice(device);
-        if (!model || sd_opt_set_string(model.get(), "backend", device.backend()) ||
-            sd_opt_set_string(model.get(), "params_backend", device.backend())) return 2;
-        if (!picture.configure(model.get(), gen.get(), inputs)) return 2;
+        nagi_image::Result result(nullptr, sd_result_free);
+        const int code = nagi_image::generate(
+            picture, inputs, result,
+            [](const NagiDevice& device, sd_opt_t*) {
+                nagiReportDevice(device);
+                return true;
+            },
+            [](int done, int total) {
+                fprintf(stdout, "S %d %d\n", done, total);
+                fflush(stdout);
+            });
+        if (code) return code;
+        auto pixels = picture.pixels(sd_result_get_image(result.get(), 0));
+        if (!pixels.data) return 4;
 
-        sd_ctx_t* raw = nullptr;
-        if (sd_ctx_create(model.get(), &raw) != SD_STATUS_OK || !raw) return 3;
-        unique_ptr<sd_ctx_t, decltype(&sd_ctx_free)> ctx(raw, sd_ctx_free);
-
-        sd_ctx_set_progress_callback(raw, updateProgress, nullptr, nullptr);
-
-        sd_result_t* output = nullptr;
-        auto status = sd_generate_image(raw, gen.get(), &output);
-        ctx.reset();
-        unique_ptr<sd_result_t, decltype(&sd_result_free)> result(output, sd_result_free);
-        if (status != SD_STATUS_OK || !output || !sd_result_get_image_count(output)) return 4;
-
-        auto pixels = picture.pixels(sd_result_get_image(output, 0));
-        if (pixels.size() != size_t(picture.width) * size_t(picture.height) * 3) return 4;
-
-        if (!stbi_write_png(outPath.c_str(), picture.width, picture.height, 3, pixels.data(),
-                            picture.width * 3)) {
+        if (!stbi_write_png(outPath.c_str(), picture.width, picture.height, 3, pixels.data,
+                            pixels.stride)) {
             return 5;
         }
         return 0;

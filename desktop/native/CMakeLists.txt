@@ -13,7 +13,8 @@ set(BUILD_SHARED_LIBS OFF)
 # Portable desktop binaries: avoid AVX-512 SIGILL on older/consumer CPUs.
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
-set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)
+# Accelerate supported matrix products within the same CPU instruction set.
+set(GGML_LLAMAFILE ON CACHE BOOL "" FORCE)
 set(GGML_CCACHE OFF CACHE BOOL "" FORCE)
 set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
 
@@ -64,8 +65,7 @@ if(MINGW)
   endif()
 endif()
 
-include(../../native/gpu.cmake)
-add_subdirectory("${ENGINES}/${ENGINE}" core)
+include(../../native/engine.cmake)
 
 if(MINGW)
   set(worker_rc "${CMAKE_CURRENT_SOURCE_DIR}/../win/worker.rc")
@@ -89,6 +89,13 @@ if(ENGINE STREQUAL "sd")
 endif()
 
 target_link_libraries(nagi-${ENGINE} PRIVATE ${link_lib})
+
+if((MINGW OR CMAKE_SYSTEM_NAME STREQUAL "Linux") AND
+   CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64|amd64)$" AND
+   CMAKE_CXX_COMPILER_ID MATCHES "^(GNU|Clang)$")
+  include(../../native/fast_matmul.cmake)
+  nagi_use_fast_matmul(nagi-${ENGINE})
+endif()
 
 if(APPLE)
   enable_language(OBJCXX)

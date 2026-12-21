@@ -1,28 +1,105 @@
 #pragma once
 
 #include "performance.h"
+#include <gguf.h>
 #include <llama.h>
+#include <memory>
+#include <string>
+#include <vector>
+
+// Each job pays the repacking cost again. Only the longest replies can
+// amortize it. Budget for a full extra copy and leave 1 GiB for other work.
+inline bool nagiCanRepack(bool boost, int budget, uint64_t modelMiB, NagiMiB room) {
+    return sizeof(void*) >= 8 && boost && budget >= 1024 && modelMiB && room &&
+           *room >= 1024 && *room - 1024 >= modelMiB;
+}
+
+// llama.cpp places the output layer first, then consecutive blocks from the
+// end. Sum real tensor sizes: quantization and expert counts can vary by block.
+// Count non-block tensors with the output except CPU-only input tables.
+inline int nagiFittingLayers(const gguf_context* meta, uint64_t budgetBytes) {
+    const auto arch = gguf_find_key(meta, "general.architecture");
+    if (arch < 0 || gguf_get_kv_type(meta, arch) != GGUF_TYPE_STRING) return 0;
+    const std::string key = std::string(gguf_get_val_str(meta, arch)) + ".block_count";
+    const auto count = gguf_find_key(meta, key.c_str());
+    if (count < 0 || gguf_get_kv_type(meta, count) != GGUF_TYPE_UINT32) return 0;
+    const auto blocks = gguf_get_val_u32(meta, count);
+    if (!blocks || blocks > gguf_get_n_tensors(meta) || blocks > INT32_MAX - 1) return 0;
+
+    std::vector<uint64_t> bytes(blocks + 1);
+    const bool tied = gguf_find_tensor(meta, "output.weight") < 0;
+    for (int64_t i = 0; i < gguf_get_n_tensors(meta); ++i) {
+        const char* name = gguf_get_tensor_name(meta, i);
+        if (!std::strcmp(name, "per_layer_token_embd.weight") ||
+            (!tied && !std::strcmp(name, "token_embd.weight"))) continue;
+        uint32_t layer = blocks;
+        if (!std::strncmp(name, "blk.", 4)) {
+            const auto n = std::from_chars(name + 4, name + std::strlen(name), layer);
+            if (n.ec != std::errc{} || *n.ptr != '.' || layer >= blocks) return 0;
+        }
+        bytes[layer] += gguf_get_tensor_size(meta, i);
+    }
+    // Missing blocks make the file layout ambiguous. Do not count them as
+    // zero-cost layers or accidentally skip past an unrecognized tensor.
+    if (std::find(bytes.begin(), bytes.end(), 0) != bytes.end()) return 0;
+    int layers = 0;
+    for (auto it = bytes.rbegin(); it != bytes.rend() && *it <= budgetBytes; ++it) {
+        budgetBytes -= *it;
+        ++layers;
+    }
+    return layers;
+}
+
+inline int nagiGpuLayers(const std::string& path, uint64_t modelMiB, uint64_t loraMiB,
+                         NagiMiB freeMiB) {
+    if (!freeMiB) return -1; // No driver estimate: retain the usual GPU attempt.
+    // Leave room for the context, compute buffers and driver allocations.
+    const uint64_t reserve = std::max<uint64_t>(512, *freeMiB / 8);
+    if (*freeMiB <= reserve || *freeMiB - reserve <= loraMiB) return 0;
+    const uint64_t budget = *freeMiB - reserve - loraMiB;
+    if (modelMiB && modelMiB <= budget) return -1;
+
+    // Only inspect the GGUF directory for constrained GPUs. No weight data is
+    // read or allocated here; the metadata is gone before the real load.
+    std::unique_ptr<gguf_context, decltype(&gguf_free)> meta(
+        gguf_init_from_file(path.c_str(), {true, nullptr}), gguf_free);
+    return meta ? nagiFittingLayers(meta.get(), budget * nagiMiB) : 0;
+}
+
+inline NagiMiB nagiGpuRoom(NagiMiB before, NagiMiB after, uint64_t modelMiB,
+                           uint64_t loraMiB, int layers) {
+    // Vulkan without memory-budget support reports the entire heap on
+    // both calls. Bound the second reading by the expected full upload.
+    if (layers < 0) after = nagiMinimum(after, nagiRemaining(before, modelMiB));
+    return nagiRemaining(after, loraMiB);
+}
+
+inline bool nagiReduceContextMemory(llama_context_params& cp, bool allowCompactCache) {
+    if (cp.n_batch > 32) {
+        cp.n_batch = cp.n_ubatch = cp.n_batch > 128 ? 128 : cp.n_batch > 64 ? 64 : 32;
+        return true;
+    }
+    // Last CPU attempt only. Leave the model, retained turns and reply
+    // budget intact. llama.cpp checks head dimensions and Flash Attention
+    // support when creating a quantized KV cache.
+    if (!allowCompactCache || cp.type_k != GGML_TYPE_F16 || cp.type_v != GGML_TYPE_F16)
+        return false;
+    cp.type_k = cp.type_v = GGML_TYPE_Q8_0;
+    return true;
+}
 
 inline llama_context* nagiCreateContext(llama_model* model, llama_context_params& cp,
-                                        ggml_backend_dev_t gpu, size_t tokens) {
+                                        size_t tokens, unsigned budget, NagiMiB room,
+                                        bool boost, bool allowCompactCache = false) {
+    // Trim history against the full model limit first. This job only needs
+    // space for the retained prompt and its requested reply.
+    cp.n_ctx = std::min<size_t>(cp.n_ctx, tokens + budget);
     cp.n_threads = cp.n_threads_batch = nagiThreads();
-    cp.n_batch = cp.n_ubatch = 128;
-    if (sizeof(void*) >= 8 && tokens > 128 && nagiPerformanceThreads()) {
-        const char* value = std::getenv("NAGI_HEADROOM_MIB");
-        size_t room = value ? std::strtoul(value, nullptr, 10) : 0;
-        if (gpu) {
-            // The selected GPU has already loaded its share of the weights.
-            size_t freeBytes = 0, totalBytes = 0;
-            ggml_backend_dev_memory(gpu, &freeBytes, &totalBytes);
-            room = std::min(room, freeBytes / (1024 * 1024));
-        }
-        cp.n_batch = cp.n_ubatch = nagiPromptBatch(tokens, room);
-    }
-    auto* ctx = llama_init_from_model(model, cp);
-    if (!ctx && cp.n_batch > 128) {
+    cp.n_outputs_max = 1; // Only the last prompt token produces sampling logits.
+    cp.n_batch = cp.n_ubatch = nagiPromptBatch(tokens, room, boost);
+    do {
+        if (auto* ctx = llama_init_from_model(model, cp)) return ctx;
         // Available memory can change between the estimate and allocation.
-        cp.n_batch = cp.n_ubatch = 128;
-        ctx = llama_init_from_model(model, cp);
-    }
-    return ctx;
+    } while (nagiReduceContextMemory(cp, allowCompactCache));
+    return nullptr;
 }

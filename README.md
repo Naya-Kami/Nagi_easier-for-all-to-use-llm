@@ -76,14 +76,29 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 
 - Android・Windows・LinuxでGPUを使うには64ビット環境、Vulkan 1.2以上と、各エンジンが対応するGPU機能・ドライバーが必要です。32ビットAndroidのチャットはCPUで実行します。
 - macOSではMetalが公開するシステム既定のGPUを使います。Apple Siliconは内蔵GPU扱いです。既定以外のGPUを直接指定することはできません。
-- 自動選択で同種のGPUが複数ある場合は最初の1台を選びます。GPUを選んでも一部の計算はCPUで行います。GPUメモリ不足やドライバーの問題で生成に失敗する場合は「CPUのみ」に切り替えてください。
+- 自動選択で同種のGPUが複数ある場合は最初の1台を選びます。GPUを選んでも一部の計算はCPUで行います。ドライバーの問題などで生成に失敗する場合は、CPUを選んで試してください。
+
+### 自動でメモリ使用量を抑える仕組み（開発中のソース版）
+
+「性能を優先」がオフでも、生成のたびに端末の空きメモリと、モデル本体・追加部品・LoRAの容量を確認します。AndroidではOSが必要とする予備のメモリを差し引きます。Linuxではアプリに設定されたメモリ上限（cgroup v2）も考慮します。LinuxとAndroidでプロセスの仮想メモリに上限がある場合は、その残りも確認します。設定の変更やモデルの再登録は不要です。
+
+- チャットでは、会話履歴を含む入力と返答に必要な分だけ作業領域を確保します。入力と返答の合計は従来どおり最大2,048トークンです。メモリに余裕が少ないときは、入力を32～64トークンずつに分けて処理します。
+- チャットでGPUの空き容量が少ないときは、GGUFに記録された層ごとの大きさからGPUに載せる範囲を見積もります。残りの層はCPUにまとめて任せ、機器間のデータ転送を抑えます。GPUでモデルの読み込みや作業領域の確保に失敗した場合は、返答を始める前にCPUで再試行します。
+- CPUで入力の処理単位を小さくしても通常の作業領域を確保できない場合、対応モデルでは、その返答に使う一時キャッシュ（KVキャッシュ）を16ビットから8ビットにして再試行します。返答内容が変わることがあります。モデルファイルや返答の長さの設定は変更しません。
+- 画像生成では、使い終えた部品を順に解放します。メモリに余裕が少ないときは重みの先読みや同時処理を抑えます。最初のステップを終える前にGPUのメモリ不足を検知すると、CPUで再試行します。指定した画像サイズやステップ数は変わりません。
+- CPUで並列計算をするとき、他のスレッドを待つ時間が長引いた場合は、待機中のスレッドがCPUを譲ります。別のアプリもCPUを使っているときの処理の遅れを抑えます。
+- PCとAndroidのarm64版では、行列計算にCPUのベクトル演算を使います。Windows・Linuxのx86_64版では、対応するCPUでAVX-512とVNNIを利用し、従来のAVX2対応CPUでも動作します。Androidのarm64版では、対応端末で量子化モデルの内積や行列計算に専用命令（Dot Product）を使います。計算の順序や機器により、同じ設定やシードでも結果が変わることがあります。
+
+空き容量は生成中にも変化します。端末やモデルによっては処理に時間がかかったり、メモリ不足で生成できなかったりすることがあります。
 
 ### 性能を優先（初期設定はオフ）
 
 「生成設定」の機器一覧の下で「性能を優先」をオンにし、「設定を保存」を押します。選んだ機器はそのまま使えます。
 
 - チャットと画像生成で、CPUの通常の上限（Androidは4、PCは8スレッド）を外し、OSがアプリに割り当てられる範囲で並列処理します。
-- 64ビット版ではメモリに余裕がある場合、長いチャット入力を通常の128トークンから最大512トークンずつまとめて読み込みます。会話の長さや返答の上限は変わりません。
+- 64ビット版ではメモリに余裕がある場合、長いチャット入力をまとめて処理します。通常は最大128トークン、オンの場合は最大512トークン（開発中のソース版では最大1,024トークン）ずつ読み込みます。会話の長さや返答の上限は変わりません。
+- 開発中のソース版では、返答上限が1,024トークンで空きメモリに十分な余裕があるときだけ、CPUでの計算を速めるために量子化モデルの重みを追加でコピーして並べ替えることがあります。256・512トークンではこのコピーを省きます。
+- 開発中の64ビット版では、大きな画像の生成時にモデルや追加部品を差し引いても4 GiB以上の余裕があれば、最後の画像化で一度に扱う範囲を広げ、重複する計算を減らします。通常時より一時的なメモリ使用量が増え、同じシードでも色や細部が変わることがあります。
 - Androidでは、生成開始時にメモリ不足や高温（Android 10以降で検出）なら通常設定を使います。機種やモデルによっては速くならず、発熱や消費電力が増えることがあります。
 
 ## 端末情報
@@ -263,11 +278,23 @@ CHROMIUM=/usr/bin/chromium node tests/desktop.cjs
 ABIS=host ./engines.sh
 build/host/sd/nagi_sd
 export QWEN=/path/to/chat-model.gguf
+cmake --build build/host/llama --target nagi_chat_check
+build/host/llama/nagi_chat_check "$QWEN"
 build/host/llama/nagi_llama "$QWEN" '「ありがとう」を英語で何と言いますか？'
 ```
 
 UI テストは本物の Rust 保存処理に接続し、モデルの返答、ファイル選択、触覚フィードバックはテスト用の処理に置き換えます。縦横12種類の画面、長押しとスクロールの区別、再読み込み後のお気に入り、検索、会話の復元を確認します。verify-apk.sh は両版をビルドしてから実行してください。ホスト用のコマンドは実際の GGUF を用いる別の確認手段です。Android 実機の速度や画像生成の完走を保証するものではありません。
 
+`nagi_chat_check` はGPUに載せる層数の計算を検査します。GGUFを指定すると履歴の整理、返答上限ごとの作業領域、メモリ不足を想定した入力処理と返答の生成も確認します。ホスト用の推論コマンドでは `NAGI_AVAILABLE_MIB=0` で空きメモリが少ない場合の処理を再現できます。この値は空き容量の見積もりに使うもので、実際のメモリ使用量の上限ではありません。
+
+Androidのarm64版をビルドした後、次のコマンドで検証用の実行ファイルを作れます。arm64端末上で実行すると、`nagi_dotprod_check` が量子化形式ごとに内積計算を検証し、`nagi_matmul_check` が行列積と各要素の内積を比較します。検証用ファイルはAPKには入りません。
+
+```sh
+cmake --build build/arm64-v8a/llama --target nagi_dotprod_check nagi_matmul_check
+cmake --build build/arm64-v8a/sd --target nagi_dotprod_check nagi_matmul_check
+```
+
+Windows・Linuxのx86_64版でも、各エンジンのビルド先で `nagi_matmul_check` を作れます。例としてLinux版のチャットでは `cmake --build build/desktop/linux-x86_64/llama --target nagi_matmul_check` を実行し、同じディレクトリの `nagi_matmul_check` を起動します。K・IQ形式については、通常の行列積とMoEで使うエキスパートごとの行列積を検査します。
 
 LoRAを含むエンジンの動作を調べる場合は、Python 3 と NumPy でテスト専用の合成データを作れます。SDの検証用ファイルは論理サイズ約2.13 GBのスパースファイルです。画像の品質を評価するための学習済みモデルではありません。これらの重みはGitやAPKに含めません。
 
@@ -281,6 +308,10 @@ java -cp build/check-java jp.nagi.chat.ModelFileCheck build/fixtures "$QWEN"
 NAGI_TEST_LORA=build/fixtures/qwen-test.gguf build/host/llama/nagi_llama "$QWEN" '「ありがとう」を英語で一言だけ答えて'
 build/host/sd/nagi_sd build/fixtures/shape.model 333 257 build/fixtures/off.rgb
 build/host/sd/nagi_sd build/fixtures/shape.model 333 257 build/fixtures/on.rgb build/fixtures/sd-test.safetensors 0.8
+for schedule in karras exponential; do
+  NAGI_STEPS=1 NAGI_SCHEDULE="$schedule" build/host/sd/nagi_sd build/fixtures/shape.model 333 257 "build/fixtures/$schedule.rgb"
+done
+cmp build/fixtures/karras.rgb build/fixtures/exponential.rgb
 sha256sum build/fixtures/*.rgb
 ```
 

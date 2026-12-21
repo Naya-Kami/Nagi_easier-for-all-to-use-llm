@@ -2,7 +2,7 @@
 
 [ダウンロードページ](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/)からOSに合うファイルを選べます。ページ本体は `gh-pages`、アプリのソースは `main` にあります。
 
-## v1.5.6 開発版
+## 最新版 v1.5.6
 
 [ソース](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/7c2fd46351232f2802b3acb2d53e4ad67ecf298b) · [SHA-256](downloads/v1.5.6/SHA256SUMS.txt)
 
@@ -13,7 +13,7 @@
 
 ### ダウンロード
 
-Androidの2つのAPK（4B / Lite）は `v1.5.0`・`v1.5.3`・`v1.5.4` と同一の署名鍵で署名済みです（v3署名・16 KBページ対応で整列済み）。そのままインストール・上書き更新できます。
+Androidの4B版とLite版はどちらも署名済みです（v3署名・16 KBページ対応）。そのままインストール・上書き更新できます。
 
 - 署名証明書 SHA-256: `64810e216b31fe843d5814415c82bdab4a3689009b2b3316a1727ce997f13189`
 - 4B版とLite版はパッケージ名が異なるため、相互の上書き更新はできません。

@@ -135,26 +135,24 @@ function presetLabel(guide, steps) {
   return idx >= 0 ? qualityLabels[idx][0] : '';
 }
 function effectiveImageSettings(model) {
-  const m = model === undefined ? activeImageModel() : model;
-  return m && m.imageSettings ? m.imageSettings : state.imageSettings;
+  return (model && model.imageSettings) || state.imageSettings;
 }
-function summaryText(opts) {
-  const guide = buildGuide(activeFormat(), activeImageModel());
+function summaryText(opts, model = activeImageModel()) {
+  const guide = buildGuide(model && imageFormat(model.imageFormat), model);
   const q = presetLabel(guide, opts.steps);
   return (
     opts.width + ' × ' + opts.height + ' px　' + (q ? q + ' · ' : '') + opts.steps + 'ステップ'
   );
 }
-function updatePictureShortcut() {
+function updatePictureShortcut(model) {
   const b = $('imageSummary');
-  b.hidden = !isImage();
-  $('app').classList.toggle('drawing', isImage());
-  if (!b.hidden) {
-    const opts = effectiveImageSettings();
-    b.innerHTML =
-      icon('settings') + '<span>' + esc(summaryText(opts)) + '</span>' + icon('next');
-    b.setAttribute('aria-label', '画像の設定を変更　' + summaryText(opts));
-  }
+  b.hidden = model.type !== 'image';
+  $('app').classList.toggle('drawing', !b.hidden);
+  if (b.hidden) return;
+  const imageModel = model.id ? model : null;
+  const text = summaryText(effectiveImageSettings(imageModel), imageModel);
+  b.innerHTML = icon('settings') + '<span>' + esc(text) + '</span>' + icon('next');
+  b.setAttribute('aria-label', '画像の設定を変更　' + text);
 }
 function pressed(el, on) {
   el.setAttribute('aria-pressed', String(on));
@@ -193,8 +191,8 @@ function settings(kind, entry) {
     ? '<p class="callout">この画像の設定を読み込みました。シードを変えると、同じ文章で別の構図を試せます。</p>'
     : '';
   const canDraw = !Native.images || Native.images();
-  const format = inMenu() ? null : activeFormat();
   const model = activeImageModel();
+  const format = model && imageFormat(model.imageFormat);
   const guide = buildGuide(format, model);
   currentSettingsGuide = guide;
   const quality = guide.presets

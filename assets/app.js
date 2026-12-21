@@ -131,18 +131,22 @@ function isImage() {
 }
 function drawHeader() {
   paintStar();
-  updatePictureShortcut();
-  $('model').textContent = active().name;
-  $('picker').querySelector('small').innerHTML = active().id
+  const model = active();
+  const picker = $('picker');
+  const sendButton = $('send');
+  const label = busy ? '生成を停止' : '送信';
+  updatePictureShortcut(model);
+  $('model').textContent = model.name;
+  picker.querySelector('small').innerHTML = model.id
     ? '<em></em>端末内で実行' +
-      (active().loras && active().loras.length ? ' · LoRA ' + active().loras.length + '件' : '')
+      (model.loras && model.loras.length ? ' · LoRA ' + model.loras.length + '件' : '')
     : state.chat ? '以前のモデルは未登録です' : '端末内のファイルを選択';
-  input.placeholder = isImage() ? '描きたい画像を入力' : 'メッセージを入力';
-  $('send').innerHTML = icon(busy ? 'stop' : 'up');
-  $('send').setAttribute('aria-label', busy ? '生成を停止' : '送信');
+  input.placeholder = model.type === 'image' ? '描きたい画像を入力' : 'メッセージを入力';
+  sendButton.innerHTML = icon(busy ? 'stop' : 'up');
+  sendButton.setAttribute('aria-label', label);
   if (Native.desktop) {
-    $('send').title = $('send').getAttribute('aria-label');
-    $('picker').title = active().name;
+    sendButton.title = label;
+    picker.title = model.name;
   }
 }
 const suggestions = [
@@ -655,53 +659,67 @@ function initDesktop() {
 }
 function highlightChat() {
   const id = inMenu() ? '' : current();
-  sidebar.querySelectorAll('[data-act="open"]').forEach((el) => {
-    const selected = el.dataset.id === id;
-    el.parentElement.classList.toggle('active', selected);
-    el.setAttribute('aria-current', String(selected));
-  });
+  const previous = sidebar.querySelector('[aria-current="true"]');
+  if (previous) {
+    if (previous.dataset.id === id) return;
+    previous.parentElement.classList.remove('active');
+    previous.setAttribute('aria-current', 'false');
+  }
+  const next = id && sidebar.querySelector('[data-act="open"][data-id="' + id + '"]');
+  if (next) {
+    next.parentElement.classList.add('active');
+    next.setAttribute('aria-current', 'true');
+  }
 }
-function dateLabel(time) {
-  const d = new Date(time),
-    today = new Date();
-  if (d.toDateString() === today.toDateString()) return '今日';
-  today.setDate(today.getDate() - 1);
-  if (d.toDateString() === today.toDateString()) return '昨日';
-  return d.getFullYear() + '年' + (d.getMonth() + 1) + '月';
-}
-function drawList() {
+function drawList(start = 0) {
   const list = $('historyList');
   if (!list) return;
+  const day = new Date();
+  const today = day.toDateString();
+  day.setDate(day.getDate() - 1);
+  const yesterday = day.toDateString();
+  function dateLabel(time) {
+    const d = new Date(time);
+    const date = d.toDateString();
+    if (date === today) return '今日';
+    if (date === yesterday) return '昨日';
+    return d.getFullYear() + '年' + (d.getMonth() + 1) + '月';
+  }
+
+  // Rebuild after midnight so the existing day headings stay accurate.
+  const older = start && list.dataset.day === today && list.querySelector('[data-act="older"]');
+  list.dataset.day = today;
+  const selected = !sidebar.hidden && inMenu() ? '' : current();
+  let group = older ? dateLabel(rows[start - 1].time) : '';
+  const html = (older ? rows.slice(start) : rows)
+    .map((r) => {
+      const label = dateLabel(r.time);
+      const heading = label === group ? '' : '<h3>' + label + '</h3>';
+      group = label;
+      const active = selected === r.id;
+      const name = esc(r.name);
+      return (
+        heading +
+        '<div class="row ' + (active ? 'active' : '') +
+        '"><button data-act="open" aria-current="' + active + '" aria-label="' +
+        (r.favorite ? 'お気に入り、' : '') + name + '" ' +
+        (Native.desktop ? 'title="' + name + '" ' : '') +
+        'data-id="' + r.id + '">' +
+        (r.favorite ? favoriteIcon(true) : icon(r.image ? 'image' : 'chat')) +
+        '<span class="ellipsis">' + name + '</span></button>' +
+        button('options', 'more', r.name + 'の操作', r.id) +
+        '</div>'
+      );
+    })
+    .join('');
+  if (older) {
+    older.insertAdjacentHTML('beforebegin', html);
+    if (!hasMore) older.remove();
+    return;
+  }
   const focused = !sidebar.hidden && list.contains(document.activeElement)
     ? document.activeElement.dataset : null;
-  let group = '';
-  list.innerHTML =
-    rows
-      .map((r) => {
-        const label = dateLabel(r.time),
-          heading = label === group ? '' : '<h3>' + label + '</h3>';
-        group = label;
-        return (
-          heading +
-          '<div class="row ' +
-          (current() === r.id ? 'active' : '') +
-          '"><button data-act="open" aria-label="' +
-          (r.favorite ? 'お気に入り、' : '') +
-          esc(r.name) +
-          '" ' +
-          (Native.desktop ? 'title="' + esc(r.name) + '" ' : '') +
-          'data-id="' +
-          r.id +
-          '">' +
-          (r.favorite ? favoriteIcon(true) : icon(r.image ? 'image' : 'chat')) +
-          '<span class="ellipsis">' +
-          esc(r.name) +
-          '</span></button>' +
-          button('options', 'more', r.name + 'の操作', r.id) +
-          '</div>'
-        );
-      })
-      .join('') +
+  list.innerHTML = html +
     (hasMore ? button('older', '', 'さらに読み込む', '', 'line spaced') : '') +
     (!rows.length
       ? '<div class="empty">' +
@@ -716,8 +734,7 @@ function drawList() {
         '</div>'
       : '');
   list.scrollTop = historyScroll;
-  if (!sidebar.hidden) highlightChat();
-  // Paging redraws the buttons while the user is navigating with the keyboard.
+  // Restore keyboard focus when a filter or edit rebuilds the list.
   if (focused && focused.id) {
     const target = list.querySelector('[data-act="' + focused.act + '"][data-id="' + focused.id + '"]');
     (target || $('search')).focus({ preventScroll: true });
@@ -735,9 +752,10 @@ async function page(reset) {
     const out = await call('history', { start: rows.length, query, favoritesOnly });
     if (version !== revision || !$('historyList')) return;
     if (!reset) historyScroll = $('historyList').scrollTop;
-    rows = rows.concat(out.rows);
+    const start = rows.length;
+    rows.push(...out.rows);
     hasMore = out.more;
-    drawList();
+    drawList(start);
   } finally {
     if (version === revision) loading = false;
   }

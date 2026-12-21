@@ -334,7 +334,8 @@ async function main() {
     await page.evaluate(() => window.back());
     await page.waitForSelector('#startPage');
     await click('history');
-    await page.waitForSelector('#historyList .row');
+    await page.waitForSelector('#historyList .row.active [aria-current="true"]');
+    assert.equal(await page.locator('#historyList .row.active').innerText(), '会話 17');
     await click('options');
     await click('favorite');
     await page.waitForSelector('#historyList .marked');

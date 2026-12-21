@@ -105,12 +105,16 @@ fn pagination_rename_search_delete() {
         a.send(n, &format!("散歩{n}"));
         a.finish(n, "回答");
     }
-    for (start, len) in [(0, 20), (20, 20), (40, 3)] {
+    for (start, len) in [(0, 20), (20, 20), (23, 20), (40, 3)] {
         let v = a.run(json!({"op":"history","start":start}));
         assert_eq!(v["rows"].as_array().unwrap().len(), len);
-        assert_eq!(v["more"], start < 40);
+        assert_eq!(v["more"], start + 20 < 43);
         assert_eq!(v["rows"][0]["id"], id(43 - start));
     }
+    assert_eq!(
+        a.run(json!({"op":"history","start":43})),
+        json!({"rows":[], "more":false})
+    );
     a.run(json!({"op":"rename","id":id(7),"name":"新しい名前 Kyoto"}));
     let v = a.run(json!({"op":"history","query":"kyoto"}));
     assert_eq!(v["rows"].as_array().unwrap().len(), 1);
@@ -305,6 +309,7 @@ fn favorite_search_filters_before_paging_and_preserves_date_order() {
     assert_eq!(home["shortcuts"]["favorites"][2]["id"], id(42));
     let page = a.run(json!({"op":"history","favoritesOnly":true,"query":"kYOto"}));
     assert_eq!(page["rows"].as_array().unwrap().len(), 20);
+    assert_eq!(page, a.run(json!({"op":"history","favoritesOnly":true})));
     assert_eq!(page["rows"][0]["id"], id(46));
     assert_eq!(page["rows"][19]["id"], id(8));
     assert_eq!(page["more"], true);

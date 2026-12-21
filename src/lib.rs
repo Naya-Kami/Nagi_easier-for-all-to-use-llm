@@ -54,6 +54,13 @@ fn summary(chat: &Value) -> Value {
            "image":chat["image"]==true,"favorite":chat["favorite"]==true})
 }
 
+fn history_page<'a>(mut chats: impl Iterator<Item = &'a Value>) -> Value {
+    let rows = chats.by_ref().take(20).map(summary).collect();
+    let mut page = json!({"more": chats.next().is_some()});
+    page["rows"] = Value::Array(rows);
+    page
+}
+
 fn shortcuts(state: &Value) -> Value {
     let chats = list(state, "chats");
     let mut favorites = Vec::new();
@@ -160,17 +167,17 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
         "history" => {
             let start = a["start"].as_u64().unwrap_or(0) as usize;
             let q = s(a, "query").to_lowercase();
-            let mut rows: Vec<_> = list(st, "chats")
-                .iter()
-                .filter(|c| a["favoritesOnly"] != true || c["favorite"] == true)
-                .filter(|c| s(c, "name").to_lowercase().contains(&q))
-                .skip(start)
-                .take(21)
-                .map(summary)
-                .collect();
-            let more = rows.len() > 20;
-            rows.truncate(20);
-            return Ok(json!({"rows":rows,"more":more}));
+            let favorites = a["favoritesOnly"] == true;
+            let chats = list(st, "chats");
+            // Unfiltered pages can jump directly to the requested offset.
+            if !favorites && q.is_empty() {
+                return Ok(history_page(chats.iter().skip(start)));
+            }
+            let matches = chats.iter().filter(|c| {
+                (!favorites || c["favorite"] == true)
+                    && (q.is_empty() || s(c, "name").to_lowercase().contains(&q))
+            });
+            return Ok(history_page(matches.skip(start)));
         }
         "new" => st["current"] = json!(""),
         "open" => {

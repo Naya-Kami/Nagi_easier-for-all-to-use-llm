@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="1.5.7"
+VERSION="1.5.8"
 export ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/win-x86_64"
 PKG_NAME="Nagi-${VERSION}-windows-x86_64"
@@ -112,7 +112,7 @@ with open(sys.argv[1], "r", encoding="utf-8") as f:
 with open(sys.argv[2], "w", encoding="utf-8") as f:
     f.write(lic)
 
-readme = """Nagi 1.5.7 for Windows (x86_64)
+readme = """Nagi 1.5.8 for Windows (x86_64)
 
 AVX2対応のx86_64 CPUが必要です。旧版が常駐している場合は「モデル管理」→「Nagiを終了」で終了してから起動してください。
 

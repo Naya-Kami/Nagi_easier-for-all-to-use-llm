@@ -1,9 +1,24 @@
+#include "wifi/dispatch.h"
 #include "chat.h"
 
 using namespace std;
 
 #ifdef __ANDROID__
 #include <jni.h>
+#include "wifi/control.h"
+extern "C" JNIEXPORT jstring JNICALL Java_jp_nagi_chat_Inference_wifi(JNIEnv* env, jclass, jstring request) {
+    const char* raw = env->GetStringUTFChars(request, nullptr);
+    if (!raw) return nullptr;
+    try {
+        string command(raw);
+        env->ReleaseStringUTFChars(request, raw);
+        raw = nullptr;
+        return env->NewStringUTF(nagiWifiControl(command).c_str());
+    } catch (...) {
+        if (raw) env->ReleaseStringUTFChars(request, raw);
+        return env->NewStringUTF("error");
+    }
+}
 #include <new>
 #include <stdexcept>
 extern "C" JNIEXPORT jint JNICALL Java_jp_nagi_chat_Inference_chat(JNIEnv* env, jobject me,
@@ -26,7 +41,7 @@ extern "C" JNIEXPORT jint JNICALL Java_jp_nagi_chat_Inference_chat(JNIEnv* env, 
             turns.push_back(std::move(text));
             env->DeleteLocalRef(raw);
         }
-        auto prefill = env->GetMethodID(env->GetObjectClass(me), "prefill", "(II)V");
+        auto prefill = env->GetMethodID(env->GetObjectClass(me), "prefill", "(III)V");
         auto method = env->GetMethodID(env->GetObjectClass(me), "piece", "([BI)V");
         // Java appends the supplied bytes synchronously. Keep a single JNI
         // array for the job, growing it only for unusually large pieces.
@@ -46,7 +61,7 @@ extern "C" JNIEXPORT jint JNICALL Java_jp_nagi_chat_Inference_chat(JNIEnv* env, 
                 if (env->ExceptionCheck()) throw runtime_error("reply callback failed");
             },
             [&](int done, int total) {
-                env->CallVoidMethod(me, prefill, done, total);
+                env->CallVoidMethod(me, prefill, done, total, nagi_wifi_mib());
                 if (env->ExceptionCheck()) throw runtime_error("prefill callback failed");
             }, adapters,
             [&](const NagiDevice& device) {

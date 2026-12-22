@@ -404,6 +404,8 @@ final class BackgroundState {
             }
             Intent svc = new Intent(app, Inference.class)
                 .setAction(Inference.ACTION_START)
+                // Keep session keys out of the on-disk job and history.
+                .putExtra("wifiPeers", Wifi.peers)
                 .putExtra(Inference.EXTRA_ID, id)
                 .putExtra(Inference.EXTRA_CHAT_ID, chatId)
                 .putExtra(Inference.EXTRA_IS_IMAGE, isImage);

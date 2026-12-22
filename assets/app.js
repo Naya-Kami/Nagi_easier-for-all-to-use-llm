@@ -138,7 +138,7 @@ function drawHeader() {
   updatePictureShortcut(model);
   $('model').textContent = model.name;
   picker.querySelector('small').innerHTML = model.id
-    ? '<em></em>端末内で実行' +
+    ? '<em></em>' + wifiMode('端末内で実行') +
       (model.loras && model.loras.length ? ' · LoRA ' + model.loras.length + '件' : '')
     : state.chat ? '以前のモデルは未登録です' : '端末内のファイルを選択';
   input.placeholder = model.type === 'image' ? '描きたい画像を入力' : 'メッセージを入力';
@@ -372,6 +372,7 @@ async function send() {
 }
 function sheet(kind, title, content, left, back) {
   if (mode === 'hardware') stopHardware();
+  if (mode === 'wifi') stopWifiRefresh();
   $('toast').hidden = true;
   if (!mode) previousFocus = document.activeElement;
   mode = kind;
@@ -395,6 +396,7 @@ function sheet(kind, title, content, left, back) {
 function close() {
   if (locked) return;
   if (mode === 'hardware') stopHardware();
+  if (mode === 'wifi') stopWifiRefresh();
   pendingText = '';
   resetLoraNavigation();
   mode = '';
@@ -417,7 +419,7 @@ window.back = () => {
   if (mode === 'discard') { Promise.resolve(returnFromDiscard()).catch(report); return true; }
   if (managingChat()) restoreHistory();
   else if (mode === 'forget' || mode === 'renameModel') showStorage().catch(report);
-  else if (mode === 'hardware' && parkedSettings) restoreStudio();
+  else if ((mode === 'hardware' || mode === 'wifi') && parkedSettings) restoreStudio();
   else if (loraScreen()) backLora();
   else if (mode === 'storage' && panel.querySelector('[data-act="registered"]')) models();
   else if (mode === 'register' && !inMenu() && state.models.length) models();
@@ -510,7 +512,7 @@ function models() {
         ? state.models.length
           ? 'モデルを選ぶと新しい会話を開始します。登録したモデルはここで管理できます。'
           : '使いたいモデルの種類を選び、端末内のファイルを登録してください。'
-        : 'すべての推論は端末内で行います。モデルを切り替えると、切替前の会話は次の生成に使われません。') +
+        : 'Wi-Fi 分散がオフのときはこの端末で生成します。モデルを切り替えると、切替前の会話は次の生成に使われません。') +
       '</p></div>',
   );
 }
@@ -1249,11 +1251,14 @@ async function action(act, id) {
     case 'send':
       await send();
       break;
+    case 'wifi':
+      showWifi();
+      break;
     case 'hardware':
       showHardware();
       break;
     case 'close':
-      if ((loraScreen() || mode === 'hardware') && parkedSettings) return restoreStudio();
+      if ((loraScreen() || mode === 'hardware' || mode === 'wifi') && parkedSettings) return restoreStudio();
       close();
       break;
     case 'cancel':
@@ -1469,6 +1474,12 @@ call('menu')
     }
     if (Native.desktop) initDesktop();
     draw(v, false);
+    Promise.all([wifiRequest('peers'), wifiRequest('status')]).then(([peers, status]) => {
+      if (wifiPanelVersion) return;
+      wifiPeers = peers;
+      wifiSharing = status !== 'off';
+      wifiLabels();
+    }).catch(() => {});
     if (v.activeTransfer) resumeTransfer(v.activeTransfer);
     if (v.activeJob) resumeActiveJob(v.activeJob).catch(report);
   })

@@ -108,6 +108,11 @@ static void contextRetries() {
           "compact cache further to Q4_0 if Q8_0 still fails");
     check(cp.n_ctx == 2048 && cp.n_batch == 32 && !nagiReduceContextMemory(cp, true),
           "preserve requested length and stop after Q4_0");
+    for (unsigned n : {8, 2, 1}) {
+        check(nagiReduceMicrobatch(cp) && cp.n_ubatch == n && cp.n_batch == 32 && cp.n_ctx == 2048,
+              "reduce physical microbatch only");
+    }
+    check(!nagiReduceMicrobatch(cp), "single-token fallback terminates");
 }
 
 static void chat(const char* file) {

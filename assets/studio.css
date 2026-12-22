@@ -1315,3 +1315,24 @@
   color: #066b60;
   background: var(--light);
 }
+
+.hardwareLink + .hardwareLink { margin-top: 8px; }
+#wifiPanel section { margin: 14px 0; }
+#wifiPanel h3 { margin: 0 0 12px; font-size: 15px; }
+#wifiPanel label { display: block; margin: 10px 0; font-size: 13px; }
+#wifiPanel input, #wifiPanel textarea, #wifiPanel select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px;
+  margin-top: 5px;
+  background: white;
+  font-size: 14px;
+  color: inherit;
+}
+#wifiPanel textarea { max-height: none; overflow-wrap: anywhere; word-break: break-all; line-height: 1.5; display: block; }
+#wifiPanel input, #wifiPanel textarea { font-family: monospace; user-select: text; -webkit-user-select: text; }
+#wifiPanel button { width: 100%; }
+#wifiPanel[aria-busy] button { opacity: .55; pointer-events: none; }
+#wifiPeers, #wifiUsage { white-space: pre-line; font-size: 13px; color: var(--jade); overflow-wrap: anywhere; }

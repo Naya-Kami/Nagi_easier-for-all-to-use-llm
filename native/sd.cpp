@@ -1,3 +1,4 @@
+#include "wifi/dispatch.h"
 #include "image_generation.h"
 #include <jni.h>
 
@@ -51,11 +52,11 @@ extern "C" JNIEXPORT jintArray JNICALL Java_jp_nagi_chat_Inference_image(
 #endif
             return true;
         };
-        auto method = env->GetMethodID(env->GetObjectClass(me), "progress", "(II)V");
+        auto method = env->GetMethodID(env->GetObjectClass(me), "progress", "(III)V");
         if (!method) return nullptr;
         nagi_image::Result result(nullptr, sd_result_free);
         const int code = nagi_image::generate(picture, inputs, result, prepare, [&](int done, int total) {
-            if (!env->ExceptionCheck()) env->CallVoidMethod(me, method, done, total);
+            if (!env->ExceptionCheck()) env->CallVoidMethod(me, method, done, total, nagi_wifi_mib());
         });
         if (env->ExceptionCheck()) return nullptr;
         if (code) return nullptr;

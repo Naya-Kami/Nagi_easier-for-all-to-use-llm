@@ -1,4 +1,5 @@
 /target
+/desktop/target
 /build
 *.jks
 *.keystore

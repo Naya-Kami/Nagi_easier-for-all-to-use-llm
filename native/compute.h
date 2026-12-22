@@ -20,7 +20,13 @@ struct NagiDevice {
     }
 };
 
+inline bool nagiDistributed() {
+    const char* peers = std::getenv("NAGI_WIFI");
+    return peers && *peers;
+}
+
 inline const char* nagiComputeMode() {
+    if (nagiDistributed()) return "cpu";
     const char* mode = std::getenv("NAGI_COMPUTE");
     return mode ? mode : "auto";
 }

@@ -99,7 +99,7 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
     auto hostRoom = nagiRemaining(effectiveRam, hostWeightMiB);
     // A full GPU upload has no CPU blocks to repack. Only reserve room for
     // another set of weights if physical RAM can comfortably hold it.
-    bool repack = layers >= 0 && nagiCanRepack(boost, budget, modelMiB, hostRoom);
+    bool repack = !nagiDistributed() && layers >= 0 && nagiCanRepack(boost, budget, modelMiB, hostRoom);
 
     std::unique_ptr<llama_model, decltype(&llama_model_free)> model(nullptr, llama_model_free);
     // The pool must outlive the context borrowing it.
@@ -128,7 +128,7 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
         mp.use_extra_bufts = repack;
         // Keep CPU-resident weights directly in clean read-only mmap instead of
         // copying them into writable GPU host-pinned anonymous RAM buffers.
-        mp.no_host = (layers > 0) || (hostRoom && *hostRoom < 1024);
+        mp.no_host = nagiDistributed() || (layers > 0) || (hostRoom && *hostRoom < 1024);
         // Only affects tensors the architecture marks for on-demand reads.
         if (hostRoom && *hostRoom < 1024) mp.lazy_mode = LLAMA_LAZY_MODE_ON;
         model.reset(llama_model_load_from_file(file.c_str(), mp));
@@ -193,20 +193,29 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
     std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)> batch(
         llama_batch_ext_init(ctx.get()), llama_batch_ext_free);
     if (!batch) return 3;
-    auto decode = [&](const llama_token* data, int n, llama_pos pos, bool output) {
+    auto decode = [&](const llama_token* data, int n, llama_pos pos, bool output) -> int {
         llama_batch_ext_clear(batch.get());
         for (int i = 0; i < n; ++i, ++pos) {
             int idx = llama_batch_ext_add_token(batch.get(), 0, data[i]);
-            if (idx < 0 || !llama_batch_ext_set_pos(batch.get(), idx, &pos)) return false;
+            if (idx < 0 || !llama_batch_ext_set_pos(batch.get(), idx, &pos)) return -1;
         }
-        if (output && !llama_batch_ext_set_output_logits(batch.get(), n - 1, true)) return false;
-        return llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get()) == 0;
+        if (output && !llama_batch_ext_set_output_logits(batch.get(), n - 1, true)) return -1;
+        return llama_process(ctx.get(), LLAMA_PROCESS_TYPE_DECODE, batch.get());
     };
     if (progress) progress(0, tokens.size());
-    for (size_t i = 0; i < tokens.size(); i += cp.n_batch) {
-        const auto n = std::min<size_t>(cp.n_batch, tokens.size() - i);
-        if (!decode(tokens.data() + i, n, i, i + n == tokens.size())) return 3;
-        if (progress) progress(i + n, tokens.size());
+    size_t chunk = cp.n_batch;
+    for (size_t i = 0; i < tokens.size();) {
+        const auto n = std::min(chunk, tokens.size() - i);
+        const int status = decode(tokens.data() + i, n, i, i + n == tokens.size());
+        // llama_process restores the original KV state on "no slot".
+        // Other failures can leave partial state and cannot safely be replayed.
+        if (status == 1 && n > 1) {
+            chunk = n / 2;
+            continue;
+        }
+        if (status != 0) return 3;
+        i += n;
+        if (progress) progress(i, tokens.size());
     }
     std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(
         llama_sampler_chain_init(llama_sampler_chain_default_params()), llama_sampler_free);
@@ -227,7 +236,7 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
             n = llama_token_to_piece(vocab, token, piece.data(), piece.size(), 0, false);
         }
         if (n > 0) emit(piece.data(), n);
-        if (i + 1 < remaining && !decode(&token, 1, tokens.size() + i, true)) return 3;
+        if (i + 1 < remaining && decode(&token, 1, tokens.size() + i, true) != 0) return 3;
     }
     return 4;
 }

@@ -1,3 +1,4 @@
+#include "wifi/dispatch.h"
 #include "image_generation.h"
 #include "protocol.h"
 
@@ -100,7 +101,7 @@ int main(int argc, char** argv) {
                 return true;
             },
             [](int done, int total) {
-                fprintf(stdout, "S %d %d\n", done, total);
+                fprintf(stdout, "S %d %d %d\n", done, total, nagi_wifi_mib());
                 fflush(stdout);
             });
         if (code) return code;

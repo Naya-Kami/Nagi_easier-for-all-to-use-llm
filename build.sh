@@ -12,8 +12,6 @@ manifest=AndroidManifest.xml
 if [[ ${FOURB:-0} == 1 || ( ${LITE:-0} != 1 && ${BUNDLE_LEGACY_QWEN:-0} != 1 ) ]]; then
  name=Nagi-4B
  ABIS="arm64-v8a x86_64"
- manifest="$out/AndroidManifest.xml"
- sed '/<uses-sdk/i\ <uses-permission android:name="android.permission.INTERNET"/>' AndroidManifest.xml > "$manifest"
 elif [[ ${LITE:-0} == 1 ]]; then
  name=Nagi-Lite
  manifest="$out/AndroidManifest.xml"

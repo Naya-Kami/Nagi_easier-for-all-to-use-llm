@@ -43,6 +43,7 @@ function parkStudio() {
 }
 function restoreStudio() {
   if (mode === 'hardware') stopHardware();
+  if (mode === 'wifi') stopWifiRefresh();
   if (!parkedSettings) return;
   const parked = parkedSettings;
   resetLoraNavigation();
@@ -54,6 +55,7 @@ function restoreStudio() {
   panel.querySelectorAll('.loraLink').forEach((el) => (el.outerHTML = loraLink(el.dataset.id)));
   panel.focus();
   $('settingsScroll').scrollTop = parked.y;
+  wifiLabels();
 }
 function backLora() {
   if (mode !== 'lora') {

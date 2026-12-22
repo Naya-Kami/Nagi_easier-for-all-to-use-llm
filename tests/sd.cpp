@@ -149,6 +149,11 @@ int main(int argc, char** argv) {
         require(p.configure(model.get(), gen.get(), split, cpu, 512, false),
                 "tight RAM configuration with forward LoRA, flash_attn_mode=auto, conv_direct_mode=auto");
 
+        require(nagiImageQuantType({2048, 2048, 0}, 900, 0, true) == nullptr,
+                "keep read-only weights eligible for Wi-Fi placement");
+        Option compactModel(sd_ctx_opt_create(), sd_opt_free), compactGen(sd_img_gen_opt_create(), sd_opt_free);
+        require(p.configure(compactModel.get(), compactGen.get(), split, cpu, 0, false, true),
+                "CPU retry accepts 128px tiles and a single worker");
         require(nagiImageQuantType({1024, 1024, 0}, 256, 0) == nullptr,
                 "do not quantize small image models");
         require(nagiImageQuantType({2048, 2048, 0}, {}, {}) == nullptr,
@@ -166,9 +171,9 @@ int main(int argc, char** argv) {
             NagiDevice mockGpu{{dev, nullptr}, "discrete"};
             Option gm(sd_ctx_opt_create(), sd_opt_free), gg(sd_img_gen_opt_create(), sd_opt_free);
             require(p.configure(gm.get(), gg.get(), split, mockGpu, 10, false),
-                    "tight RAM GPU configuration accepts params_backend=disk");
-            require(sd_opt_set_string(gm.get(), "params_backend", "disk") == 0,
-                    "params_backend=disk option accepted");
+                    "tight RAM GPU configuration accepts params_backend=CPU");
+            require(sd_opt_set_string(gm.get(), "params_backend", "CPU") == 0,
+                    "params_backend=CPU option accepted");
             require(sd_opt_set_string(gm.get(), "wtype", "q8_0") == 0,
                     "wtype=q8_0 option accepted");
             require(sd_opt_set_string(gm.get(), "wtype", "q4_0") == 0,

@@ -23,23 +23,21 @@ inline int generate(const NagiPicture& picture, const NagiImageInputs& inputs, R
     // The engine reserves 512 MiB of GPU memory for backend scratch buffers.
     if (gpuFree && *gpuFree <= 512) device = {};
 
+    bool compactRetry = false;
     for (;;) {
         hostBudget = nagiMinimum(ram, nagiLiveAvailableMiB());
         gpuFree = nagiDeviceMiB(device, hostBudget);
-        const auto available = device.devices[0] ? nagiMinimum(hostBudget, gpuFree) : hostBudget;
+        auto available = device.devices[0] ? nagiMinimum(hostBudget, gpuFree) : hostBudget;
+        if (compactRetry) available = 0;
         const bool boost = hostBudget && (!device.devices[0] || gpuFree) && nagiPerformanceThreads();
         Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
-        if (!picture.configure(model.get(), gen.get(), inputs, device, available, boost) ||
+        if (!picture.configure(model.get(), gen.get(), inputs, device, available, boost, compactRetry) ||
             !prepare(device, model.get())) return 2;
 
-        struct Steps {
-            const Progress& progress;
-            bool sampled = false;
-        } steps{progress};
+        struct Steps { const Progress& progress; } steps{progress};
         auto update = [](const sd_generation_progress_t* info, void* data) {
             if (!info || !info->stage || std::strcmp(info->stage, "sampling")) return;
             auto& s = *static_cast<Steps*>(data);
-            if (info->completed > 0) s.sampled = true;
             s.progress(info->completed, info->total);
         };
         sd_ctx_t* raw = nullptr;
@@ -52,10 +50,11 @@ inline int generate(const NagiPicture& picture, const NagiImageInputs& inputs, R
             result.reset(output);
             if (status == SD_STATUS_OK && result && sd_result_get_image_count(output)) return 0;
         }
-        // A GPU can run out of memory when the graph is first allocated.
-        // Retry once on CPU before completing a step.
-        if (!device.devices[0] || status != SD_STATUS_OUT_OF_MEMORY || steps.sampled)
+        // No pixels have been published. Even a late OOM (e.g. VAE decode)
+        // can restart from the same seed on CPU, then with smaller tiles.
+        if (status != SD_STATUS_OUT_OF_MEMORY || compactRetry)
             return ctx ? 4 : 3;
+        compactRetry = !device.devices[0];
         result.reset();
         ctx.reset();
         device = {};

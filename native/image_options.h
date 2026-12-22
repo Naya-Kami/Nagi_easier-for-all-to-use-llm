@@ -85,8 +85,10 @@ inline NagiImageWeights nagiImageWeights(const NagiImageInputs& inputs,
 // the peak stage exceeds available memory. Already-quantized and FP8 weights
 // stay untouched (enforced by sd_no_swap.cmake).
 inline const char* nagiImageQuantType(const NagiImageWeights& winfo,
-                                      NagiMiB available, NagiMiB room) {
-    if (!available || winfo.peakPhaseMiB < 1536) return nullptr;
+                                      NagiMiB available, NagiMiB room, bool keepMapped = false) {
+    // A type conversion replaces the immutable mapping with an anonymous
+    // copy. Keep the source representation during distributed placement.
+    if (keepMapped || !available || winfo.peakPhaseMiB < 1536) return nullptr;
     if (winfo.peakPhaseMiB > *available * 2) return "q4_0";
     if (winfo.peakPhaseMiB > *available || (room && *room < 512)) return "q8_0";
     return nullptr;
@@ -115,7 +117,8 @@ struct NagiPicture {
 
     bool configure(sd_opt_t* model, sd_opt_t* gen, const NagiImageInputs& inputs,
                    const NagiDevice& device = {},
-                   NagiMiB available = nagiAvailableMiB(), bool boost = false) const {
+                   NagiMiB available = nagiAvailableMiB(), bool boost = false,
+                   bool compactRetry = false) const {
         if (!gen || !bindImageInputs(model, inputs) || width < 256 || width > 1024 || height < 256 ||
             height > 1024 || steps < 1 || steps > 100 || clipSkip < 0 || clipSkip > 2 ||
             seed < 0 || !std::isfinite(cfg) || cfg < 1 || cfg > 15) return false;
@@ -130,24 +133,24 @@ struct NagiPicture {
         const auto winfo = nagiImageWeights(inputs, adapters);
         const auto room = nagiRemaining(available, winfo.totalMiB);
         const bool multiPhaseTight = available && winfo.totalMiB > *available;
-        const bool tight = (room && *room < 1024) || multiPhaseTight;
-        const char* wtype = nagiImageQuantType(winfo, available, room);
-        // Vulkan cannot zero-copy mmap; under tight RAM stream GPU weight blocks
-        // directly from the model file instead of overflowing into writable host RAM.
-        const bool diskParams = (device.devices[0] != nullptr) && tight;
+        const bool tight = nagiDistributed() || (room && *room < 1024) || multiPhaseTight;
+        const char* wtype = nagiImageQuantType(winfo, available, room, nagiDistributed() && !compactRetry);
+        // Keep the original model mmap eligible for CPU access. Never select
+        // the engine's disk parameter backend as a low-memory fallback.
+        const bool hostParams = device.devices[0] && tight;
         int w = aligned(width), h = aligned(height);
         // Avoid materializing full attention matrices, im2col scratch buffers,
         // and full-size VAE buffers whenever supported by the backend.
         const bool large = w * h > 512 * 512;
-        const bool vaeTile = large || (tight && (w > 256 || h > 256));
-        const int tileW = tileSize(w, room, large && boost);
-        const int tileH = tileSize(h, room, large && boost);
+        const bool vaeTile = compactRetry || large || (tight && (w > 256 || h > 256));
+        const int tileW = compactRetry ? 128 : tileSize(w, room, large && boost);
+        const int tileH = compactRetry ? 128 : tileSize(h, room, large && boost);
         // Pin computation to the selected device, and let the engine run even
         // when RAM is tight while minimizing avoidable memory overhead.
         return !(sd_opt_set_string(model, "backend", device.backend()) ||
-                 (diskParams && sd_opt_set_string(model, "params_backend", "disk")) ||
+                 (hostParams && sd_opt_set_string(model, "params_backend", "CPU")) ||
                  (wtype && sd_opt_set_string(model, "wtype", wtype)) ||
-                 sd_opt_set_int(model, "n_threads", nagiThreads()) ||
+                 sd_opt_set_int(model, "n_threads", compactRetry ? 1 : nagiThreads()) ||
                  sd_opt_set_bool(model, "enable_mmap", true) ||
                  sd_opt_set_bool(model, "run_once", true) ||
                  sd_opt_set_int(model, "conditioning_cache_size", 0) ||

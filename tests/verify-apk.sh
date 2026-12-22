@@ -30,7 +30,7 @@ for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
    grep -Fq "=\"jp.nagi.chat.$service\"" <<< "$manifest"
   done
  fi
- for asset in assets/{index.html,app.js,images.js,transfers.js,hardware.js,studio.js,lora.js,style.css,studio.css,images.css,nagi.webp,licenses.txt}; do
+ for asset in assets/{index.html,app.js,images.js,transfers.js,wifi.js,hardware.js,studio.js,lora.js,style.css,studio.css,images.css,nagi.webp,licenses.txt}; do
   unzip -p "$apk" "$asset" | cmp "$asset" -
  done
  abis="arm64-v8a x86_64 armeabi-v7a x86"
@@ -38,10 +38,8 @@ for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
  actual_perms=$(aapt dump permissions "$apk" | grep '^uses-permission:' | sort || true)
  if [[ $name == Nagi-4B ]]; then
   abis="arm64-v8a x86_64"
-  expected_perms=$(printf '%s\n%s\n' "uses-permission: name='android.permission.INTERNET'" "$bg_perms" | sort)
- else
-  expected_perms=$(printf '%s\n' "$bg_perms" | sort)
  fi
+ expected_perms=$(printf '%s\n%s\n' "uses-permission: name='android.permission.INTERNET'" "$bg_perms" | sort)
  test "$actual_perms" = "$expected_perms"
  actual_abis=$(unzip -Z1 "$apk" | awk -F/ '/^lib\/[^/]+\/.*\.so$/ {print $2}' | sort -u)
  test "$actual_abis" = "$(printf '%s\n' $abis | sort)"
@@ -74,6 +72,7 @@ for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
   done
   llvm-nm -D "$path/libnagi.so" | grep ' T Java_jp_nagi_chat_Main_core$'
   llvm-nm -D "$path/libnagi.so" | grep ' T Java_jp_nagi_chat_Main_probeImage$'
+  llvm-nm -D "$path/libnagi_llama.so" | grep ' T Java_jp_nagi_chat_Inference_wifi$'
   llvm-nm -D "$path/libnagi_llama.so" | grep ' T Java_jp_nagi_chat_Inference_chat$'
   if [[ $abi == arm64-v8a || $abi == x86_64 ]]; then
    llvm-nm -D "$path/libnagi_sd.so" | grep ' T Java_jp_nagi_chat_Inference_image$'

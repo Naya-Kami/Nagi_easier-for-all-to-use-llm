@@ -23,6 +23,8 @@ public final class Inference extends Service {
     static final String EXTRA_CHAT_ID = "chatId";
     static final String EXTRA_IS_IMAGE = "isImage";
 
+    static native String wifi(String command);
+    private String wifiPeers = "";
     private native int chat(String path, byte[][] turns, int budget,
         String[] paths, float[] weights);
     private native int[] image(String[] bindings, byte[] prompt, byte[] negative, int width,
@@ -110,6 +112,8 @@ public final class Inference extends Service {
             finishAndExit(5, "生成を開始できませんでした。");
             return START_NOT_STICKY;
         }
+        String peers = intent.getStringExtra("wifiPeers");
+        wifiPeers = peers == null ? "" : peers;
         startWorker(jobId, cid == null ? jobId : cid, img, payload);
         return START_NOT_STICKY;
     }
@@ -299,18 +303,22 @@ public final class Inference extends Service {
         }
     }
 
-    private void prefill(int done, int total) {
-        if (done == total)
-            notifyUi(1, "返答を生成中");
-        else
-            notifyUi(1, total > 128 ? "入力を処理中　" + done + " / " + total : "入力を処理中");
+    private static String wifiProgress(int mib) {
+        return mib > 0 ? " · 分散 " + mib + " MiB" : mib == 0 ? " · この端末" : "";
     }
 
-    private void progress(int done, int total) {
+    private void prefill(int done, int total, int mib) {
+        if (done == total)
+            notifyUi(1, "返答を生成中" + wifiProgress(mib));
+        else
+            notifyUi(1, (total > 128 ? "入力を処理中　" + done + " / " + total : "入力を処理中") + wifiProgress(mib));
+    }
+
+    private void progress(int done, int total, int mib) {
         if (total <= 0) return;
         // Sampling finishes before the VAE decodes and the PNG is saved.
         String stage = done >= total ? "画像を仕上げ中" : "画像を生成中";
-        notifyUi(1, stage + "　" + done + " / " + total);
+        notifyUi(1, stage + "　" + done + " / " + total + wifiProgress(mib));
     }
 
     private File model(String modelId) throws IOException {
@@ -369,7 +377,8 @@ public final class Inference extends Service {
     // The service process exits after one job, so both native engines can read
     // the same preference without keeping state in the activity.
     private void loadEngine(String library, JSONObject job) throws android.system.ErrnoException {
-        String mode = job.optString("compute", "auto");
+        android.system.Os.setenv("NAGI_WIFI", wifiPeers, true);
+        String mode = wifiPeers.isEmpty() ? job.optString("compute", "auto") : "cpu";
         android.system.Os.setenv("NAGI_COMPUTE", mode, true);
         if (!"cpu".equals(mode) && HardwareInfo.supportsVulkan(this)) {
             try {

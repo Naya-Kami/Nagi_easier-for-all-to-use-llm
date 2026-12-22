@@ -131,7 +131,7 @@ public final class Main extends Activity {
     void refreshKeepScreen() {
         runOnUiThread(() -> {
             if (isDestroyed() || isFinishing()) return;
-            if (BackgroundState.isBusy() || BackgroundState.isTransferActive()) {
+            if (Wifi.sharing || BackgroundState.isBusy() || BackgroundState.isTransferActive()) {
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             } else {
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -200,6 +200,7 @@ public final class Main extends Activity {
     protected void onDestroy() {
         // Do NOT cancel active inference or transfers: foreground services keep
         // them running in the background across Activity recreation/destruction.
+        Wifi.close();
         BackgroundState.detach(this);
         web.removeJavascriptInterface("Native");
         web.destroy();
@@ -226,6 +227,15 @@ public final class Main extends Activity {
         try {
             JSONObject a = new JSONObject(raw);
             String op = a.getString("op");
+            if ("wifi".equals(op)) {
+                String command = a.getString("command");
+                Wifi.queue.execute(() -> {
+                    String value = Wifi.handle(command);
+                    refreshKeepScreen();
+                    respond(n, "{\"value\":" + quote(value) + "}");
+                });
+                return;
+            }
             if ("hardware".equals(op)) {
                 new Thread(() -> respond(n, HardwareInfo.models(this)), "NagiHardware").start();
                 return;

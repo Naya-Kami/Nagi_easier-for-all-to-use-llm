@@ -49,8 +49,28 @@ async function main() {
       console.error(e);
       errors.push(e);
     });
+    const pairCode = '192.168.0.9/' + 'ab'.repeat(16);
+    let sharing = 'off', peers = '', wifiConnected = false, holdStatus = false, pendingStatus;
     await page.exposeFunction('bridge', async (n, raw) => {
       const a = JSON.parse(raw);
+      if (a.op === 'wifi') {
+        let value = 'error';
+        if (a.command === 'interfaces') value = wifiConnected ? 'ips 192.168.0.8' : 'ips';
+        if (a.command === 'status') {
+          value = sharing;
+          if (holdStatus) {
+            pendingStatus = [n, value];
+            return;
+          }
+        }
+        if (a.command === 'peers') value = peers;
+        if (a.command === 'start 192.168.0.8 256') value = sharing = pairCode + ' 256 0 0 0';
+        if (a.command === 'stop') value = sharing = 'off';
+        if (a.command === 'add ' + pairCode) value = peers = '192.168.0.9';
+        if (a.command === 'clear') value = peers = '';
+        await page.evaluate(([n, value]) => window.receive(n, JSON.stringify({ value })), [n, value]);
+        return;
+      }
       if (a.op === 'hardware' || a.op === 'memory') {
         if (a.op === 'hardware') modelReads++;
         else memoryReads++;
@@ -183,6 +203,34 @@ async function main() {
     await layouts('settings');
     assert.equal(memoryReads, 0);
     await page.check('#compute input[value="cpu"]');
+    await click('wifi');
+    await wait('wifi');
+    await page.waitForFunction(() => document.getElementById('wifiIp').options.length === 1);
+    assert.equal(await page.isDisabled('#wifiStart'), true);
+    wifiConnected = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.click('#wifiStart');
+    await page.waitForSelector('#wifiCode');
+    assert.equal(await page.inputValue('#wifiCode'), pairCode);
+    await layouts('wifi');
+    // An older status response arriving late must not undo the stop.
+    holdStatus = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.click('#wifiStop');
+    await page.waitForSelector('#wifiStart');
+    holdStatus = false;
+    assert.ok(pendingStatus);
+    await page.evaluate(([n, value]) => window.receive(n, JSON.stringify({ value })), pendingStatus);
+    assert.equal(await page.isVisible('#wifiCode'), false);
+    await page.fill('#wifiInput', pairCode);
+    await page.click('#wifiAdd');
+    await page.waitForSelector('#wifiClear');
+    assert.match(await page.textContent('#wifiPeers'), /192\.168\.0\.9/);
+    await page.click('#wifiClear');
+    await page.waitForSelector('#wifiClear', { state: 'hidden' });
+    await back();
+    await wait('settings');
+    assert.equal(await page.isChecked('#highPerformance'), true);
     await click('hardware');
     await wait('hardware');
     await page.waitForFunction(() => document.getElementById('ramUsed').textContent === '5.00');

@@ -86,6 +86,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <string>17</string>
   <key>LSMinimumSystemVersion</key>
   <string>12.0</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Wi-Fi 分散で指定した端末とモデルの重みと計算を分担します。</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>

@@ -94,6 +94,7 @@ pub struct AppState {
     pub hub: SseHub,
     pub sleep: platform::SleepInhibitor,
 
+    wifi: Mutex<crate::wifi::Wifi>,
     single_pick: Mutex<Option<SinglePick>>,
     image_slots: Mutex<HashMap<String, ImageSelection>>,
 
@@ -117,6 +118,7 @@ impl AppState {
             disk_lock: Mutex::new(()),
             hub: SseHub::new(),
             sleep: platform::SleepInhibitor::new(),
+            wifi: Mutex::default(),
             single_pick: Mutex::new(None),
             image_slots: Mutex::new(HashMap::new()),
             transfer_active: AtomicBool::new(false),
@@ -186,6 +188,7 @@ impl AppState {
     pub fn shutdown(&self) {
         self.cancel_transfer();
         self.cancel_inference();
+        *self.wifi.lock().unwrap() = Default::default();
         self.sleep.clear();
     }
 
@@ -365,6 +368,11 @@ impl AppState {
             .ok_or_else(|| "操作を完了できませんでした。".to_string())?
             .to_string();
 
+        if op == "wifi" {
+            let command = a["command"].as_str().unwrap_or_default();
+            let value = self.wifi.lock().unwrap().request(&self.exe_dir, command)?;
+            return Ok(json!({"value": value}));
+        }
         if op == "hardware" {
             return Ok(hardware::models(&self.exe_dir));
         }
@@ -583,7 +591,9 @@ impl AppState {
                     let _g = self.disk_lock.lock().unwrap();
                     self.call_core(a)?
                 };
-                if let Some(job) = out.get("job").cloned() {
+                if let Some(mut job) = out.get("job").cloned() {
+                    // The session keys go only to this worker, never into the saved job or UI response.
+                    job["wifi"] = json!(self.wifi.lock().unwrap().config());
                     if self
                         .inference_running
                         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)

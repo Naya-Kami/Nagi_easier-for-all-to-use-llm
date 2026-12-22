@@ -6,6 +6,7 @@ mod inference;
 mod inspect;
 mod platform;
 mod state;
+mod wifi;
 
 use state::AppState;
 use std::collections::HashMap;
@@ -26,6 +27,7 @@ fn embedded_asset(name: &str) -> Option<(&'static str, &'static [u8])> {
         "app.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/app.js"))),
         "images.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/images.js"))),
         "transfers.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/transfers.js"))),
+        "wifi.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/wifi.js"))),
         "hardware.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/hardware.js"))),
         "studio.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/studio.js"))),
         "lora.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/lora.js"))),

@@ -91,7 +91,8 @@ fn worker_command(path: &Path, mode: &str, job: &Value) -> Command {
     let available = crate::hardware::inference_available()
         .map(|bytes| (bytes >> 20).to_string())
         .unwrap_or_default();
-    cmd.env("NAGI_COMPUTE", mode)
+    cmd.env("NAGI_WIFI", job["wifi"].as_str().unwrap_or(""))
+        .env("NAGI_COMPUTE", mode)
         .env("NAGI_CPU_THREADS", threads.to_string())
         .env("NAGI_PERFORMANCE_THREADS", boost.to_string())
         .env("NAGI_AVAILABLE_MIB", available)
@@ -99,6 +100,14 @@ fn worker_command(path: &Path, mode: &str, job: &Value) -> Command {
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     cmd
+}
+
+fn wifi_progress(value: Option<&str>) -> String {
+    match value.and_then(|s| s.parse::<i32>().ok()) {
+        Some(n) if n > 0 => format!(" · 分散 {n} MiB"),
+        Some(0) => " · この端末".into(),
+        _ => String::new(),
+    }
 }
 
 fn device_status(line: &str) -> Option<&'static str> {
@@ -191,7 +200,11 @@ pub fn run_job<S, D>(
         on_done(&raw);
     };
 
-    let mode = job["compute"].as_str().unwrap_or("auto");
+    let mode = if job["wifi"].as_str().unwrap_or("").is_empty() {
+        job["compute"].as_str().unwrap_or("auto")
+    } else {
+        "cpu"
+    };
     let model_id = job["model"].as_str().unwrap_or("");
     let model_file = data_dir.join(format!("{model_id}.model"));
     if !is_image && !model_file.is_file() {
@@ -369,7 +382,8 @@ pub fn run_job<S, D>(
                                 } else {
                                     "画像を生成中"
                                 };
-                                on_stream(entry_id, 1, &format!("{stage}　{d} / {t}"));
+                                let wifi = wifi_progress(nums.next());
+                                on_stream(entry_id, 1, &format!("{stage}　{d} / {t}{wifi}"));
                             }
                         }
                     }
@@ -476,7 +490,8 @@ pub fn run_job<S, D>(
                         } else {
                             "入力を処理中".to_string()
                         };
-                        on_stream(entry_id, 1, &msg);
+                        let wifi = wifi_progress(nums.next());
+                        on_stream(entry_id, 1, &format!("{msg}{wifi}"));
                     }
                 }
             } else if let Some(len_s) = trimmed.strip_prefix("T ") {
@@ -537,6 +552,14 @@ pub fn run_job<S, D>(
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
+    #[test]
+    fn wifi_status_reports_only_the_worker_confirmed_capacity() {
+        assert_eq!(super::wifi_progress(None), "");
+        assert_eq!(super::wifi_progress(Some("-1")), "");
+        assert_eq!(super::wifi_progress(Some("0")), " · この端末");
+        assert_eq!(super::wifi_progress(Some("43")), " · 分散 43 MiB");
+    }
+
     use super::*;
     use std::fs;
     use std::os::unix::fs::PermissionsExt;

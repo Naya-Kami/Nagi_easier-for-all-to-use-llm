@@ -1,4 +1,6 @@
+#include "wifi/dispatch.h"
 #include "chat.h"
+#include "wifi/control.h"
 #include "protocol.h"
 
 using namespace std;
@@ -9,6 +11,12 @@ int main(int argc, char** argv) {
         return nagiProbeGpu();
     }
     nagiBinaryStdio();
+    if (argc == 2 && !std::strcmp(argv[1], "--wifi")) {
+        string line;
+        while (getline(cin, line)) cout << nagiWifiControl(line) << endl;
+        nagiWifiControl("stop");
+        return 0;
+    }
     vector<NagiJobField> fields;
     if (!readJobFields(cin, fields)) return 1;
     string modelPath;
@@ -43,7 +51,7 @@ int main(int argc, char** argv) {
                 fflush(stdout);
             },
             [](int done, int total) {
-                fprintf(stdout, "P %d %d\n", done, total);
+                fprintf(stdout, "P %d %d %d\n", done, total, nagi_wifi_mib());
                 fflush(stdout);
             },
             adapters, nagiReportDevice);

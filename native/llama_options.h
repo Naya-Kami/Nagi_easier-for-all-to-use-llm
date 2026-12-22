@@ -161,6 +161,14 @@ inline bool nagiReduceContextMemory(llama_context_params& cp, bool allowCompactC
     return false;
 }
 
+// After the ordinary retries, shrink the physical microbatch down to one
+// token. Keep logical prompt chunks, context length and reply budget intact.
+inline bool nagiReduceMicrobatch(llama_context_params& cp) {
+    if (cp.n_ubatch <= 1) return false;
+    cp.n_ubatch = cp.n_ubatch > 8 ? 8 : cp.n_ubatch > 2 ? 2 : 1;
+    return true;
+}
+
 inline llama_context* nagiCreateContext(llama_model* model, llama_context_params& cp,
                                         size_t tokens, unsigned budget, NagiMiB room,
                                         bool boost, bool allowCompactCache = false,
@@ -174,6 +182,7 @@ inline llama_context* nagiCreateContext(llama_model* model, llama_context_params
     // Single-sequence chat never needs full-context storage for SWA layers.
     cp.swa_full = false;
     cp.n_batch = cp.n_ubatch = nagiPromptBatch(tokens, room, boost);
+    if (room && *room < 128) cp.n_ubatch = std::min(cp.n_ubatch, 8u);
     if (proactiveCompactCache && room &&
         cp.type_k == GGML_TYPE_F16 && cp.type_v == GGML_TYPE_F16) {
         if (*room < 384) {
@@ -194,9 +203,22 @@ inline llama_context* nagiCreateContext(llama_model* model, llama_context_params
             }
         }
     }
+    const auto original = cp;
     do {
         if (auto* ctx = llama_init_from_model(model, cp)) return ctx;
         // Available memory can change between the estimate and allocation.
     } while (nagiReduceContextMemory(cp, allowCompactCache));
+    // Quantized caches can be unsupported. Also retry the original type.
+    while (nagiReduceMicrobatch(cp)) {
+        auto small = cp;
+        small.type_k = original.type_k;
+        small.type_v = original.type_v;
+        do {
+            if (auto* ctx = llama_init_from_model(model, small)) {
+                cp = small;
+                return ctx;
+            }
+        } while (nagiReduceContextMemory(small, allowCompactCache));
+    }
     return nullptr;
 }

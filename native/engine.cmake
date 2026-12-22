@@ -38,11 +38,25 @@ nagi_patch_source(ggml-cpu "${ENGINES}/${ENGINE}/ggml/src/ggml-cpu/ggml-cpu.c" n
         }
     }]=])
 
+set(backend_src "${ENGINES}/${ENGINE}/ggml/src/ggml-backend.cpp")
+nagi_patch_source(ggml-base "${backend_src}" nagi-ggml-backend.cpp
+  [=[#include "ggml-backend.h"]=]
+  [=[#include "resident.h"
+#include "ggml-backend.h"]=])
+set(backend_copy "${CMAKE_CURRENT_BINARY_DIR}/nagi-ggml-backend.cpp")
+target_include_directories(ggml-base PRIVATE "${CMAKE_CURRENT_LIST_DIR}" "${ENGINES}/${ENGINE}/ggml/src")
+file(READ "${backend_copy}" backend)
+string(REPLACE "    ggml_aligned_free(buffer->context, buffer->size);"
+  "    nagi_resident::unpin(buffer->context);\n    ggml_aligned_free(buffer->context, buffer->size);" backend "${backend}")
+string(REPLACE "    return ggml_backend_buffer_init(buft, ggml_backend_cpu_buffer_i, data, size);"
+  "    nagi_resident::pin(data, size);\n    return ggml_backend_buffer_init(buft, ggml_backend_cpu_buffer_i, data, size);" backend "${backend}")
+file(CONFIGURE OUTPUT "${backend_copy}" CONTENT "${backend}" @ONLY)
+
 if(GGML_AVAILABLE_BACKENDS STREQUAL "ggml-cpu")
   # ggml otherwise reserves space for 30 cross-device inputs per graph
   # node. A CPU-only worker has no device boundaries. Keep a nonzero
   # initial capacity for the scheduler's growable lists.
-  set_property(SOURCE "${ENGINES}/${ENGINE}/ggml/src/ggml-backend.cpp"
+  set_property(SOURCE "${backend_copy}"
     TARGET_DIRECTORY ggml-base APPEND PROPERTY COMPILE_DEFINITIONS GGML_SCHED_MAX_SPLIT_INPUTS=1)
 endif()
 
@@ -52,3 +66,4 @@ if(ENGINE STREQUAL "sd")
 elseif(ENGINE STREQUAL "llama")
   include("${CMAKE_CURRENT_LIST_DIR}/llama_no_swap.cmake")
 endif()
+include("${CMAKE_CURRENT_LIST_DIR}/wifi.cmake")

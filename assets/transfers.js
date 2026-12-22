@@ -59,7 +59,7 @@ function fourSetup(error) {
     (error ? '<p class="transferError" role="alert">' + esc(error) + '</p>' : '') +
     (low ? '<p class="transferError" role="alert">あと' + missingSpace(needed - info.free) +
       '以上の空きが必要です。</p>' + button('storage', 'layers', 'モデル管理を開く', '', 'line')
-      : '<p class="hint">' + note + ' 会話は端末内で処理します。</p>') + ram +
+      : '<p class="hint">' + note + ' Wi-Fi 分散がオフのときはこの端末で処理します。</p>') + ram +
     '<button class="primary" data-act="getFour"' + (low ? ' disabled' : '') + '>' + icon(done ? 'check' : 'save') +
     title + '</button>' + button('addChat','folder','手元のGGUFを登録','','line') +
     (partial ? button('discardFour','trash','一時データを削除','','discardLink') : '') + '</div>');

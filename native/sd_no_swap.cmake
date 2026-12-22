@@ -1,7 +1,13 @@
-# Clamp stable-diffusion.cpp's available_host_memory() to Linux cgroup v2
-# limits so residency management evicts idle weight blocks and skips optional
-# prefetch accurately without refusing allocations.
+# Memory and SSD-swap suppression patches for stable-diffusion.cpp.
 # Applied to build-local copies so the downloaded engine sources stay untouched.
+# 1. Clamp available_host_memory() to Linux cgroup v2 limits so eviction/prefetch
+#    accounting is accurate without refusing allocations.
+# 2. Give Windows Vulkan the same 1 GiB WDDM safety margin as CUDA, and clamp
+#    integrated GPU free_bytes to live host RAM to trigger segmented compute
+#    and block eviction before spilling into shared RAM / pagefile.sys.
+# 3. Never inflate or re-quantize already-compact weights when wtype is set.
+# 4. Evict clean model file pages on Windows (VirtualUnlock) and avoid eager
+#    read-ahead on Linux (POSIX_FADV_RANDOM when dontneed is set).
 
 set(sd_mem_budget "${ENGINES}/sd/src/weights/memory_budget.cpp")
 nagi_patch_source(stable-diffusion "${sd_mem_budget}" nagi-sd-memory-budget.cpp
@@ -140,5 +146,81 @@ if(EXISTS "${sd_mem_copy}")
     message(WARNING "Unknown memory_budget.cpp available_host_memory(). Check sd_no_swap customization.")
   else()
     file(CONFIGURE OUTPUT "${sd_mem_copy}" CONTENT "${sd_mem_body2}" @ONLY)
+  endif()
+endif()
+
+# Patch A: Windows Vulkan WDDM safety margin + integrated GPU host-RAM clamping.
+set(sd_cap_src "${ENGINES}/sd/src/weights/residency_capacity.cpp")
+nagi_patch_source(stable-diffusion "${sd_cap_src}" nagi-sd-residency-capacity.cpp
+[=[        if (sd_backend_is(request.compute_backend, "CUDA"))
+            demand.safety_margin = 1024ULL * 1024ULL * 1024ULL;]=]
+[=[        if (sd_backend_is(request.compute_backend, "CUDA") || sd_backend_is(request.compute_backend, "Vulkan"))
+            demand.safety_margin = 1024ULL * 1024ULL * 1024ULL;]=])
+
+set(sd_cap_copy "${CMAKE_CURRENT_BINARY_DIR}/nagi-sd-residency-capacity.cpp")
+if(EXISTS "${sd_cap_copy}")
+  file(READ "${sd_cap_copy}" sd_cap_body)
+  set(sd_cap_igpu_orig [=[            item.integrated = ggml_backend_dev_type(device) == GGML_BACKEND_DEVICE_TYPE_IGPU;]=])
+  set(sd_cap_igpu_new [=[            item.integrated = ggml_backend_dev_type(device) == GGML_BACKEND_DEVICE_TYPE_IGPU;
+            if (item.integrated) {
+                const auto host_free = available_host_memory().available_bytes();
+                if (host_free >= 0) {
+                    item.free_bytes = std::min<size_t>(item.free_bytes, static_cast<size_t>(host_free));
+                }
+            }]=])
+  string(REPLACE "${sd_cap_igpu_orig}" "${sd_cap_igpu_new}" sd_cap_body2 "${sd_cap_body}")
+  if(sd_cap_body2 STREQUAL sd_cap_body)
+    message(WARNING "Unknown residency_capacity.cpp item.integrated line. Check sd_no_swap customization.")
+  else()
+    file(CONFIGURE OUTPUT "${sd_cap_copy}" CONTENT "${sd_cap_body2}" @ONLY)
+  endif()
+endif()
+
+# Patch B: Never inflate or re-quantize already-compact weights when wtype is set.
+set(sd_loader_src "${ENGINES}/sd/src/model_loader.cpp")
+nagi_patch_source(stable-diffusion "${sd_loader_src}" nagi-sd-model-loader.cpp
+[=[    if (tensor_storage.is_int8_tensorwise || tensor_storage.w4_convrot_kind != 0 ||
+        ends_with(name, ".weight_codebook") || ends_with(name, ".weight_s_channel") || ends_with(name, ".weight_s_rel")) {
+        return false;
+    }]=]
+[=[    if (tensor_storage.is_int8_tensorwise || tensor_storage.w4_convrot_kind != 0 ||
+        ends_with(name, ".weight_codebook") || ends_with(name, ".weight_s_channel") || ends_with(name, ".weight_s_rel")) {
+        return false;
+    }
+    // Never inflate or re-quantize already-compact weights (quantized or FP8).
+    if (ggml_is_quantized(tensor_storage.type) || tensor_storage.is_f8_e4m3 || tensor_storage.is_f8_e5m2) {
+        return false;
+    }
+    if (type != GGML_TYPE_COUNT &&
+        ggml_type_size(tensor_storage.type) * ggml_blck_size(type) <=
+        ggml_type_size(type) * ggml_blck_size(tensor_storage.type)) {
+        return false;
+    }]=])
+
+# Patch C: Windows VirtualUnlock on unmap + Linux POSIX_FADV_RANDOM under dontneed.
+set(sd_util_src "${ENGINES}/sd/src/core/util.cpp")
+nagi_patch_source(stable-diffusion "${sd_util_src}" nagi-sd-util.cpp
+[=[    ~MmapWrapperImpl() override {
+        UnmapViewOfFile(data_);]=]
+[=[    ~MmapWrapperImpl() override {
+        VirtualUnlock(data_, size_);
+        UnmapViewOfFile(data_);]=])
+
+set(sd_util_copy "${CMAKE_CURRENT_BINARY_DIR}/nagi-sd-util.cpp")
+if(EXISTS "${sd_util_copy}")
+  file(READ "${sd_util_copy}" sd_util_body)
+  set(sd_util_fadv_orig [=[    if (cfg_flags.sequential) {
+        posix_fadvise(file_descriptor, 0, 0, POSIX_FADV_SEQUENTIAL);
+    }]=])
+  set(sd_util_fadv_new [=[    if (cfg_flags.sequential) {
+        posix_fadvise(file_descriptor, 0, 0, POSIX_FADV_SEQUENTIAL);
+    } else if (cfg_flags.dontneed) {
+        posix_fadvise(file_descriptor, 0, 0, POSIX_FADV_RANDOM);
+    }]=])
+  string(REPLACE "${sd_util_fadv_orig}" "${sd_util_fadv_new}" sd_util_body2 "${sd_util_body}")
+  if(sd_util_body2 STREQUAL sd_util_body)
+    message(WARNING "Unknown util.cpp POSIX_FADV_SEQUENTIAL block. Check sd_no_swap customization.")
+  else()
+    file(CONFIGURE OUTPUT "${sd_util_copy}" CONTENT "${sd_util_body2}" @ONLY)
   endif()
 endif()

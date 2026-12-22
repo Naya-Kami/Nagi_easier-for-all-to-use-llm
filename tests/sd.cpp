@@ -149,6 +149,32 @@ int main(int argc, char** argv) {
         require(p.configure(model.get(), gen.get(), split, cpu, 512, false),
                 "tight RAM configuration with forward LoRA, flash_attn_mode=auto, conv_direct_mode=auto");
 
+        require(nagiImageQuantType({1024, 1024, 0}, 256, 0) == nullptr,
+                "do not quantize small image models");
+        require(nagiImageQuantType({2048, 2048, 0}, {}, {}) == nullptr,
+                "do not quantize when available memory is unknown");
+        require(nagiImageQuantType({2048, 2048, 0}, 4096, 2048) == nullptr,
+                "do not quantize when memory headroom is ample");
+        require(std::strcmp(nagiImageQuantType({2048, 2048, 0}, 2048, 256), "q8_0") == 0,
+                "use q8_0 when room is below 512 MiB");
+        require(std::strcmp(nagiImageQuantType({2048, 2048, 0}, 1500, 0), "q8_0") == 0,
+                "use q8_0 when peak stage exceeds available RAM");
+        require(std::strcmp(nagiImageQuantType({2048, 2048, 0}, 900, 0), "q4_0") == 0,
+                "use q4_0 when peak stage exceeds 2x available RAM");
+
+        if (auto dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) {
+            NagiDevice mockGpu{{dev, nullptr}, "discrete"};
+            Option gm(sd_ctx_opt_create(), sd_opt_free), gg(sd_img_gen_opt_create(), sd_opt_free);
+            require(p.configure(gm.get(), gg.get(), split, mockGpu, 10, false),
+                    "tight RAM GPU configuration accepts params_backend=disk");
+            require(sd_opt_set_string(gm.get(), "params_backend", "disk") == 0,
+                    "params_backend=disk option accepted");
+            require(sd_opt_set_string(gm.get(), "wtype", "q8_0") == 0,
+                    "wtype=q8_0 option accepted");
+            require(sd_opt_set_string(gm.get(), "wtype", "q4_0") == 0,
+                    "wtype=q4_0 option accepted");
+        }
+
         std::error_code ec;
         fs::remove_all(dir, ec);
     }

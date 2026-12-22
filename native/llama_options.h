@@ -72,10 +72,28 @@ inline int nagiFittingLayers(const gguf_context* meta, uint64_t budgetBytes) {
 }
 
 inline NagiGpuPlan nagiGpuPlan(const std::string& path, uint64_t modelMiB, uint64_t loraMiB,
-                               NagiMiB freeMiB) {
+                               NagiMiB freeMiB, bool integrated = false) {
     if (!freeMiB) return {-1, 0, false}; // No driver estimate: retain the usual GPU attempt.
-    // Leave room for the context, compute buffers and driver allocations.
-    const uint64_t reserve = std::max<uint64_t>(512, *freeMiB / 8);
+    // Leave room for KV cache, compute buffers and driver/WDDM overhead so
+    // dedicated VRAM does not spill into shared system RAM or pagefile.sys.
+    uint64_t reserve = 0;
+    if (integrated) {
+#ifdef __APPLE__
+        reserve = std::max<uint64_t>(768, *freeMiB / 5);
+#else
+        reserve = std::max<uint64_t>(1024, *freeMiB / 4);
+        // Non-Apple integrated Vulkan copies weights into writable shared RAM;
+        // prefer read-only mmap on CPU when headroom is too tight.
+        if (*freeMiB <= reserve + 512) return {0, 0, false};
+#endif
+    } else {
+#ifdef _WIN32
+        constexpr uint64_t minReserve = 1024;
+#else
+        constexpr uint64_t minReserve = 768;
+#endif
+        reserve = std::max<uint64_t>(minReserve, *freeMiB / 5);
+    }
     if (*freeMiB <= reserve || *freeMiB - reserve <= loraMiB) return {0, 0, false};
     const uint64_t budget = *freeMiB - reserve - loraMiB;
     if (modelMiB && modelMiB <= budget) return {-1, 0, false};
@@ -88,8 +106,8 @@ inline NagiGpuPlan nagiGpuPlan(const std::string& path, uint64_t modelMiB, uint6
 }
 
 inline int nagiGpuLayers(const std::string& path, uint64_t modelMiB, uint64_t loraMiB,
-                         NagiMiB freeMiB) {
-    return nagiGpuPlan(path, modelMiB, loraMiB, freeMiB).layers;
+                         NagiMiB freeMiB, bool integrated = false) {
+    return nagiGpuPlan(path, modelMiB, loraMiB, freeMiB, integrated).layers;
 }
 
 // Compute the host-RAM weight footprint in MiB as a sizing hint. Integrated GPUs
@@ -156,13 +174,24 @@ inline llama_context* nagiCreateContext(llama_model* model, llama_context_params
     // Single-sequence chat never needs full-context storage for SWA layers.
     cp.swa_full = false;
     cp.n_batch = cp.n_ubatch = nagiPromptBatch(tokens, room, boost);
-    if (proactiveCompactCache && room && *room < 1024 &&
+    if (proactiveCompactCache && room &&
         cp.type_k == GGML_TYPE_F16 && cp.type_v == GGML_TYPE_F16) {
-        auto compact = cp;
-        compact.type_k = compact.type_v = GGML_TYPE_Q8_0;
-        if (auto* ctx = llama_init_from_model(model, compact)) {
-            cp = compact;
-            return ctx;
+        if (*room < 384) {
+            for (ggml_type kv : {GGML_TYPE_Q4_0, GGML_TYPE_Q8_0}) {
+                auto compact = cp;
+                compact.type_k = compact.type_v = kv;
+                if (auto* ctx = llama_init_from_model(model, compact)) {
+                    cp = compact;
+                    return ctx;
+                }
+            }
+        } else if (*room < 1024) {
+            auto compact = cp;
+            compact.type_k = compact.type_v = GGML_TYPE_Q8_0;
+            if (auto* ctx = llama_init_from_model(model, compact)) {
+                cp = compact;
+                return ctx;
+            }
         }
     }
     do {

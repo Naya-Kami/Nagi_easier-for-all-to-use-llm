@@ -81,6 +81,17 @@ inline NagiImageWeights nagiImageWeights(const NagiImageInputs& inputs,
     return out;
 }
 
+// Automatically compress oversized F32/F16/BF16 image weights on load when
+// the peak stage exceeds available memory. Already-quantized and FP8 weights
+// stay untouched (enforced by sd_no_swap.cmake).
+inline const char* nagiImageQuantType(const NagiImageWeights& winfo,
+                                      NagiMiB available, NagiMiB room) {
+    if (!available || winfo.peakPhaseMiB < 1536) return nullptr;
+    if (winfo.peakPhaseMiB > *available * 2) return "q4_0";
+    if (winfo.peakPhaseMiB > *available || (room && *room < 512)) return "q8_0";
+    return nullptr;
+}
+
 // stable-diffusion.cpp aligns dimensions to each architecture's multiple
 // (up to 64 for UNet models). Round up to 64, then take a centered crop.
 struct NagiPicture {
@@ -120,6 +131,10 @@ struct NagiPicture {
         const auto room = nagiRemaining(available, winfo.totalMiB);
         const bool multiPhaseTight = available && winfo.totalMiB > *available;
         const bool tight = (room && *room < 1024) || multiPhaseTight;
+        const char* wtype = nagiImageQuantType(winfo, available, room);
+        // Vulkan cannot zero-copy mmap; under tight RAM stream GPU weight blocks
+        // directly from the model file instead of overflowing into writable host RAM.
+        const bool diskParams = (device.devices[0] != nullptr) && tight;
         int w = aligned(width), h = aligned(height);
         // Avoid materializing full attention matrices, im2col scratch buffers,
         // and full-size VAE buffers whenever supported by the backend.
@@ -130,6 +145,8 @@ struct NagiPicture {
         // Pin computation to the selected device, and let the engine run even
         // when RAM is tight while minimizing avoidable memory overhead.
         return !(sd_opt_set_string(model, "backend", device.backend()) ||
+                 (diskParams && sd_opt_set_string(model, "params_backend", "disk")) ||
+                 (wtype && sd_opt_set_string(model, "wtype", wtype)) ||
                  sd_opt_set_int(model, "n_threads", nagiThreads()) ||
                  sd_opt_set_bool(model, "enable_mmap", true) ||
                  sd_opt_set_bool(model, "run_once", true) ||

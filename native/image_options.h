@@ -81,26 +81,6 @@ inline NagiImageWeights nagiImageWeights(const NagiImageInputs& inputs,
     return out;
 }
 
-// Check whether the largest single stage can stay in physical RAM (+ discrete
-// VRAM when a dedicated GPU is selected) without thrashing or swapping to SSD.
-inline bool nagiImageFitsPhysicalMemory(const NagiImageWeights& weights,
-                                        const NagiDevice& device,
-                                        NagiMiB safeRam,
-                                        NagiMiB gpuFree) {
-    if (!safeRam || weights.peakPhaseMiB == 0) return true;
-    const uint64_t minWork = std::min<uint64_t>(256, std::max<uint64_t>(64, weights.peakPhaseMiB / 8));
-    if (device.devices[0] && std::strcmp(device.kind, "discrete") == 0) {
-        const uint64_t minHost = std::min<uint64_t>(192, minWork);
-        if (*safeRam < minHost) return false;
-        if (!gpuFree) return true;
-        const uint64_t usableVram = *gpuFree > 512 ? *gpuFree - 512 : 0;
-        const uint64_t totalCap = usableVram > UINT64_MAX - *safeRam ? UINT64_MAX : *safeRam + usableVram;
-        return weights.peakPhaseMiB + minWork <= totalCap;
-    }
-    const uint64_t capacity = (device.devices[0] && gpuFree) ? std::min(*safeRam, *gpuFree) : *safeRam;
-    return weights.peakPhaseMiB + minWork <= capacity;
-}
-
 // stable-diffusion.cpp aligns dimensions to each architecture's multiple
 // (up to 64 for UNet models). Round up to 64, then take a centered crop.
 struct NagiPicture {
@@ -124,8 +104,7 @@ struct NagiPicture {
 
     bool configure(sd_opt_t* model, sd_opt_t* gen, const NagiImageInputs& inputs,
                    const NagiDevice& device = {},
-                   NagiMiB available = nagiAvailableMiB(), bool boost = false,
-                   NagiMiB safeRam = {}, NagiMiB gpuFree = {}) const {
+                   NagiMiB available = nagiAvailableMiB(), bool boost = false) const {
         if (!gen || !bindImageInputs(model, inputs) || width < 256 || width > 1024 || height < 256 ||
             height > 1024 || steps < 1 || steps > 100 || clipSkip < 0 || clipSkip > 2 ||
             seed < 0 || !std::isfinite(cfg) || cfg < 1 || cfg > 15) return false;
@@ -138,43 +117,28 @@ struct NagiPicture {
         }
         if (!loras.empty() && sd_opt_set_loras(gen,"loras",loras.data(),loras.size())) return false;
         const auto winfo = nagiImageWeights(inputs, adapters);
-        const auto effectiveAvail = nagiMinimum(available, safeRam);
-        const auto room = nagiRemaining(effectiveAvail, winfo.totalMiB);
-        const bool multiPhaseTight = safeRam && winfo.totalMiB > *safeRam;
+        const auto room = nagiRemaining(available, winfo.totalMiB);
+        const bool multiPhaseTight = available && winfo.totalMiB > *available;
         const bool tight = (room && *room < 1024) || multiPhaseTight;
         int w = aligned(width), h = aligned(height);
-        // Avoid materializing the full attention matrix and full-size VAE for
-        // larger canvases or whenever physical RAM is tight.
+        // Avoid materializing full attention matrices, im2col scratch buffers,
+        // and full-size VAE buffers whenever supported by the backend.
         const bool large = w * h > 512 * 512;
-        const bool flashAttn = large || tight;
         const bool vaeTile = large || (tight && (w > 256 || h > 256));
         const int tileW = tileSize(w, room, large && boost);
         const int tileH = tileSize(h, room, large && boost);
-        std::string maxRamStr;
-        if (safeRam && *safeRam > 0) {
-            const uint64_t capMiB = *safeRam > 512 ? *safeRam - 256 : std::max<uint64_t>(1, (*safeRam * 3) / 4);
-            maxRamStr = nagiFormatGiB(capMiB);
-        }
-        std::string maxVramStr;
-        if (device.devices[0] && std::strcmp(device.kind, "integrated") == 0 && safeRam && *safeRam > 0) {
-            const uint64_t unifiedMiB = gpuFree ? std::min(*gpuFree, *safeRam) : *safeRam;
-            if (unifiedMiB > 0) {
-                const uint64_t capMiB = unifiedMiB > 512 ? unifiedMiB - 256 : std::max<uint64_t>(1, (unifiedMiB * 3) / 4);
-                maxVramStr = nagiFormatGiB(capMiB);
-            }
-        }
-        // Pin computation to the selected device, but allow the engine to
-        // manage weight placement within physical RAM. Each worker generates one image.
+        // Pin computation to the selected device, and let the engine run even
+        // when RAM is tight while minimizing avoidable memory overhead.
         return !(sd_opt_set_string(model, "backend", device.backend()) ||
                  sd_opt_set_int(model, "n_threads", nagiThreads()) ||
                  sd_opt_set_bool(model, "enable_mmap", true) ||
                  sd_opt_set_bool(model, "run_once", true) ||
                  sd_opt_set_int(model, "conditioning_cache_size", 0) ||
-                 (!maxRamStr.empty() && sd_opt_set_string(model, "max_ram", maxRamStr.c_str())) ||
-                 (!maxVramStr.empty() && sd_opt_set_string(model, "max_vram", maxVramStr.c_str())) ||
+                 sd_opt_set_string(model, "flash_attn_mode", "auto") ||
+                 sd_opt_set_string(model, "conv_direct_mode", "auto") ||
+                 (tight && !loras.empty() && sd_opt_set_string(model, "lora_apply_mode", "forward")) ||
                  (tight && sd_opt_set_bool(model, "disable_prefetch", true)) ||
                  (tight && sd_opt_set_bool(model, "batched_cfg", false)) ||
-                 (flashAttn && sd_opt_set_bool(model, "diffusion_flash_attn", true)) ||
                  (vaeTile && sd_opt_set_bool(gen, "vae_tiling.enabled", true)) ||
                  (tileW && sd_opt_set_int(gen, "vae_tiling.tile_size_w", tileW)) ||
                  (tileH && sd_opt_set_int(gen, "vae_tiling.tile_size_h", tileH)) ||

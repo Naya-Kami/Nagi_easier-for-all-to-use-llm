@@ -76,33 +76,6 @@ static void placement() {
     const auto all = nagiPlanFittingLayers(planMeta.get(), 4096);
     check(all.layers == 3 && all.knownCpuBytes && all.cpuBytes == 256,
           "full GPU offload leaves only untied embeddings on CPU");
-    check(nagiChatFitsPhysicalRam(2048, 2500), "model fits in safe physical RAM");
-    check(!nagiChatFitsPhysicalRam(2048, 2000), "model larger than safe physical RAM refused");
-    check(nagiChatFitsPhysicalRam(0, 0), "unknown zero file size not rejected");
-
-    // Pre-flight refusal (exit code 6) when NAGI_RAM_LIMIT_MIB is below a real file's size.
-    const auto tiny = std::filesystem::temp_directory_path() / "nagi-noswap-chat-test.gguf";
-    {
-        std::ofstream out(tiny, std::ios::binary);
-        std::string payload(2 * nagiMiB, '\0');
-        out.write(payload.data(), static_cast<std::streamsize>(payload.size()));
-    }
-#ifdef _WIN32
-    _putenv_s("NAGI_COMPUTE", "cpu");
-    _putenv_s("NAGI_RAM_LIMIT_MIB", "1");
-#else
-    setenv("NAGI_COMPUTE", "cpu", 1);
-    setenv("NAGI_RAM_LIMIT_MIB", "1", 1);
-#endif
-    check(nagi_chat::generate(tiny.string(), {"hello"}, 64, [](const char*, int) {}) == 6,
-          "refuse chat model before loading when physical RAM limit is too small");
-#ifdef _WIN32
-    _putenv_s("NAGI_RAM_LIMIT_MIB", "");
-#else
-    unsetenv("NAGI_RAM_LIMIT_MIB");
-#endif
-    std::error_code ec;
-    std::filesystem::remove(tiny, ec);
     std::puts("GGUF placement, adapter and CPU memory budgets OK");
 }
 
@@ -117,9 +90,11 @@ static void contextRetries() {
     }
     check(!nagiReduceContextMemory(cp, false), "prefer normal CPU cache after GPU failure");
     check(nagiReduceContextMemory(cp, true) && cp.type_k == GGML_TYPE_Q8_0 && cp.type_v == GGML_TYPE_Q8_0,
-          "compact cache on final CPU attempt");
+          "compact cache to Q8_0 on CPU allocation failure");
+    check(nagiReduceContextMemory(cp, true) && cp.type_k == GGML_TYPE_Q4_0 && cp.type_v == GGML_TYPE_Q4_0,
+          "compact cache further to Q4_0 if Q8_0 still fails");
     check(cp.n_ctx == 2048 && cp.n_batch == 32 && !nagiReduceContextMemory(cp, true),
-          "preserve requested length and retry only once");
+          "preserve requested length and stop after Q4_0");
 }
 
 static void chat(const char* file) {

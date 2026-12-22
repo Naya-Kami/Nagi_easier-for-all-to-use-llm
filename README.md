@@ -1,28 +1,28 @@
 # Nagi-easier-for-all-to-use
 
-**Nagi 1.5.8**（Android / Windows / Linux / macOS）
+**Nagi 1.5.8.1**（Android / Windows / Linux / macOS）
 
-v1.5.8では、OSや他アプリのスワップには触れず、Nagiの推論ワーカーだけを物理メモリ（RAM）とVRAMの範囲内で最大限動作させてSSDへのスワップを抑止するようにしました。
+v1.5.8.1では、メモリ不足が見込まれても事前拒否や自動中断で止めず、`llama.cpp`・`stable-diffusion.cpp` の処理自体を改善（`no_host` による読み取り専用 `mmap` 維持、Windows/Linux/macOS での全量先読み抑止、段階的 `Q8_0`/`Q4_0` KV キャッシュ圧縮、全モジュールでの Flash Attention／直接畳み込み自動活用、LoRA の `forward` 適用による mmap コピーオンライト防止、完了ステージのページキャッシュ解放）して SSD スワップへの書き込みを最小限に抑えながら動作を続けられるようにしました。
 
 「生成設定」では、端末で検出したCPU・GPUを機種名の一覧から選べます。迷ったときは「自動で選ぶ」のまま使えます。端末の性能を引き出したいときは「性能を優先」をオンにしてください。
 
 Android 9以降の端末（API 28）およびデスクトップ環境を対象にしたオフラインのチャット・画像生成アプリです。4B版・デスクトップ版は初回モデル取得用にインターネット通信を行いますが、会話と画像生成は端末上で実行し、入力や履歴を外部に送信しません。写真や端末全体へのアクセス許可も不要です。（llmなどはhuggingfaceやgithubからダウンロードしてください）
 
-## 公開版のダウンロード（v1.5.8）
+## 公開版のダウンロード（v1.5.8.1）
 
 [ダウンロードページ](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/)では、お使いの端末向けのファイルを先頭に表示します。
 
 | OS | 配布ファイル | 使い方 |
 | --- | --- | --- |
-| **Android** | [4B版](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/016534c327cf8e557f3d415a9dd5fae381cc24ab/downloads/v1.5.8/android/Nagi-4B-1.5.8.apk) / [Lite版](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/016534c327cf8e557f3d415a9dd5fae381cc24ab/downloads/v1.5.8/android/Nagi-Lite-1.5.8.apk) | 署名済み・16 KBページ対応（CPU＋Vulkan） |
-| **Windows** (x86_64) | [Nagi-1.5.8-windows-x86_64.zip](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/016534c327cf8e557f3d415a9dd5fae381cc24ab/downloads/v1.5.8/windows/Nagi-1.5.8-windows-x86_64.zip) | フォルダ全体を展開して `Nagi.exe` を開く（CPU＋Vulkan） |
-| **Linux** (x86_64) | [Nagi-1.5.8-linux-x86_64.tar.gz](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/016534c327cf8e557f3d415a9dd5fae381cc24ab/downloads/v1.5.8/linux/Nagi-1.5.8-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（CPU＋Vulkan・`./install-desktop.sh` でメニュー登録） |
-| **macOS** (Apple Silicon / Intel) | [Nagi-1.5.8-macos-source.tar.gz](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/016534c327cf8e557f3d415a9dd5fae381cc24ab/downloads/v1.5.8/macos/Nagi-1.5.8-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.8/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
+| **Android** | [4B版](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1435919b23e013d8fb6cfed10398a3ba13e53cef/downloads/v1.5.8.1/android/Nagi-4B-1.5.8.1.apk) / [Lite版](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1435919b23e013d8fb6cfed10398a3ba13e53cef/downloads/v1.5.8.1/android/Nagi-Lite-1.5.8.1.apk) | 署名済み・16 KBページ対応（CPU＋Vulkan） |
+| **Windows** (x86_64) | [Nagi-1.5.8.1-windows-x86_64.zip](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1435919b23e013d8fb6cfed10398a3ba13e53cef/downloads/v1.5.8.1/windows/Nagi-1.5.8.1-windows-x86_64.zip) | フォルダ全体を展開して `Nagi.exe` を開く（CPU＋Vulkan） |
+| **Linux** (x86_64) | [Nagi-1.5.8.1-linux-x86_64.tar.gz](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1435919b23e013d8fb6cfed10398a3ba13e53cef/downloads/v1.5.8.1/linux/Nagi-1.5.8.1-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（CPU＋Vulkan・`./install-desktop.sh` でメニュー登録） |
+| **macOS** (Apple Silicon / Intel) | [Nagi-1.5.8.1-macos-source.tar.gz](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1435919b23e013d8fb6cfed10398a3ba13e53cef/downloads/v1.5.8.1/macos/Nagi-1.5.8.1-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.8.1/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
 
 - Windows・Linuxの配布版にはAVX2に対応したx86_64 CPUが必要です。Linux版はglibc 2.39以降と、GLIBCXX_3.4.32に対応するlibstdc++が必要です。
 - デスクトップ版の更新時は、旧版の「モデル管理」→「Nagiを終了」で常駐を終了してから新しいフォルダのアプリを起動してください。
 - デスクトップ版の保存先: Windows `%LOCALAPPDATA%\Nagi` / Linux `~/.local/share/nagi` / macOS `~/Library/Application Support/Nagi`（実行ファイルと同じフォルダに `data` フォルダを置くとポータブル保存になります）。
-- 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.8/SHA256SUMS.txt) またはダウンロードページで確認できます。
+- 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.8.1/SHA256SUMS.txt) またはダウンロードページで確認できます。
 
 ## Android 版のインストールと使い方
 
@@ -74,19 +74,20 @@ Android 9以降の端末（API 28）およびデスクトップ環境を対象�
 - macOSではMetalが公開するシステム既定のGPUを使います。Apple Siliconは内蔵GPU扱いです。既定以外のGPUを直接指定することはできません。
 - 自動選択で同種のGPUが複数ある場合は最初の1台を選びます。GPUを選んでも一部の計算はCPUで行います。ドライバーの問題などで生成に失敗する場合は、CPUを選んで試してください。
 
-### 自動でメモリ使用量を抑える仕組み（v1.5.7）
+### 自動でメモリ使用量とSSDスワップ圧を抑える仕組み
 
 「性能を優先」がオフでも、生成のたびに端末の空きメモリと、モデル本体・追加部品・LoRAの容量を確認します。AndroidではOSが必要とする予備のメモリを差し引きます。Linuxではアプリに設定されたメモリ上限（cgroup v2）も考慮します。LinuxとAndroidでプロセスの仮想メモリに上限がある場合は、その残りも確認します。設定の変更やモデルの再登録は不要です。
 
-- チャットでは、会話履歴を含む入力と返答に必要な分だけ作業領域を確保します。単一会話向けにスライディングウィンドウ層のキャッシュを最小化し、メモリに余裕が少ないときは入力を32～64トークンずつに分けて処理します。空き物理メモリが少ない場合は、OSスワップへ逃がす前にKVキャッシュの8ビット圧縮も先行適用します。
-- チャットでGPUの空き容量が少ないときは、GGUFに記録された層ごとの大きさからGPUに載せる範囲とCPUに残る容量を見積もります。残りの層はCPUにまとめて任せ、機器間のデータ転送を抑えます。GPUでモデルの読み込みや作業領域の確保に失敗した場合は、CPUの物理メモリに収まる場合のみ返答を始める前にCPUで再試行します。
-- CPUで入力の処理単位を小さくしても通常の作業領域を確保できない場合、対応モデルでは、その返答に使う一時キャッシュ（KVキャッシュ）を16ビットから8ビットにして再試行します。返答内容が変わることがあります。モデルファイルや返答の長さの設定は変更しません。
-- 画像生成では、使い終えた部品を順に解放し、複数ファイル構成のモデルでも同時に必要な段階分だけを物理メモリ（専用GPU使用時はVRAMとの合計）に収めます。メモリに余裕が少ないときは重みの先読み・同時CFG処理を抑え、Flash AttentionとVAEタイル処理を有効にして物理メモリ内に収めます。最初のステップを終える前にGPUのメモリ不足を検知すると、CPUの物理メモリに収まる場合のみCPUで再試行します。指定した画像サイズやステップ数は変わりません。
-- **SSD／ストレージへのスワップ抑止（自動）**: OS や他アプリのスワップ機能自体は変更せず、Nagi の推論処理だけを物理メモリ（RAM）と GPU の VRAM で収まる範囲で最大限動作させます。設定の切り替えは不要です。Windows では推論ワーカーのプライベートメモリ上限を OS のジョブオブジェクトで物理メモリ内に制限し、Linux・macOS・Windows・Android では生成開始前の判定に加えて、実行中も Nagi のワーカー自身のメモリ使用量とスワップを監視して、物理メモリを超えて SSD へ逃げる前に自動で生成を中断します。
+- **強制中断なしで完走を優先**: OSや他アプリのスワップ機能自体は変更せず、メモリ不足が見込まれても事前拒否・厳格なRAM上限・スワップ監視による自動中断は行いません（設定不要）。代わりに、推論エンジン側のメモリ処理を改善して書き込みと一時メモリ増大を抑えます。
+- チャットでは、会話履歴を含む入力と返答に必要な分だけ作業領域を確保します。単一会話向けにスライディングウィンドウ層のキャッシュとシーケンス数（`n_seq_max = 1`）を最小化し、空きメモリが少ないときは入力を32～64トークンずつに分けて処理します。
+- チャットで部分GPUオフロード時や空きメモリが少ないときは、`no_host` と `mmap` を組み合わせてCPU側の重みを読み取り専用のまま直接参照し、書き込み可能な匿名RAMコピーやSSDスワップへの書き出しを防ぎます。また、Linux・Windows・macOSのいずれでも空きRAMがモデル容量の2倍を下回るときは、読み込み時の全ファイル先読み（`MAP_POPULATE` / `POSIX_MADV_WILLNEED` / `PrefetchVirtualMemory`）をスキップします。
+- チャットで空きメモリが少ないときは、対応モデルでKVキャッシュの8ビット圧縮（`Q8_0`）を先行適用し（未対応時は自動で `F16` に戻ります）、CPUで確保に失敗した場合は処理単位を下げたうえで `Q8_0` → `Q4_0` へ段階的に圧縮して再試行します。返答内容が変わることがありますが、モデルファイルや返答の長さの設定は変更しません。
+- 画像生成では、`enable_mmap` と `run_once` で使い終えた部品を順に解放し、Linuxでは完了ステージのページキャッシュも即時解放（`SD_MMAP_FLAGS=dontneed`）します。拡散モデルだけでなくテキストエンコーダやVAEも含めて `flash_attn_mode=auto` と `conv_direct_mode=auto` を有効にし、注意行列や `im2col` の一時バッファを抑えます。
+- 画像生成でメモリに余裕が少ないときは、重みの先読み・同時CFG処理を抑え、VAEタイル処理を有効にします。さらにLoRA併用時は `lora_apply_mode=forward` を選んでベースモデルの `mmap` ページを書き換えないようにし、コピーオンライトによる匿名RAM・SSDスワップ増大を防ぎます。最初のステップを終える前にGPUのメモリ不足を検知すると、CPUで再試行します。指定した画像サイズやステップ数は変わりません。
 - CPUで並列計算をするとき、他のスレッドを待つ時間が長引いた場合は、待機中のスレッドがCPUを譲ります。別のアプリもCPUを使っているときの処理の遅れを抑えます。
 - PCとAndroidのarm64版では、行列計算にCPUのベクトル演算を使います。Windows・Linuxのx86_64版では、対応するCPUでAVX-512とVNNIを利用し、従来のAVX2対応CPUでも動作します。Androidのarm64版では、対応端末で量子化モデルの内積や行列計算に専用命令（Dot Product）を使います。計算の順序や機器により、同じ設定やシードでも結果が変わることがあります。
 
-空き容量は生成中にも変化します。物理メモリに収まらないモデルや解像度を選んだ場合は、SSDの消耗を防ぐためスワップを使わずに生成を中断します。
+空き容量は生成中にも変化しますが、上記の処理最適化によりメモリ圧とSSDスワップ書き込みを抑えながら生成を進めます。
 
 ### 性能を優先（初期設定はオフ）
 
@@ -239,7 +240,7 @@ unset APK_7Z UNSIGNED
 
 ```bash
 for edition in 4B Lite; do
-  file="Nagi-$edition-1.5.8"
+  file="Nagi-$edition-1.5.8.1"
   zipalign -c -P 16 4 "$file-unsigned.apk" || exit 1
   apksigner sign --ks "$KEYSTORE" --out "$file.apk" "$file-unsigned.apk" || exit 1
   apksigner verify --verbose --print-certs "$file.apk" || exit 1
@@ -248,7 +249,7 @@ done
 
 署名するとファイルのSHA-256が変わります。公開時は署名後のファイルからチェックサムを作成してください。
 
-v1.5.8の配布ファイルは [gh-pages-assets](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages-assets/downloads/v1.5.8) にあります。[gh-pages](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages) の `index.html` はファイルのあるコミットを指定しています。署名済み版を公開する際は、リンク先のコミットとファイル名、署名に関する説明、`downloads/v1.5.8/SHA256SUMS.txt` を合わせて更新してください。
+v1.5.8.1の配布ファイルは [gh-pages-assets](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages-assets/downloads/v1.5.8.1) にあります。[gh-pages](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages) の `index.html` はファイルのあるコミットを指定しています。署名済み版を公開する際は、リンク先のコミットとファイル名、署名に関する説明、`downloads/v1.5.8.1/SHA256SUMS.txt` を合わせて更新してください。
 
 ## 検証
 

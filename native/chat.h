@@ -80,12 +80,9 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
                     const Report& report = {}) {
     llama_log_set([](ggml_log_level, const char*, void*) {}, nullptr);
     llama_backend_init();
-    const auto initial = nagiSampleMemory();
-    NagiMemoryGuard guard;
-    guard.init(initial);
-    auto safeRam = nagiNoSwapRamMiB(initial);
+    auto availRam = nagiLiveAvailableMiB();
     const auto ram = nagiAvailableMiB();
-    const auto effectiveRam = nagiMinimum(ram, safeRam);
+    const auto effectiveRam = nagiMinimum(ram, availRam);
     const auto modelMiB = nagiFileMiB(file);
     uint64_t loraMiB = 0;
     for (const auto& a : adapters) loraMiB += nagiFileMiB(a.first);
@@ -95,14 +92,11 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
     auto plan = device.devices[0] ? nagiGpuPlan(file, modelMiB, loraMiB, gpuFree) : NagiGpuPlan{};
     int layers = plan.layers;
     if (!layers) device = {};
-    uint64_t hostWeightMiB = nagiChatHostWeightMiB(file, modelMiB, loraMiB, device, plan, safeRam);
-    if (!nagiChatFitsPhysicalRam(hostWeightMiB, safeRam)) return 6;
+    uint64_t hostWeightMiB = nagiChatHostWeightMiB(file, modelMiB, loraMiB, device, plan, effectiveRam);
     auto hostRoom = nagiRemaining(effectiveRam, hostWeightMiB);
     // A full GPU upload has no CPU blocks to repack. Only reserve room for
-    // another set of weights if physical RAM can comfortably hold it without swap.
-    bool repack = layers >= 0 &&
-                  nagiCanRepack(boost, budget, modelMiB,
-                                nagiMinimum(hostRoom, nagiRemaining(safeRam, hostWeightMiB)));
+    // another set of weights if physical RAM can comfortably hold it.
+    bool repack = layers >= 0 && nagiCanRepack(boost, budget, modelMiB, hostRoom);
 
     std::unique_ptr<llama_model, decltype(&llama_model_free)> model(nullptr, llama_model_free);
     // The pool must outlive the context borrowing it.
@@ -110,14 +104,6 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
     std::unique_ptr<llama_context, decltype(&llama_free)> ctx(nullptr, llama_free);
     std::vector<llama_token> tokens;
     auto cp = llama_context_default_params();
-    auto loadProgress = [](float, void* data) -> bool {
-        return !static_cast<NagiMemoryGuard*>(data)->poll(100);
-    };
-    auto decodeAbort = [](void* data) -> bool {
-        return static_cast<NagiMemoryGuard*>(data)->poll(100);
-    };
-    cp.abort_callback = decodeAbort;
-    cp.abort_callback_data = &guard;
     // With partial placement, moving individual operations from CPU layers
     // back to the GPU fragments prefill and stages the weights there again.
     if (layers > 0) cp.op_offload = false;
@@ -128,12 +114,12 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
         mp.n_gpu_layers = layers;
         mp.load_mode = LLAMA_LOAD_MODE_MMAP;
         mp.use_extra_bufts = repack;
-        mp.progress_callback = loadProgress;
-        mp.progress_callback_user_data = &guard;
+        // Keep CPU-resident weights directly in clean read-only mmap instead of
+        // copying them into writable GPU host-pinned anonymous RAM buffers.
+        mp.no_host = (layers > 0) || (hostRoom && *hostRoom < 1024);
         // Only affects tensors the architecture marks for on-demand reads.
         if (hostRoom && *hostRoom < 1024) mp.lazy_mode = LLAMA_LAZY_MODE_ON;
         model.reset(llama_model_load_from_file(file.c_str(), mp));
-        if (guard.aborted() || guard.poll(0)) return 6;
         if (model) {
             const int limit = std::min(2048, llama_model_n_ctx_train(model.get()));
             int code = tokenize(model.get(), turns, budget, limit, tokens);
@@ -146,28 +132,23 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
                 room = nagiMinimum(room, nagiGpuRoom(gpuFree, after, modelMiB, loraMiB, layers));
                 if (!after || !gpuFree || layers > 0) largeBatch = false;
             }
-            const bool lastCpuAttempt = !device.devices[0] && !repack && !llama_model_is_recurrent(model.get());
+            const bool nonRecurrent = !llama_model_is_recurrent(model.get());
+            const bool lastCpuAttempt = !device.devices[0] && !repack && nonRecurrent;
             ctx.reset(nagiCreateContext(model.get(), cp, tokens.size(), budget, room, largeBatch,
-                                        lastCpuAttempt, lastCpuAttempt));
-            if (guard.aborted() || guard.poll(0)) return 6;
+                                        lastCpuAttempt, nonRecurrent));
             if (ctx) break;
         }
-        // Retry initialization once with file-backed CPU weights only if host
-        // physical RAM can hold the model without spilling into OS swap.
-        // Release this attempt before trying again, never replay a reply.
-        if (!device.devices[0] && !repack) return guard.aborted() ? 6 : (model ? 3 : 1);
+        // Retry initialization once with file-backed CPU weights. Never replay a partial reply.
+        if (!device.devices[0] && !repack) return model ? 3 : 1;
         model.reset();
-        safeRam = nagiNoSwapRamMiB();
+        availRam = nagiLiveAvailableMiB();
         hostWeightMiB = modelMiB + loraMiB;
-        if (!nagiChatFitsPhysicalRam(hostWeightMiB, safeRam)) return 6;
-        hostRoom = nagiRemaining(nagiMinimum(ram, safeRam), hostWeightMiB);
+        hostRoom = nagiRemaining(nagiMinimum(ram, availRam), hostWeightMiB);
         const bool changedDevice = device.devices[0] != nullptr;
         device = {};
         layers = 0;
         repack = false;
         cp = llama_context_default_params();
-        cp.abort_callback = decodeAbort;
-        cp.abort_callback_data = &guard;
         if (changedDevice && report) report(device);
     }
     const auto* vocab = llama_model_get_vocab(model.get());
@@ -176,7 +157,6 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
     std::vector<float> scales;
     for (const auto& a : adapters) {
         auto* lora = llama_adapter_lora_init(model.get(), a.first.c_str());
-        if (guard.aborted() || guard.poll(0)) return 6;
         if (!lora) return 5;
         loaded.push_back(lora);
         scales.push_back(a.second);
@@ -200,7 +180,7 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
     // only populate the cache and never need a vocabulary projection.
     std::unique_ptr<llama_batch_ext, decltype(&llama_batch_ext_free)> batch(
         llama_batch_ext_init(ctx.get()), llama_batch_ext_free);
-    if (!batch) return guard.aborted() ? 6 : 3;
+    if (!batch) return 3;
     auto decode = [&](const llama_token* data, int n, llama_pos pos, bool output) {
         llama_batch_ext_clear(batch.get());
         for (int i = 0; i < n; ++i, ++pos) {
@@ -212,10 +192,8 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
     };
     if (progress) progress(0, tokens.size());
     for (size_t i = 0; i < tokens.size(); i += cp.n_batch) {
-        if (guard.poll(100)) return 6;
         const auto n = std::min<size_t>(cp.n_batch, tokens.size() - i);
-        if (!decode(tokens.data() + i, n, i, i + n == tokens.size()))
-            return guard.aborted() || guard.poll(0) ? 6 : 3;
+        if (!decode(tokens.data() + i, n, i, i + n == tokens.size())) return 3;
         if (progress) progress(i + n, tokens.size());
     }
     std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(
@@ -229,7 +207,6 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
     std::vector<char> piece(512);
     const int remaining = std::min<int>(budget, cp.n_ctx - tokens.size());
     for (int i = 0; i < remaining; ++i) {
-        if (guard.poll(100)) return 6;
         auto token = llama_sampler_sample(sampler.get(), ctx.get(), -1);
         if (llama_vocab_is_eog(vocab, token)) return 0;
         int n = llama_token_to_piece(vocab, token, piece.data(), piece.size(), 0, false);
@@ -238,8 +215,7 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
             n = llama_token_to_piece(vocab, token, piece.data(), piece.size(), 0, false);
         }
         if (n > 0) emit(piece.data(), n);
-        if (i + 1 < remaining && !decode(&token, 1, tokens.size() + i, true))
-            return guard.aborted() || guard.poll(0) ? 6 : 3;
+        if (i + 1 < remaining && !decode(&token, 1, tokens.size() + i, true)) return 3;
     }
     return 4;
 }

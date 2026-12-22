@@ -58,7 +58,6 @@ extern "C" JNIEXPORT jintArray JNICALL Java_jp_nagi_chat_Inference_image(
             if (!env->ExceptionCheck()) env->CallVoidMethod(me, method, done, total);
         });
         if (env->ExceptionCheck()) return nullptr;
-        if (code == 6) return env->NewIntArray(0);
         if (code) return nullptr;
         auto pixels = picture.pixels(sd_result_get_image(result.get(), 0));
         if (!pixels.data) return nullptr;

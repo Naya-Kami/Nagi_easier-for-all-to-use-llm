@@ -8,21 +8,21 @@ v1.5.8では、OSや他アプリのスワップには触れず、Nagiの推論�
 
 Android 9以降の端末（API 28）およびデスクトップ環境を対象にしたオフラインのチャット・画像生成アプリです。4B版・デスクトップ版は初回モデル取得用にインターネット通信を行いますが、会話と画像生成は端末上で実行し、入力や履歴を外部に送信しません。写真や端末全体へのアクセス許可も不要です。（llmなどはhuggingfaceやgithubからダウンロードしてください）
 
-## 公開版のダウンロード（v1.5.6）
+## 公開版のダウンロード（v1.5.8）
 
 [ダウンロードページ](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/)では、お使いの端末向けのファイルを先頭に表示します。
 
 | OS | 配布ファイル | 使い方 |
 | --- | --- | --- |
-| **Android** | [4B版](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/64f9cba314bc062f67a177c34f23c91fad61e5f9/downloads/v1.5.6/android/Nagi-4B-1.5.6.apk) / [Lite版](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/64f9cba314bc062f67a177c34f23c91fad61e5f9/downloads/v1.5.6/android/Nagi-Lite-1.5.6.apk) | 署名済み・16 KBページ対応 |
-| **Windows** (x86_64) | [Nagi-1.5.6-windows-x86_64.zip](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/64f9cba314bc062f67a177c34f23c91fad61e5f9/downloads/v1.5.6/windows/Nagi-1.5.6-windows-x86_64.zip) | フォルダ全体を展開して `Nagi.exe` を開く |
-| **Linux** (x86_64) | [Nagi-1.5.6-linux-x86_64.tar.gz](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/64f9cba314bc062f67a177c34f23c91fad61e5f9/downloads/v1.5.6/linux/Nagi-1.5.6-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（`./install-desktop.sh` でメニュー登録） |
-| **macOS** (Apple Silicon / Intel) | [Nagi-1.5.6-macos-source.tar.gz](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/64f9cba314bc062f67a177c34f23c91fad61e5f9/downloads/v1.5.6/macos/Nagi-1.5.6-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.6/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
+| **Android** | [4B版](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/23bb77af061d4dc20a05c5b5792527039dfbccd8/downloads/v1.5.8/android/Nagi-4B-1.5.8.apk) / [Lite版](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/23bb77af061d4dc20a05c5b5792527039dfbccd8/downloads/v1.5.8/android/Nagi-Lite-1.5.8.apk) | 署名済み・16 KBページ対応（CPU＋Vulkan） |
+| **Windows** (x86_64) | [Nagi-1.5.8-windows-x86_64.zip](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/23bb77af061d4dc20a05c5b5792527039dfbccd8/downloads/v1.5.8/windows/Nagi-1.5.8-windows-x86_64.zip) | フォルダ全体を展開して `Nagi.exe` を開く（CPU＋Vulkan） |
+| **Linux** (x86_64) | [Nagi-1.5.8-linux-x86_64.tar.gz](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/23bb77af061d4dc20a05c5b5792527039dfbccd8/downloads/v1.5.8/linux/Nagi-1.5.8-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（CPU版・`./install-desktop.sh` でメニュー登録） |
+| **macOS** (Apple Silicon / Intel) | [Nagi-1.5.8-macos-source.tar.gz](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/23bb77af061d4dc20a05c5b5792527039dfbccd8/downloads/v1.5.8/macos/Nagi-1.5.8-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.8/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
 
 - Windows・Linuxの配布版にはAVX2に対応したx86_64 CPUが必要です。Linux版はglibc 2.39以降と、GLIBCXX_3.4.32に対応するlibstdc++が必要です。
 - デスクトップ版の更新時は、旧版の「モデル管理」→「Nagiを終了」で常駐を終了してから新しいフォルダのアプリを起動してください。
 - デスクトップ版の保存先: Windows `%LOCALAPPDATA%\Nagi` / Linux `~/.local/share/nagi` / macOS `~/Library/Application Support/Nagi`（実行ファイルと同じフォルダに `data` フォルダを置くとポータブル保存になります）。
-- 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.6/SHA256SUMS.txt) またはダウンロードページで確認できます。
+- 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.8/SHA256SUMS.txt) またはダウンロードページで確認できます。
 
 ## Android 版のインストールと使い方
 
@@ -239,7 +239,7 @@ unset APK_7Z UNSIGNED
 
 ```bash
 for edition in 4B Lite; do
-  file="Nagi-$edition-1.5.7"
+  file="Nagi-$edition-1.5.8"
   zipalign -c -P 16 4 "$file-unsigned.apk" || exit 1
   apksigner sign --ks "$KEYSTORE" --out "$file.apk" "$file-unsigned.apk" || exit 1
   apksigner verify --verbose --print-certs "$file.apk" || exit 1
@@ -248,7 +248,7 @@ done
 
 署名するとファイルのSHA-256が変わります。公開時は署名後のファイルからチェックサムを作成してください。
 
-v1.5.6の配布ファイルは [gh-pages-assets](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages-assets/downloads/v1.5.6) にあります。[gh-pages](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages) の `index.html` はファイルのあるコミットを指定しています。署名済み版を公開する際は、リンク先のコミットとファイル名、署名に関する説明、`downloads/v1.5.7/SHA256SUMS.txt` を合わせて更新してください。
+v1.5.8の配布ファイルは [gh-pages-assets](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages-assets/downloads/v1.5.8) にあります。[gh-pages](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages) の `index.html` はファイルのあるコミットを指定しています。署名済み版を公開する際は、リンク先のコミットとファイル名、署名に関する説明、`downloads/v1.5.8/SHA256SUMS.txt` を合わせて更新してください。
 
 ## 検証
 

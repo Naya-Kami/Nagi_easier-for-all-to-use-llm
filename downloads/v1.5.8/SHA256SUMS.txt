@@ -1,0 +1,3 @@
+82ff5b8a7fdd86139523e85bf617e3ea36add5ad3ca988c3d8aad596627c7ce4  linux/Nagi-1.5.8-linux-x86_64.tar.gz
+8fff295a71622b00f5fcb7692557ef8f6c9acf617d11f3a970e60c700a42b558  macos/Nagi-1.5.8-macos-source.tar.gz
+c878121a66ca7e2129d667c3091a1ae11c80799c06feac46891e91570f7fe87b  macos/README-macOS.txt

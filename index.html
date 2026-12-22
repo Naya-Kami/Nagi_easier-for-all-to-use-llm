@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Nagi ダウンロード（Android v1.5.7 / デスクトップ v1.5.6）</title>
+    <title>Nagi ダウンロード（v1.5.8）</title>
     <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
     <style>
       :root {
@@ -530,7 +530,7 @@
     <main class="wrap">
       <section class="hero">
         <img src="assets/nagi.webp" alt="Nagi" />
-        <div class="versionPill"><em class="dot"></em>Android v1.5.7 · デスクトップ v1.5.6</div>
+        <div class="versionPill"><em class="dot"></em>Linux・macOS v1.5.8 · Android v1.5.7 · Windows v1.5.6</div>
         <h1>Nagi ダウンロード</h1>
         <p class="subtitle">
           端末のGPU・CPUを機種名から選べます。<br />「性能を優先」で、使えるCPUコアを活用できます。
@@ -631,18 +631,18 @@
           <p class="desc">展開したフォルダで <code>./nagi</code> を実行します。アプリメニューに登録するスクリプトも付属しています。</p>
           <p class="editionNote"><strong>旧版から更新する方へ</strong>　「モデル管理」→「Nagiを終了」で旧版を終了し、新しいフォルダから起動してください。</p>
           <div class="actions">
-            <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/64f9cba314bc062f67a177c34f23c91fad61e5f9/downloads/v1.5.6/linux/Nagi-1.5.6-linux-x86_64.tar.gz" download title="Nagi-1.5.6-linux-x86_64.tar.gz">
+            <a class="dlBtn" href="downloads/v1.5.8/linux/Nagi-1.5.8-linux-x86_64.tar.gz" download title="Nagi-1.5.8-linux-x86_64.tar.gz">
               <span class="dlMain">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
                 Linux版
               </span>
-              <span class="dlMeta">tar.gz · 55.0 MiB</span>
+              <span class="dlMeta">tar.gz · 21.3 MiB</span>
             </a>
           </div>
           <details>
             <summary>起動コマンド・データ保存先</summary>
-            <pre>tar -xzf Nagi-1.5.6-linux-x86_64.tar.gz
-cd Nagi-1.5.6-linux-x86_64
+            <pre>tar -xzf Nagi-1.5.8-linux-x86_64.tar.gz
+cd Nagi-1.5.8-linux-x86_64
 ./nagi</pre>
             <ul>
               <li>Linux版にはglibc 2.39以降と、GLIBCXX_3.4.32に対応するlibstdc++が必要です。</li>
@@ -672,14 +672,14 @@ cd Nagi-1.5.6-linux-x86_64
           </div>
           <p class="desc">Mac上でビルドキットを展開して <code>./build-macos-app.sh</code> を実行すると、Metal対応の <code>Nagi.app</code> ができます。</p>
           <div class="actions">
-            <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/64f9cba314bc062f67a177c34f23c91fad61e5f9/downloads/v1.5.6/macos/Nagi-1.5.6-macos-source.tar.gz" download title="Nagi-1.5.6-macos-source.tar.gz">
+            <a class="dlBtn" href="downloads/v1.5.8/macos/Nagi-1.5.8-macos-source.tar.gz" download title="Nagi-1.5.8-macos-source.tar.gz">
               <span class="dlMain">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
                 ビルドキット
               </span>
-              <span class="dlMeta">tar.gz · 320.1 KiB</span>
+              <span class="dlMeta">tar.gz · 342.5 KiB</span>
             </a>
-            <a class="dlBtn secondary" href="downloads/v1.5.6/macos/README-macOS.txt" download title="README-macOS.txt">
+            <a class="dlBtn secondary" href="downloads/v1.5.8/macos/README-macOS.txt" download title="README-macOS.txt">
               <span class="dlMain">
                 <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
                 ビルド手順
@@ -689,8 +689,8 @@ cd Nagi-1.5.6-linux-x86_64
           </div>
           <details>
             <summary>Mac でのビルド手順</summary>
-            <pre>tar -xzf Nagi-1.5.6-macos-source.tar.gz
-cd Nagi-1.5.6-macos-source
+            <pre>tar -xzf Nagi-1.5.8-macos-source.tar.gz
+cd Nagi-1.5.8-macos-source
 ./build-macos-app.sh</pre>
             <ul>
               <li>Xcode Command Line Tools・Homebrew（<code>cmake</code>, <code>ninja</code>）・Rust が必要です。</li>
@@ -708,6 +708,7 @@ cd Nagi-1.5.6-macos-source
         <p class="desc">「生成設定」→「生成に使う機器」で「自動で選ぶ」を選ぶと、専用GPU、内蔵GPU、CPUの順に優先します。機種名を選んで「設定を保存」を押すと、次の生成からその機器を使います。</p>
         <p class="desc" style="margin-top: 8px">「性能を優先」をオンにすると、チャットと画像生成で使えるCPUコアを活用し、メモリに余裕があれば長い入力をまとめて処理します。発熱や電池消費が増える場合があります。</p>
         <p class="desc" style="margin-top: 8px">Android・Windows・LinuxでGPUを使うには、64ビット環境とVulkan 1.2以上の対応ドライバーが必要です。macOSではMetalの既定GPUを使います。GPUのメモリ不足などで生成できない場合は「CPUのみ」を選んでください。</p>
+        <p class="desc" style="margin-top: 8px">v1.5.8では、OSや他アプリのスワップ機能には触れず、Nagiの推論ワーカーだけを物理メモリ（RAM）とVRAMの範囲内で最大限動作させます。物理メモリを超えてSSD・ストレージへスワップする状態になると自動で生成を中断します（設定不要）。</p>
         <p class="desc" style="margin-top: 8px">「端末情報」ではCPU・GPU・メモリの型番と、端末全体のメモリ使用量を確認できます。OSが公開していない型番は取得できません。生成中は返答欄からも開けます。</p>
       </section>
 
@@ -737,6 +738,7 @@ cd Nagi-1.5.6-macos-source
         <div class="sectionHead">
           <h3>SHA-256 チェックサム</h3>
           <div class="linksRow">
+            <a href="downloads/v1.5.8/SHA256SUMS.txt" download>SHA256SUMS.txt (v1.5.8)</a>
             <a href="downloads/v1.5.7/SHA256SUMS.txt" download>SHA256SUMS.txt (Android v1.5.7)</a>
             <a href="downloads/v1.5.6/SHA256SUMS.txt" download>SHA256SUMS.txt (v1.5.6)</a>
           </div>
@@ -759,19 +761,19 @@ cd Nagi-1.5.6-macos-source
               <td><button class="copyBtn" data-copy="9290319b443a0711603fc9df7091a08a8195de605c60a4119c7dbf13d4dedced" aria-label="Nagi-1.5.6-windows-x86_64.zip のSHA-256をコピー">コピー</button></td>
             </tr>
             <tr>
-              <td class="hashFile">Nagi-1.5.6-linux-x86_64.tar.gz</td>
-              <td class="hashVal">9fbb730f152f703f39899074d21455333d4abb1ffdf95481cce5d17a7d51bf27</td>
-              <td><button class="copyBtn" data-copy="9fbb730f152f703f39899074d21455333d4abb1ffdf95481cce5d17a7d51bf27" aria-label="Nagi-1.5.6-linux-x86_64.tar.gz のSHA-256をコピー">コピー</button></td>
+              <td class="hashFile">Nagi-1.5.8-linux-x86_64.tar.gz</td>
+              <td class="hashVal">82ff5b8a7fdd86139523e85bf617e3ea36add5ad3ca988c3d8aad596627c7ce4</td>
+              <td><button class="copyBtn" data-copy="82ff5b8a7fdd86139523e85bf617e3ea36add5ad3ca988c3d8aad596627c7ce4" aria-label="Nagi-1.5.8-linux-x86_64.tar.gz のSHA-256をコピー">コピー</button></td>
             </tr>
             <tr>
-              <td class="hashFile">Nagi-1.5.6-macos-source.tar.gz</td>
-              <td class="hashVal">e84440764f6f8b595f03a0017eae5df311844e43badf6a106f4f0b8d60cb8715</td>
-              <td><button class="copyBtn" data-copy="e84440764f6f8b595f03a0017eae5df311844e43badf6a106f4f0b8d60cb8715" aria-label="Nagi-1.5.6-macos-source.tar.gz のSHA-256をコピー">コピー</button></td>
+              <td class="hashFile">Nagi-1.5.8-macos-source.tar.gz</td>
+              <td class="hashVal">8fff295a71622b00f5fcb7692557ef8f6c9acf617d11f3a970e60c700a42b558</td>
+              <td><button class="copyBtn" data-copy="8fff295a71622b00f5fcb7692557ef8f6c9acf617d11f3a970e60c700a42b558" aria-label="Nagi-1.5.8-macos-source.tar.gz のSHA-256をコピー">コピー</button></td>
             </tr>
             <tr>
-              <td class="hashFile">README-macOS.txt</td>
-              <td class="hashVal">26ee39d975d5ca1a5625ab964ace59b80d9be3f835b99245d9118529788e7b96</td>
-              <td><button class="copyBtn" data-copy="26ee39d975d5ca1a5625ab964ace59b80d9be3f835b99245d9118529788e7b96" aria-label="README-macOS.txt のSHA-256をコピー">コピー</button></td>
+              <td class="hashFile">README-macOS.txt (v1.5.8)</td>
+              <td class="hashVal">c878121a66ca7e2129d667c3091a1ae11c80799c06feac46891e91570f7fe87b</td>
+              <td><button class="copyBtn" data-copy="c878121a66ca7e2129d667c3091a1ae11c80799c06feac46891e91570f7fe87b" aria-label="README-macOS.txt のSHA-256をコピー">コピー</button></td>
             </tr>
           </tbody>
         </table>

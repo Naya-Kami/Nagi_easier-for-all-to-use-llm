@@ -91,14 +91,82 @@ fn worker_command(path: &Path, mode: &str, job: &Value) -> Command {
     let available = crate::hardware::inference_available()
         .map(|bytes| (bytes >> 20).to_string())
         .unwrap_or_default();
+    let ram_limit = crate::hardware::safe_ram_limit_bytes()
+        .map(|bytes| (bytes >> 20).to_string())
+        .unwrap_or_default();
     cmd.env("NAGI_COMPUTE", mode)
         .env("NAGI_CPU_THREADS", threads.to_string())
         .env("NAGI_PERFORMANCE_THREADS", boost.to_string())
         .env("NAGI_AVAILABLE_MIB", available)
+        .env("NAGI_RAM_LIMIT_MIB", ram_limit)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null());
     cmd
+}
+
+const SWAP_ERROR_IMAGE: &str =
+    "空き物理メモリが不足しているため、SSDへのスワップを防ぐ目的で生成を中断しました。軽いモデルや小さい画像サイズでお試しください。";
+const SWAP_ERROR_CHAT: &str =
+    "空き物理メモリが不足しているため、SSDへのスワップを防ぐ目的で生成を中断しました。軽いモデルや短い質問をお試しください。";
+
+struct WatchGuard {
+    stop: Arc<AtomicBool>,
+    swap_aborted: Arc<AtomicBool>,
+    handle: Option<std::thread::JoinHandle<()>>,
+}
+
+impl WatchGuard {
+    fn start(
+        pid: u32,
+        ram_limit: Option<u64>,
+        active_child: Arc<Mutex<Option<Child>>>,
+    ) -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let swap_aborted = Arc::new(AtomicBool::new(false));
+        let stop_bg = Arc::clone(&stop);
+        let aborted_bg = Arc::clone(&swap_aborted);
+        let baseline = crate::hardware::sample_watchdog(pid);
+        let mut watchdog = crate::hardware::SwapWatchdog::new(baseline, ram_limit);
+        let handle = std::thread::spawn(move || {
+            while !stop_bg.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(100));
+                if stop_bg.load(Ordering::Relaxed) {
+                    break;
+                }
+                let sample = crate::hardware::sample_watchdog(pid);
+                if watchdog.should_abort(&sample) {
+                    aborted_bg.store(true, Ordering::Relaxed);
+                    if let Some(child) = active_child.lock().unwrap().as_mut() {
+                        let _ = child.kill();
+                    }
+                    break;
+                }
+            }
+        });
+        Self {
+            stop,
+            swap_aborted,
+            handle: Some(handle),
+        }
+    }
+
+    fn finish(mut self) -> bool {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+        self.swap_aborted.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for WatchGuard {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
 }
 
 fn device_status(line: &str) -> Option<&'static str> {
@@ -273,6 +341,7 @@ pub fn run_job<S, D>(
             .unwrap_or("");
         let out_path = data_dir.join(format!("{entry_id}.img"));
 
+        let safe_limit = crate::hardware::safe_ram_limit_bytes();
         let mut cmd = worker_command(&worker, mode, &job);
         let mut child = match cmd.spawn() {
             Ok(c) => c,
@@ -281,6 +350,8 @@ pub fn run_job<S, D>(
                 return;
             }
         };
+        let worker_pid = child.id();
+        let mem_cap = platform::WorkerMemoryCap::attach(&child, safe_limit);
 
         if let Some(mut stdin) = child.stdin.take() {
             let write_res = (|| -> std::io::Result<()> {
@@ -345,6 +416,7 @@ pub fn run_job<S, D>(
             if write_res.is_err() {
                 let _ = child.kill();
                 let _ = child.wait();
+                drop(mem_cap);
                 finish_error("推論ジョブを送信できませんでした。", &mut on_done);
                 return;
             }
@@ -352,6 +424,7 @@ pub fn run_job<S, D>(
 
         let stdout = child.stdout.take();
         *handles.active_child.lock().unwrap() = Some(child);
+        let watch = WatchGuard::start(worker_pid, safe_limit, Arc::clone(&handles.active_child));
 
         if let Some(out) = stdout {
             let mut reader = BufReader::new(out);
@@ -380,9 +453,16 @@ pub fn run_job<S, D>(
 
         let child_opt = handles.active_child.lock().unwrap().take();
         let status = child_opt.and_then(|mut c| c.wait().ok());
+        let swap_aborted = watch.finish();
+        drop(mem_cap);
         if handles.cancelled.load(Ordering::Relaxed) {
             let _ = std::fs::remove_file(&out_path);
             finish_error("生成を停止しました。", &mut on_done);
+            return;
+        }
+        if swap_aborted || status.and_then(|s| s.code()) == Some(6) {
+            let _ = std::fs::remove_file(&out_path);
+            finish_error(SWAP_ERROR_IMAGE, &mut on_done);
             return;
         }
         let ok = status.map(|s| s.success()).unwrap_or(false) && out_path.is_file();
@@ -418,6 +498,7 @@ pub fn run_job<S, D>(
         }
     };
 
+    let safe_limit = crate::hardware::safe_ram_limit_bytes();
     let mut cmd = worker_command(&worker, mode, &job);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -426,6 +507,8 @@ pub fn run_job<S, D>(
             return;
         }
     };
+    let worker_pid = child.id();
+    let mem_cap = platform::WorkerMemoryCap::attach(&child, safe_limit);
 
     if let Some(mut stdin) = child.stdin.take() {
         let write_res = (|| -> std::io::Result<()> {
@@ -448,6 +531,7 @@ pub fn run_job<S, D>(
         if write_res.is_err() {
             let _ = child.kill();
             let _ = child.wait();
+            drop(mem_cap);
             finish_error("推論ジョブを送信できませんでした。", &mut on_done);
             return;
         }
@@ -455,6 +539,7 @@ pub fn run_job<S, D>(
 
     let stdout = child.stdout.take();
     *handles.active_child.lock().unwrap() = Some(child);
+    let watch = WatchGuard::start(worker_pid, safe_limit, Arc::clone(&handles.active_child));
 
     let mut answer_bytes: Vec<u8> = Vec::new();
     let mut last_emit = Instant::now();
@@ -502,6 +587,8 @@ pub fn run_job<S, D>(
         .and_then(|mut c| c.wait().ok())
         .and_then(|s| s.code())
         .unwrap_or(3);
+    let swap_aborted = watch.finish();
+    drop(mem_cap);
 
     let text = String::from_utf8_lossy(&answer_bytes);
     let full_reply = text.trim();
@@ -515,7 +602,9 @@ pub fn run_job<S, D>(
         return;
     }
 
-    if code == 1 {
+    if swap_aborted || code == 6 {
+        finish_error(SWAP_ERROR_CHAT, &mut on_done);
+    } else if code == 1 {
         finish_error("このGGUFを開けません。対応形式やファイルの破損をご確認ください。", &mut on_done);
     } else if code == 2 {
         finish_error("入力が長すぎます。メッセージを短くしてください。", &mut on_done);
@@ -577,8 +666,42 @@ mod tests {
                 );
                 let memory = setting("NAGI_AVAILABLE_MIB");
                 assert!(memory.is_empty() || memory.parse::<u64>().is_ok());
+                let ram_limit = setting("NAGI_RAM_LIMIT_MIB");
+                assert!(ram_limit.is_empty() || ram_limit.parse::<u64>().is_ok());
             }
         }
+    }
+
+    #[test]
+    fn watchdog_terminates_worker_exceeding_ram_limit() {
+        let child = Command::new("/bin/sleep")
+            .arg("5")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let active = Arc::new(Mutex::new(Some(child)));
+        // Any real process exceeds a 1-byte RSS limit, so the watchdog must abort it quickly.
+        let watch = WatchGuard::start(pid, Some(1), Arc::clone(&active));
+        let start = Instant::now();
+        let mut exited = false;
+        while start.elapsed() < Duration::from_secs(2) {
+            if let Some(c) = active.lock().unwrap().as_mut() {
+                if c.try_wait().ok().flatten().is_some() {
+                    exited = true;
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+        if let Some(mut c) = active.lock().unwrap().take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+        assert!(exited);
+        assert!(watch.finish());
     }
 
     #[test]

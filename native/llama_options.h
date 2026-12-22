@@ -14,56 +14,111 @@ inline bool nagiCanRepack(bool boost, int budget, uint64_t modelMiB, NagiMiB roo
            *room >= 1024 && *room - 1024 >= modelMiB;
 }
 
+struct NagiGpuPlan {
+    int layers = 0;
+    uint64_t cpuBytes = 0;
+    bool knownCpuBytes = false;
+};
+
 // llama.cpp places the output layer first, then consecutive blocks from the
 // end. Sum real tensor sizes: quantization and expert counts can vary by block.
 // Count non-block tensors with the output except CPU-only input tables.
-inline int nagiFittingLayers(const gguf_context* meta, uint64_t budgetBytes) {
+inline NagiGpuPlan nagiPlanFittingLayers(const gguf_context* meta, uint64_t budgetBytes) {
     const auto arch = gguf_find_key(meta, "general.architecture");
-    if (arch < 0 || gguf_get_kv_type(meta, arch) != GGUF_TYPE_STRING) return 0;
+    if (arch < 0 || gguf_get_kv_type(meta, arch) != GGUF_TYPE_STRING) return {};
     const std::string key = std::string(gguf_get_val_str(meta, arch)) + ".block_count";
     const auto count = gguf_find_key(meta, key.c_str());
-    if (count < 0 || gguf_get_kv_type(meta, count) != GGUF_TYPE_UINT32) return 0;
+    if (count < 0 || gguf_get_kv_type(meta, count) != GGUF_TYPE_UINT32) return {};
     const auto blocks = gguf_get_val_u32(meta, count);
-    if (!blocks || blocks > gguf_get_n_tensors(meta) || blocks > INT32_MAX - 1) return 0;
+    if (!blocks || blocks > gguf_get_n_tensors(meta) || blocks > INT32_MAX - 1) return {};
 
     std::vector<uint64_t> bytes(blocks + 1);
+    uint64_t cpuOnly = 0;
     const bool tied = gguf_find_tensor(meta, "output.weight") < 0;
     for (int64_t i = 0; i < gguf_get_n_tensors(meta); ++i) {
         const char* name = gguf_get_tensor_name(meta, i);
+        const uint64_t size = gguf_get_tensor_size(meta, i);
         if (!std::strcmp(name, "per_layer_token_embd.weight") ||
-            (!tied && !std::strcmp(name, "token_embd.weight"))) continue;
+            (!tied && !std::strcmp(name, "token_embd.weight"))) {
+            cpuOnly += size;
+            continue;
+        }
         uint32_t layer = blocks;
         if (!std::strncmp(name, "blk.", 4)) {
             const auto n = std::from_chars(name + 4, name + std::strlen(name), layer);
-            if (n.ec != std::errc{} || *n.ptr != '.' || layer >= blocks) return 0;
+            if (n.ec != std::errc{} || *n.ptr != '.' || layer >= blocks) return {};
         }
-        bytes[layer] += gguf_get_tensor_size(meta, i);
+        bytes[layer] += size;
     }
     // Missing blocks make the file layout ambiguous. Do not count them as
     // zero-cost layers or accidentally skip past an unrecognized tensor.
-    if (std::find(bytes.begin(), bytes.end(), 0) != bytes.end()) return 0;
+    if (std::find(bytes.begin(), bytes.end(), 0) != bytes.end()) return {};
     int layers = 0;
-    for (auto it = bytes.rbegin(); it != bytes.rend() && *it <= budgetBytes; ++it) {
-        budgetBytes -= *it;
-        ++layers;
+    uint64_t remainingCpu = cpuOnly;
+    for (auto it = bytes.rbegin(); it != bytes.rend(); ++it) {
+        if (*it <= budgetBytes) {
+            budgetBytes -= *it;
+            ++layers;
+        } else {
+            for (; it != bytes.rend(); ++it) remainingCpu += *it;
+            break;
+        }
     }
-    return layers;
+    return {layers, remainingCpu, true};
 }
 
-inline int nagiGpuLayers(const std::string& path, uint64_t modelMiB, uint64_t loraMiB,
-                         NagiMiB freeMiB) {
-    if (!freeMiB) return -1; // No driver estimate: retain the usual GPU attempt.
+inline int nagiFittingLayers(const gguf_context* meta, uint64_t budgetBytes) {
+    return nagiPlanFittingLayers(meta, budgetBytes).layers;
+}
+
+inline NagiGpuPlan nagiGpuPlan(const std::string& path, uint64_t modelMiB, uint64_t loraMiB,
+                               NagiMiB freeMiB) {
+    if (!freeMiB) return {-1, 0, false}; // No driver estimate: retain the usual GPU attempt.
     // Leave room for the context, compute buffers and driver allocations.
     const uint64_t reserve = std::max<uint64_t>(512, *freeMiB / 8);
-    if (*freeMiB <= reserve || *freeMiB - reserve <= loraMiB) return 0;
+    if (*freeMiB <= reserve || *freeMiB - reserve <= loraMiB) return {0, 0, false};
     const uint64_t budget = *freeMiB - reserve - loraMiB;
-    if (modelMiB && modelMiB <= budget) return -1;
+    if (modelMiB && modelMiB <= budget) return {-1, 0, false};
 
     // Only inspect the GGUF directory for constrained GPUs. No weight data is
     // read or allocated here; the metadata is gone before the real load.
     std::unique_ptr<gguf_context, decltype(&gguf_free)> meta(
         gguf_init_from_file(path.c_str(), {true, nullptr}), gguf_free);
-    return meta ? nagiFittingLayers(meta.get(), budget * nagiMiB) : 0;
+    return meta ? nagiPlanFittingLayers(meta.get(), budget * nagiMiB) : NagiGpuPlan{};
+}
+
+inline int nagiGpuLayers(const std::string& path, uint64_t modelMiB, uint64_t loraMiB,
+                         NagiMiB freeMiB) {
+    return nagiGpuPlan(path, modelMiB, loraMiB, freeMiB).layers;
+}
+
+// Compute the host-RAM weight footprint in MiB. Integrated GPUs share physical
+// RAM, while discrete GPUs hold offloaded layers in dedicated VRAM.
+inline uint64_t nagiChatHostWeightMiB(const std::string& path, uint64_t modelMiB, uint64_t loraMiB,
+                                      const NagiDevice& device, const NagiGpuPlan& plan,
+                                      NagiMiB safeRam) {
+    if (!device.devices[0] || !plan.layers || std::strcmp(device.kind, "discrete") != 0)
+        return modelMiB + loraMiB;
+    if (plan.layers > 0 && plan.knownCpuBytes)
+        return plan.cpuBytes / nagiMiB + (plan.cpuBytes % nagiMiB != 0) + loraMiB;
+    if (plan.layers < 0) {
+        // Full discrete offload keeps only untied CPU-only embedding tables in RAM.
+        if (!safeRam || modelMiB <= *safeRam) return 0;
+        std::unique_ptr<gguf_context, decltype(&gguf_free)> meta(
+            gguf_init_from_file(path.c_str(), {true, nullptr}), gguf_free);
+        if (!meta) return 0;
+        const auto full = nagiPlanFittingLayers(meta.get(), UINT64_MAX);
+        return full.knownCpuBytes
+            ? full.cpuBytes / nagiMiB + (full.cpuBytes % nagiMiB != 0)
+            : 0;
+    }
+    return modelMiB + loraMiB;
+}
+
+inline bool nagiChatFitsPhysicalRam(uint64_t hostWeightMiB, NagiMiB safeRam) {
+    if (!safeRam || hostWeightMiB == 0) return true;
+    const uint64_t minWork = std::min<uint64_t>(128, std::max<uint64_t>(16, hostWeightMiB / 16));
+    return hostWeightMiB + minWork <= *safeRam;
 }
 
 inline NagiMiB nagiGpuRoom(NagiMiB before, NagiMiB after, uint64_t modelMiB,
@@ -90,13 +145,25 @@ inline bool nagiReduceContextMemory(llama_context_params& cp, bool allowCompactC
 
 inline llama_context* nagiCreateContext(llama_model* model, llama_context_params& cp,
                                         size_t tokens, unsigned budget, NagiMiB room,
-                                        bool boost, bool allowCompactCache = false) {
+                                        bool boost, bool allowCompactCache = false,
+                                        bool proactiveCompactCache = false) {
     // Trim history against the full model limit first. This job only needs
     // space for the retained prompt and its requested reply.
     cp.n_ctx = std::min<size_t>(cp.n_ctx, tokens + budget);
     cp.n_threads = cp.n_threads_batch = nagiThreads();
     cp.n_outputs_max = 1; // Only the last prompt token produces sampling logits.
+    // Single-sequence chat never needs full-context storage for SWA layers.
+    cp.swa_full = false;
     cp.n_batch = cp.n_ubatch = nagiPromptBatch(tokens, room, boost);
+    if (proactiveCompactCache && allowCompactCache && room && *room < 512 &&
+        cp.type_k == GGML_TYPE_F16 && cp.type_v == GGML_TYPE_F16) {
+        auto compact = cp;
+        compact.type_k = compact.type_v = GGML_TYPE_Q8_0;
+        if (auto* ctx = llama_init_from_model(model, compact)) {
+            cp = compact;
+            return ctx;
+        }
+    }
     do {
         if (auto* ctx = llama_init_from_model(model, cp)) return ctx;
         // Available memory can change between the estimate and allocation.

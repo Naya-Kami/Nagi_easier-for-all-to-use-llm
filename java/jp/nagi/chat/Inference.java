@@ -346,11 +346,17 @@ public final class Inference extends Service {
         int threads = Runtime.getRuntime().availableProcessors();
         int boost = 0;
         String available = "";
+        String ramLimit = "";
+        String ramReserve = "";
         try {
             ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
             getSystemService(ActivityManager.class).getMemoryInfo(info);
             // Keep Android's low-memory reserve free, even in normal mode.
-            available = Long.toString(info.lowMemory ? 0 : Math.max(0L, info.availMem - info.threshold) >> 20);
+            long safeMiB = info.lowMemory ? 0L : Math.max(0L, info.availMem - info.threshold) >> 20;
+            available = Long.toString(safeMiB);
+            ramLimit = Long.toString(safeMiB);
+            long reserveMiB = Math.max(128L, (Math.max(0L, info.threshold) >> 20) + 64L);
+            ramReserve = Long.toString(reserveMiB);
             if (job.optBoolean("highPerformance", false) && !info.lowMemory) {
                 boolean hot = Build.VERSION.SDK_INT >= 29 &&
                     getSystemService(PowerManager.class).getCurrentThermalStatus() >=
@@ -363,6 +369,8 @@ public final class Inference extends Service {
         android.system.Os.setenv("NAGI_CPU_THREADS", Integer.toString(threads), true);
         android.system.Os.setenv("NAGI_PERFORMANCE_THREADS", Integer.toString(boost), true);
         android.system.Os.setenv("NAGI_AVAILABLE_MIB", available, true);
+        android.system.Os.setenv("NAGI_RAM_LIMIT_MIB", ramLimit, true);
+        android.system.Os.setenv("NAGI_RAM_RESERVE_MIB", ramReserve, true);
     }
 
     // The service process exits after one job, so both native engines can read
@@ -445,6 +453,10 @@ public final class Inference extends Service {
                     options.getString("sampler").getBytes(StandardCharsets.UTF_8),
                     options.getString("schedule").getBytes(StandardCharsets.UTF_8), paths, weights);
                 if (colors == null || colors.length != width * height) {
+                    if (colors != null && colors.length == 0) {
+                        notifyUi(5, "空き物理メモリが不足しているため、ストレージへのスワップを防ぐ目的で生成を中断しました。軽いモデルや小さい画像サイズでお試しください。");
+                        return;
+                    }
                     notifyUi(
                         5, paths.length > 0 ? "LoRAと画像モデルの組み合わせを確認してください。LoRAをオフにして再試行できます。"
                         : job.optString("imageFormat") + "で画像を生成できません。ファイルの組み合わせと空きメモリをご確認ください。");
@@ -460,7 +472,9 @@ public final class Inference extends Service {
                 loadEngine("nagi_llama", job);
                 int code = chat(file.getPath(), messages, job.getInt("budget"), paths, weights);
                 String reply = answer.text();
-                if (code == 1)
+                if (code == 6)
+                    notifyUi(5, "空き物理メモリが不足しているため、ストレージへのスワップを防ぐ目的で生成を中断しました。軽いモデルや短い質問をお試しください。");
+                else if (code == 1)
                     notifyUi(5, "このGGUFを開けません。対応形式やファイルの破損をご確認ください。");
                 else if (code == 2)
                     notifyUi(5, "入力が長すぎます。メッセージを短くしてください。");

@@ -355,7 +355,7 @@ pub fn free_disk_space(dir: &Path) -> u64 {
 }
 
 #[cfg(target_os = "windows")]
-pub fn physical_memory() -> Option<(u64, u64)> {
+pub fn windows_memory_full() -> Option<(u64, u64, u64, u64)> {
     #[repr(C)]
     struct MemoryStatusEx {
         dw_length: u32,
@@ -375,9 +375,179 @@ pub fn physical_memory() -> Option<(u64, u64)> {
     let mut status: MemoryStatusEx = unsafe { std::mem::zeroed() };
     status.dw_length = std::mem::size_of::<MemoryStatusEx>() as u32;
     if unsafe { GlobalMemoryStatusEx(&mut status) } != 0 {
-        Some((status.ull_total_phys, status.ull_avail_phys))
+        Some((
+            status.ull_total_phys,
+            status.ull_avail_phys,
+            status.ull_total_page_file,
+            status.ull_avail_page_file,
+        ))
     } else {
         None
+    }
+}
+
+#[cfg(target_os = "windows")]
+pub fn physical_memory() -> Option<(u64, u64)> {
+    windows_memory_full().map(|(total, avail, _, _)| (total, avail))
+}
+
+#[cfg(target_os = "windows")]
+pub fn windows_process_memory(pid: u32) -> Option<(u64, u64)> {
+    use core::ffi::c_void;
+    #[repr(C)]
+    struct ProcessMemoryCountersEx {
+        cb: u32,
+        page_fault_count: u32,
+        peak_working_set_size: usize,
+        working_set_size: usize,
+        quota_peak_paged_pool_usage: usize,
+        quota_paged_pool_usage: usize,
+        quota_peak_non_paged_pool_usage: usize,
+        quota_non_paged_pool_usage: usize,
+        pagefile_usage: usize,
+        peak_pagefile_usage: usize,
+        private_usage: usize,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+        fn K32GetProcessMemoryInfo(
+            process: *mut c_void,
+            counters: *mut ProcessMemoryCountersEx,
+            cb: u32,
+        ) -> i32;
+    }
+    const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+    let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if handle.is_null() {
+        return None;
+    }
+    let mut pmc: ProcessMemoryCountersEx = unsafe { std::mem::zeroed() };
+    pmc.cb = std::mem::size_of::<ProcessMemoryCountersEx>() as u32;
+    let ok = unsafe { K32GetProcessMemoryInfo(handle, &mut pmc, pmc.cb) };
+    unsafe { CloseHandle(handle) };
+    if ok != 0 {
+        Some((pmc.working_set_size as u64, pmc.private_usage as u64))
+    } else {
+        None
+    }
+}
+
+// Cap the worker's private commit charge to available physical RAM on Windows
+// so the kernel rejects excess allocations before writing to pagefile.sys.
+pub struct WorkerMemoryCap {
+    #[cfg(target_os = "windows")]
+    job: *mut core::ffi::c_void,
+}
+
+#[cfg(target_os = "windows")]
+unsafe impl Send for WorkerMemoryCap {}
+
+impl WorkerMemoryCap {
+    pub fn attach(child: &std::process::Child, limit_bytes: Option<u64>) -> Self {
+        #[cfg(target_os = "windows")]
+        {
+            use core::ffi::c_void;
+            use std::os::windows::io::AsRawHandle;
+
+            #[repr(C)]
+            struct JobObjectBasicLimitInformation {
+                per_process_user_time_limit: i64,
+                per_job_user_time_limit: i64,
+                limit_flags: u32,
+                minimum_working_set_size: usize,
+                maximum_working_set_size: usize,
+                active_process_limit: u32,
+                affinity: usize,
+                priority_class: u32,
+                scheduling_class: u32,
+            }
+            #[repr(C)]
+            struct JobObjectExtendedLimitInformation {
+                basic_limit_information: JobObjectBasicLimitInformation,
+                io_info: [u64; 6],
+                process_memory_limit: usize,
+                job_memory_limit: usize,
+                peak_process_memory_used: usize,
+                peak_job_memory_used: usize,
+            }
+            #[cfg(target_pointer_width = "64")]
+            const _: () = assert!(std::mem::size_of::<JobObjectExtendedLimitInformation>() == 144);
+
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn CreateJobObjectW(attrs: *const c_void, name: *const u16) -> *mut c_void;
+                fn SetInformationJobObject(
+                    job: *mut c_void,
+                    class: u32,
+                    info: *const c_void,
+                    len: u32,
+                ) -> i32;
+                fn AssignProcessToJobObject(job: *mut c_void, process: *mut c_void) -> i32;
+                fn CloseHandle(handle: *mut c_void) -> i32;
+            }
+            const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS: u32 = 9;
+            const JOB_OBJECT_LIMIT_PROCESS_MEMORY: u32 = 0x0000_0100;
+            const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
+
+            let Some(limit) = limit_bytes.filter(|&b| b >= 64 * 1024 * 1024) else {
+                return Self {
+                    job: std::ptr::null_mut(),
+                };
+            };
+            let Ok(limit_usize) = usize::try_from(limit) else {
+                return Self {
+                    job: std::ptr::null_mut(),
+                };
+            };
+            let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
+            if job.is_null() {
+                return Self {
+                    job: std::ptr::null_mut(),
+                };
+            }
+            let mut info: JobObjectExtendedLimitInformation = unsafe { std::mem::zeroed() };
+            info.basic_limit_information.limit_flags =
+                JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            info.process_memory_limit = limit_usize;
+            let set_ok = unsafe {
+                SetInformationJobObject(
+                    job,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+                    (&info as *const JobObjectExtendedLimitInformation).cast(),
+                    std::mem::size_of::<JobObjectExtendedLimitInformation>() as u32,
+                )
+            };
+            if set_ok == 0
+                || unsafe { AssignProcessToJobObject(job, child.as_raw_handle().cast()) } == 0
+            {
+                unsafe { CloseHandle(job) };
+                return Self {
+                    job: std::ptr::null_mut(),
+                };
+            }
+            Self { job }
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (child, limit_bytes);
+            Self {}
+        }
+    }
+}
+
+impl Drop for WorkerMemoryCap {
+    fn drop(&mut self) {
+        #[cfg(target_os = "windows")]
+        if !self.job.is_null() {
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn CloseHandle(handle: *mut core::ffi::c_void) -> i32;
+            }
+            unsafe { CloseHandle(self.job) };
+            self.job = std::ptr::null_mut();
+        }
     }
 }
 

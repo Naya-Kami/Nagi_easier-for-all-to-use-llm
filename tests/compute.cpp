@@ -150,4 +150,107 @@ int main() {
     check("auto", nullptr);
     check("integrated", nullptr);
     check("discrete", nullptr);
+
+    // Swap-avoidance budgets, parsers, and live guard state machine.
+    assert(nagiFormatGiB(0) == "0");
+    assert(nagiFormatGiB(1) == "0.001");
+    assert(nagiFormatGiB(512) == "0.500");
+    assert(nagiFormatGiB(1024) == "1.000");
+    assert(nagiFormatGiB(2560) == "2.500");
+    assert(nagiSwapReserveMiB(100) == 100);
+    assert(nagiSwapReserveMiB(2560) == 256);
+    assert(nagiSwapReserveMiB(8192) == 512);
+    assert(nagiSwapReserveMiB(8192, 300) == 300);
+
+    const std::string procMem =
+        "MemTotal:       16384000 kB\n"
+        "MemFree:         1024000 kB\n"
+        "MemAvailable:    8388608 kB\n"
+        "SwapTotal:       4194304 kB\n"
+        "SwapFree:        4096000 kB\n"
+        "VmRSS:            524288 kB\n"
+        "VmSwap:            65536 kB\n";
+    assert(nagiParseProcKiB(procMem, "MemAvailable:") == 8192);
+    assert(nagiParseProcKiB(procMem, "VmRSS:") == 512);
+    assert(nagiParseProcKiB(procMem, "VmSwap:") == 64);
+    assert(!nagiParseProcKiB(procMem, "Missing:"));
+    assert(!nagiParseProcKiB("MemTotal: 100 MB\n", "MemTotal:"));
+
+    namespace fs = std::filesystem;
+    const fs::path tmpRoot = fs::temp_directory_path() / ("nagi-swap-test-" + std::to_string(
+#ifdef _WIN32
+        GetCurrentProcessId()
+#else
+        getpid()
+#endif
+    ));
+    fs::create_directories(tmpRoot / "zram0");
+    fs::create_directories(tmpRoot / "zram1");
+    {
+        std::ofstream(tmpRoot / "zram0" / "backing_dev") << "none\n";
+        std::ofstream(tmpRoot / "zram1" / "backing_dev") << "/dev/nvme0n1p3\n";
+    }
+    assert(!nagiLinuxHasDiskSwapText("Filename\tType\tSize\tUsed\tPriority\n", tmpRoot.string()));
+    assert(!nagiLinuxHasDiskSwapText(
+        "Filename\tType\tSize\tUsed\tPriority\n/dev/zram0 partition 4096 0 100\n",
+        tmpRoot.string()));
+    assert(nagiLinuxHasDiskSwapText(
+        "Filename\tType\tSize\tUsed\tPriority\n/dev/zram1 partition 4096 0 100\n",
+        tmpRoot.string()));
+    assert(nagiLinuxHasDiskSwapText(
+        "Filename\tType\tSize\tUsed\tPriority\n/swapfile file 8388608 0 -2\n",
+        tmpRoot.string()));
+
+#ifdef __linux__
+    const fs::path cgRoot = tmpRoot / "cg";
+    fs::create_directories(cgRoot / "app");
+    {
+        std::ofstream(cgRoot / "app" / "memory.max") << (2048ULL * nagiMiB) << "\n";
+        std::ofstream(cgRoot / "app" / "memory.current") << (1024ULL * nagiMiB) << "\n";
+        std::ofstream(cgRoot / "app" / "memory.stat") << "inactive_file " << (256ULL * nagiMiB) << "\n";
+    }
+    NagiMemorySnapshot cgSnap;
+    cgSnap.availRamMiB = 8192;
+    nagiLinuxApplyCgroup(cgSnap, cgRoot.string(), "0::/app\n");
+    assert(cgSnap.availRamMiB == 1280);
+#endif
+    fs::remove_all(tmpRoot);
+
+    NagiMemorySnapshot base;
+    base.totalRamMiB = 8192;
+    base.availRamMiB = 4096;
+    base.processRssMiB = 100;
+    base.processSwapMiB = 0;
+    base.diskSwapActive = true;
+    assert(nagiNoSwapRamMiB(base, {}, {}) == 4096 - 409);
+    assert(nagiNoSwapRamMiB(base, 1000, {}) == 900);
+    assert(nagiNoSwapRamMiB(base, 50, {}) == 0);
+
+    // Guard: system-wide RAM dips alone never abort while worker stays in budget and unswapped.
+    {
+        NagiMemoryGuard g;
+        g.init(base, 3500, {});
+        auto ok = base;
+        ok.availRamMiB = 100;
+        ok.processRssMiB = 1500;
+        assert(!g.evaluate(ok));
+        assert(!g.evaluate(ok));
+        // Exceeding this worker's explicit RAM limit trips immediately.
+        auto over = ok;
+        over.processRssMiB = 3600;
+        assert(g.evaluate(over));
+    }
+    // Guard: this worker's own VmSwap growth trips when disk swap is active, not on RAM-only zram.
+    {
+        NagiMemoryGuard g;
+        g.init(base, {}, {});
+        auto noDisk = base;
+        noDisk.diskSwapActive = false;
+        noDisk.processSwapMiB = 128;
+        assert(!g.evaluate(noDisk));
+        auto swapped = base;
+        swapped.availRamMiB = 400;
+        swapped.processSwapMiB = 64;
+        assert(g.evaluate(swapped));
+    }
 }

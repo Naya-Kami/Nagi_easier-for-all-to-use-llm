@@ -2,16 +2,13 @@
 
 #include "compute.h"
 #include <algorithm>
-#include <atomic>
 #include <charconv>
-#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <mutex>
 #include <optional>
 #include <string>
 #include <thread>
@@ -163,32 +160,7 @@ inline unsigned nagiPromptBatch(size_t tokens, NagiMiB room, bool boost) {
     return std::max<size_t>(1, std::min<size_t>(tokens, limit));
 }
 
-// Locale-independent GiB formatting for stable-diffusion.cpp max_ram / max_vram.
-inline std::string nagiFormatGiB(uint64_t mib) {
-    if (!mib) return "0";
-    const uint64_t whole = mib / 1024;
-    uint64_t frac = ((mib % 1024) * 1000) / 1024;
-    if (!whole && !frac) frac = 1;
-    char buf[32];
-    std::snprintf(buf, sizeof(buf), "%llu.%03llu",
-                  static_cast<unsigned long long>(whole),
-                  static_cast<unsigned long long>(frac));
-    return buf;
-}
-
-// Leave enough physical RAM free so Nagi's worker fits without pushing itself
-// out to SSD/flash swap. OS/system-side swap is left untouched.
-inline uint64_t nagiSwapReserveMiB(uint64_t availMiB, NagiMiB explicitReserve = {}) {
-    if (explicitReserve) return std::min(*explicitReserve, availMiB);
-#ifdef __ANDROID__
-    // Android's launcher already subtracts ActivityManager.MemoryInfo.threshold.
-    const uint64_t reserve = std::min<uint64_t>(256, availMiB / 8);
-#else
-    const uint64_t reserve = std::clamp<uint64_t>(availMiB / 10, 128, 512);
-#endif
-    return std::min(reserve, availMiB);
-}
-
+#ifdef __linux__
 inline NagiMiB nagiParseProcKiB(const std::string& text, const char* key) {
     const size_t keyLen = std::strlen(key);
     size_t pos = 0;
@@ -215,39 +187,6 @@ inline NagiMiB nagiParseProcKiB(const std::string& text, const char* key) {
     return {};
 }
 
-// Pure RAM-backed zram devices do not write to SSD unless a backing_dev is attached.
-inline bool nagiLinuxHasDiskSwapText(const std::string& swapsText,
-                                     const std::string& sysBlockRoot = "/sys/block") {
-    size_t pos = swapsText.find('\n');
-    if (pos == std::string::npos) return false;
-    ++pos;
-    while (pos < swapsText.size()) {
-        size_t end = swapsText.find('\n', pos);
-        if (end == std::string::npos) end = swapsText.size();
-        size_t start = pos;
-        while (start < end && (swapsText[start] == ' ' || swapsText[start] == '\t')) ++start;
-        size_t tokEnd = start;
-        while (tokEnd < end && swapsText[tokEnd] != ' ' && swapsText[tokEnd] != '\t') ++tokEnd;
-        if (tokEnd > start) {
-            const std::string dev = swapsText.substr(start, tokEnd - start);
-            constexpr const char* zramPrefix = "/dev/zram";
-            if (dev.rfind(zramPrefix, 0) != 0) return true;
-            const std::string name = dev.substr(5); // "zram0"
-            if (!name.empty() && name.find('/') == std::string::npos && name.find("..") == std::string::npos) {
-                std::ifstream backing(sysBlockRoot + "/" + name + "/backing_dev");
-                std::string value;
-                if (std::getline(backing, value)) {
-                    while (!value.empty() && (value.back() == '\r' || value.back() == '\n' || value.back() == ' '))
-                        value.pop_back();
-                    if (!value.empty() && value != "none") return true;
-                }
-            }
-        }
-        pos = end + 1;
-    }
-    return false;
-}
-
 inline std::string nagiReadFileSmall(const std::string& path, size_t maxBytes = 65536) {
     std::ifstream in(path, std::ios::binary);
     if (!in) return {};
@@ -257,18 +196,9 @@ inline std::string nagiReadFileSmall(const std::string& path, size_t maxBytes = 
     return out;
 }
 
-struct NagiMemorySnapshot {
-    NagiMiB totalRamMiB;
-    NagiMiB availRamMiB;
-    NagiMiB processRssMiB;
-    NagiMiB processSwapMiB;
-    bool diskSwapActive = false;
-};
-
-#ifdef __linux__
-inline void nagiLinuxApplyCgroup(NagiMemorySnapshot& snap,
-                                 const std::string& cgroupRoot = "/sys/fs/cgroup",
-                                 const std::string& membership = nagiReadFileSmall("/proc/self/cgroup")) {
+inline NagiMiB nagiLinuxClampCgroup(NagiMiB avail,
+                                    const std::string& cgroupRoot = "/sys/fs/cgroup",
+                                    const std::string& membership = nagiReadFileSmall("/proc/self/cgroup")) {
     size_t pos = 0;
     std::string group;
     while (pos < membership.size()) {
@@ -281,9 +211,9 @@ inline void nagiLinuxApplyCgroup(NagiMemorySnapshot& snap,
         }
         pos = end + 1;
     }
-    if (group.empty() && membership.find("0::/") == std::string::npos) return;
+    if (group.empty() && membership.find("0::/") == std::string::npos) return avail;
     // Reject traversal components.
-    if (group.find("..") != std::string::npos) return;
+    if (group.find("..") != std::string::npos) return avail;
 
     auto readU64 = [](const std::string& path) -> std::optional<uint64_t> {
         std::string text = nagiReadFileSmall(path, 256);
@@ -319,7 +249,7 @@ inline void nagiLinuxApplyCgroup(NagiMemorySnapshot& snap,
                 }
                 const uint64_t effective = *curBytes > inactiveFile ? *curBytes - inactiveFile : 0;
                 const uint64_t remMiB = (*maxBytes > effective ? *maxBytes - effective : 0) / nagiMiB;
-                snap.availRamMiB = nagiMinimum(snap.availRamMiB, remMiB);
+                avail = nagiMinimum(avail, remMiB);
             }
         }
         if (cur.empty()) break;
@@ -327,165 +257,37 @@ inline void nagiLinuxApplyCgroup(NagiMemorySnapshot& snap,
         if (slash == std::string::npos) cur.clear();
         else cur.resize(slash);
     }
+    return avail;
 }
 #endif
 
-inline NagiMemorySnapshot nagiSampleMemory() {
-    NagiMemorySnapshot snap;
+// Lightweight live physical-RAM sizing hint used solely to choose memory-saving
+// engine options (mmap/no_host, KV cache compression, Flash Attention, tiling).
+// Never refuses or aborts generation.
+inline NagiMiB nagiLiveAvailableMiB() {
 #ifdef __linux__
-    const std::string mem = nagiReadFileSmall("/proc/meminfo");
-    snap.totalRamMiB = nagiParseProcKiB(mem, "MemTotal:");
-    snap.availRamMiB = nagiParseProcKiB(mem, "MemAvailable:");
-    const auto swapTotal = nagiParseProcKiB(mem, "SwapTotal:");
-    const std::string status = nagiReadFileSmall("/proc/self/status");
-    snap.processRssMiB = nagiParseProcKiB(status, "VmRSS:");
-    snap.processSwapMiB = nagiParseProcKiB(status, "VmSwap:");
-    const std::string swaps = nagiReadFileSmall("/proc/swaps");
-    if (!swaps.empty()) {
-        snap.diskSwapActive = nagiLinuxHasDiskSwapText(swaps);
-    } else {
-#ifndef __ANDROID__
-        snap.diskSwapActive = swapTotal && *swapTotal > 0;
-#endif
-    }
-    nagiLinuxApplyCgroup(snap);
-    snap.availRamMiB = nagiMinimum(snap.availRamMiB, nagiAddressSpaceMiB());
+    const auto mem = nagiReadFileSmall("/proc/meminfo");
+    auto avail = nagiParseProcKiB(mem, "MemAvailable:");
+    avail = nagiLinuxClampCgroup(avail);
+    return nagiMinimum(avail, nagiAddressSpaceMiB());
 #elif defined(_WIN32)
     MEMORYSTATUSEX st{};
     st.dwLength = sizeof(st);
-    if (GlobalMemoryStatusEx(&st)) {
-        snap.totalRamMiB = st.ullTotalPhys / nagiMiB;
-        snap.availRamMiB = st.ullAvailPhys / nagiMiB;
-        snap.diskSwapActive = st.ullTotalPageFile > st.ullTotalPhys;
-    }
-    struct NagiWinMemCountersEx {
-        DWORD cb;
-        DWORD PageFaultCount;
-        SIZE_T PeakWorkingSetSize;
-        SIZE_T WorkingSetSize;
-        SIZE_T QuotaPeakPagedPoolUsage;
-        SIZE_T QuotaPagedPoolUsage;
-        SIZE_T QuotaPeakNonPagedPoolUsage;
-        SIZE_T QuotaNonPagedPoolUsage;
-        SIZE_T PagefileUsage;
-        SIZE_T PeakPagefileUsage;
-        SIZE_T PrivateUsage;
-    };
-    using GetMemInfoFn = BOOL(WINAPI*)(HANDLE, void*, DWORD);
-    static const auto getMemInfo = reinterpret_cast<GetMemInfoFn>(
-        GetProcAddress(GetModuleHandleA("kernel32.dll"), "K32GetProcessMemoryInfo"));
-    if (getMemInfo) {
-        NagiWinMemCountersEx pmc{};
-        pmc.cb = sizeof(pmc);
-        if (getMemInfo(GetCurrentProcess(), &pmc, pmc.cb)) {
-            snap.processRssMiB = pmc.WorkingSetSize / nagiMiB;
-            snap.processSwapMiB = pmc.PrivateUsage > pmc.WorkingSetSize
-                ? (pmc.PrivateUsage - pmc.WorkingSetSize) / nagiMiB : 0;
-        }
-    }
+    if (GlobalMemoryStatusEx(&st)) return st.ullAvailPhys / nagiMiB;
+    return {};
 #elif defined(__APPLE__)
-    uint64_t memsize = 0;
-    size_t memLen = sizeof(memsize);
-    if (sysctlbyname("hw.memsize", &memsize, &memLen, nullptr, 0) == 0 && memsize > 0)
-        snap.totalRamMiB = memsize / nagiMiB;
+    NagiMiB avail;
     const mach_port_t host = mach_host_self();
     vm_size_t pageSize = 0;
     vm_statistics64_data_t vm{};
     mach_msg_type_number_t count = HOST_VM_INFO64_COUNT;
     if (host_page_size(host, &pageSize) == KERN_SUCCESS &&
         host_statistics64(host, HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&vm), &count) == KERN_SUCCESS) {
-        snap.availRamMiB = (static_cast<uint64_t>(vm.free_count) + vm.inactive_count) * pageSize / nagiMiB;
+        avail = (static_cast<uint64_t>(vm.free_count) + vm.inactive_count) * pageSize / nagiMiB;
     }
     mach_port_deallocate(mach_task_self(), host);
-    task_vm_info_data_t tvm{};
-    mach_msg_type_number_t tcount = TASK_VM_INFO_COUNT;
-    if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&tvm), &tcount) == KERN_SUCCESS)
-        snap.processRssMiB = tvm.phys_footprint / nagiMiB;
-#endif
-    return snap;
-}
-
-// Maximum additional physical RAM (in MiB) this job may consume without
-// pushing itself into swap. Combines live physical RAM (minus reserve) and
-// any explicit launcher/test ceiling NAGI_RAM_LIMIT_MIB (minus current RSS).
-inline NagiMiB nagiNoSwapRamMiB(const NagiMemorySnapshot& snap,
-                                NagiMiB explicitLimit = nagiLimit("NAGI_RAM_LIMIT_MIB"),
-                                NagiMiB explicitReserve = nagiLimit("NAGI_RAM_RESERVE_MIB")) {
-    NagiMiB live;
-    if (snap.availRamMiB) {
-        const uint64_t reserve = nagiSwapReserveMiB(*snap.availRamMiB, explicitReserve);
-        live = *snap.availRamMiB > reserve ? *snap.availRamMiB - reserve : 0;
-    }
-    NagiMiB capped;
-    if (explicitLimit) {
-        const uint64_t rss = snap.processRssMiB.value_or(0);
-        capped = *explicitLimit > rss ? *explicitLimit - rss : 0;
-    }
-    return nagiMinimum(live, capped);
-}
-
-inline NagiMiB nagiNoSwapRamMiB() {
-    return nagiNoSwapRamMiB(nagiSampleMemory());
-}
-
-// Runtime guard scoped strictly to this inference worker process: aborts if
-// this worker exceeds its physical RAM budget or starts swapping itself out
-// to SSD. Unrelated OS/background swap is ignored.
-struct NagiMemoryGuard {
-    NagiMemorySnapshot baseline;
-    NagiMiB explicitLimit;
-    uint64_t softPressureMiB = 512;
-    std::atomic<bool> tripped{false};
-    std::chrono::steady_clock::time_point lastPoll{};
-    std::mutex mu;
-
-    void init(const NagiMemorySnapshot& initial,
-              NagiMiB limit = nagiLimit("NAGI_RAM_LIMIT_MIB"),
-              NagiMiB reserve = nagiLimit("NAGI_RAM_RESERVE_MIB")) {
-        std::lock_guard<std::mutex> lock(mu);
-        baseline = initial;
-        explicitLimit = limit;
-        softPressureMiB = std::max<uint64_t>(reserve.value_or(0) * 2, 512);
-        tripped.store(false, std::memory_order_relaxed);
-        lastPoll = std::chrono::steady_clock::now();
-    }
-
-    bool evaluate(const NagiMemorySnapshot& now) {
-        if (tripped.load(std::memory_order_relaxed)) return true;
-        if (explicitLimit && now.processRssMiB && *now.processRssMiB > *explicitLimit) {
-            tripped.store(true, std::memory_order_relaxed);
-            return true;
-        }
-        if (now.diskSwapActive && now.processSwapMiB && baseline.processSwapMiB) {
-            const uint64_t delta = *now.processSwapMiB > *baseline.processSwapMiB
-                ? *now.processSwapMiB - *baseline.processSwapMiB : 0;
-#ifdef _WIN32
-            const bool underPressure = now.availRamMiB && *now.availRamMiB <= softPressureMiB;
-            if (delta >= 64 && underPressure) {
-                tripped.store(true, std::memory_order_relaxed);
-                return true;
-            }
+    return avail;
 #else
-            if (delta >= 32) {
-                tripped.store(true, std::memory_order_relaxed);
-                return true;
-            }
+    return {};
 #endif
-        }
-        return false;
-    }
-
-    bool poll(int minIntervalMs = 100) {
-        if (tripped.load(std::memory_order_relaxed)) return true;
-        std::lock_guard<std::mutex> lock(mu);
-        if (tripped.load(std::memory_order_relaxed)) return true;
-        const auto now = std::chrono::steady_clock::now();
-        if (minIntervalMs > 0 &&
-            std::chrono::duration_cast<std::chrono::milliseconds>(now - lastPoll).count() < minIntervalMs)
-            return false;
-        lastPoll = now;
-        return evaluate(nagiSampleMemory());
-    }
-
-    bool aborted() const { return tripped.load(std::memory_order_relaxed); }
-};
+}

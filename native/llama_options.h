@@ -92,18 +92,18 @@ inline int nagiGpuLayers(const std::string& path, uint64_t modelMiB, uint64_t lo
     return nagiGpuPlan(path, modelMiB, loraMiB, freeMiB).layers;
 }
 
-// Compute the host-RAM weight footprint in MiB. Integrated GPUs share physical
-// RAM, while discrete GPUs hold offloaded layers in dedicated VRAM.
+// Compute the host-RAM weight footprint in MiB as a sizing hint. Integrated GPUs
+// share physical RAM, while discrete GPUs hold offloaded layers in dedicated VRAM.
 inline uint64_t nagiChatHostWeightMiB(const std::string& path, uint64_t modelMiB, uint64_t loraMiB,
                                       const NagiDevice& device, const NagiGpuPlan& plan,
-                                      NagiMiB safeRam) {
+                                      NagiMiB availRam) {
     if (!device.devices[0] || !plan.layers || std::strcmp(device.kind, "discrete") != 0)
         return modelMiB + loraMiB;
     if (plan.layers > 0 && plan.knownCpuBytes)
         return plan.cpuBytes / nagiMiB + (plan.cpuBytes % nagiMiB != 0) + loraMiB;
     if (plan.layers < 0) {
         // Full discrete offload keeps only untied CPU-only embedding tables in RAM.
-        if (!safeRam || modelMiB <= *safeRam) return 0;
+        if (!availRam || modelMiB <= *availRam) return 0;
         std::unique_ptr<gguf_context, decltype(&gguf_free)> meta(
             gguf_init_from_file(path.c_str(), {true, nullptr}), gguf_free);
         if (!meta) return 0;
@@ -113,12 +113,6 @@ inline uint64_t nagiChatHostWeightMiB(const std::string& path, uint64_t modelMiB
             : 0;
     }
     return modelMiB + loraMiB;
-}
-
-inline bool nagiChatFitsPhysicalRam(uint64_t hostWeightMiB, NagiMiB safeRam) {
-    if (!safeRam || hostWeightMiB == 0) return true;
-    const uint64_t minWork = std::min<uint64_t>(128, std::max<uint64_t>(16, hostWeightMiB / 16));
-    return hostWeightMiB + minWork <= *safeRam;
 }
 
 inline NagiMiB nagiGpuRoom(NagiMiB before, NagiMiB after, uint64_t modelMiB,
@@ -134,13 +128,19 @@ inline bool nagiReduceContextMemory(llama_context_params& cp, bool allowCompactC
         cp.n_batch = cp.n_ubatch = cp.n_batch > 128 ? 128 : cp.n_batch > 64 ? 64 : 32;
         return true;
     }
-    // Last CPU attempt only. Leave the model, retained turns and reply
-    // budget intact. llama.cpp checks head dimensions and Flash Attention
-    // support when creating a quantized KV cache.
-    if (!allowCompactCache || cp.type_k != GGML_TYPE_F16 || cp.type_v != GGML_TYPE_F16)
-        return false;
-    cp.type_k = cp.type_v = GGML_TYPE_Q8_0;
-    return true;
+    // Leave the model, retained turns and reply budget intact. llama.cpp
+    // checks head dimensions and Flash Attention support when creating a
+    // quantized KV cache. Step down F16 -> Q8_0 -> Q4_0 only when allocation fails.
+    if (!allowCompactCache) return false;
+    if (cp.type_k == GGML_TYPE_F16 && cp.type_v == GGML_TYPE_F16) {
+        cp.type_k = cp.type_v = GGML_TYPE_Q8_0;
+        return true;
+    }
+    if (cp.type_k == GGML_TYPE_Q8_0 && cp.type_v == GGML_TYPE_Q8_0) {
+        cp.type_k = cp.type_v = GGML_TYPE_Q4_0;
+        return true;
+    }
+    return false;
 }
 
 inline llama_context* nagiCreateContext(llama_model* model, llama_context_params& cp,
@@ -151,11 +151,12 @@ inline llama_context* nagiCreateContext(llama_model* model, llama_context_params
     // space for the retained prompt and its requested reply.
     cp.n_ctx = std::min<size_t>(cp.n_ctx, tokens + budget);
     cp.n_threads = cp.n_threads_batch = nagiThreads();
+    cp.n_seq_max = 1;
     cp.n_outputs_max = 1; // Only the last prompt token produces sampling logits.
     // Single-sequence chat never needs full-context storage for SWA layers.
     cp.swa_full = false;
     cp.n_batch = cp.n_ubatch = nagiPromptBatch(tokens, room, boost);
-    if (proactiveCompactCache && allowCompactCache && room && *room < 512 &&
+    if (proactiveCompactCache && room && *room < 1024 &&
         cp.type_k == GGML_TYPE_F16 && cp.type_v == GGML_TYPE_F16) {
         auto compact = cp;
         compact.type_k = compact.type_v = GGML_TYPE_Q8_0;

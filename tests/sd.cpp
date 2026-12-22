@@ -122,7 +122,7 @@ int main(int argc, char** argv) {
     require(!p.pixels(tensor).data,"reject swapped shape");
     sd_tensor_free(tensor);
 
-    // Phase-aware weight sizing and no-swap fit checks across CPU, integrated and discrete GPUs.
+    // Phase-aware weight sizing and tight-RAM configuration (no hard refusal).
     {
         namespace fs = std::filesystem;
         const fs::path dir = fs::temp_directory_path() / "nagi-sd-noswap-test";
@@ -144,44 +144,11 @@ int main(int argc, char** argv) {
                 "split image model peak phase is smaller than total weights");
 
         NagiDevice cpu{};
-        ggml_backend_dev_t fakeDev = reinterpret_cast<ggml_backend_dev_t>(uintptr_t(1));
-        NagiDevice integrated{{fakeDev, nullptr}, "integrated"};
-        NagiDevice discrete{{fakeDev, nullptr}, "discrete"};
-        NagiImageWeights big{12000, 6800, 0};
-        require(nagiImageFitsPhysicalMemory(big, cpu, 8000, {}), "peak phase fits in 8 GiB CPU RAM");
-        require(!nagiImageFitsPhysicalMemory(big, cpu, 5000, {}), "peak phase rejected on 5 GiB CPU RAM");
-        require(!nagiImageFitsPhysicalMemory(big, integrated, 8000, 4000),
-                "integrated GPU bounded by shared memory");
-        require(nagiImageFitsPhysicalMemory(big, discrete, 4000, 6000),
-                "discrete GPU combines dedicated VRAM and host RAM");
-        require(!nagiImageFitsPhysicalMemory(big, discrete, 4000, 2000),
-                "discrete GPU rejected when VRAM + RAM cannot hold peak phase");
-        require(!nagiImageFitsPhysicalMemory(big, discrete, 64, 16000),
-                "discrete GPU still requires minimal host working RAM");
-
-        // Tight physical RAM sets max_ram, flash attention, and VAE tiling cleanly.
         Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
-        p = {512, 512, 4, 0, 0, 7.f, "auto", "auto", "test", ""};
-        require(p.configure(model.get(), gen.get(), split, cpu, 512, false, 2048, {}),
-                "tight RAM configuration with max_ram");
+        p = {512, 512, 4, 0, 0, 7.f, "auto", "auto", "test", "", {{lora, 0.8f}}};
+        require(p.configure(model.get(), gen.get(), split, cpu, 512, false),
+                "tight RAM configuration with forward LoRA, flash_attn_mode=auto, conv_direct_mode=auto");
 
-        // Pre-flight refusal returns code 6 before allocating when RAM limit is tiny.
-#ifdef _WIN32
-        _putenv_s("NAGI_COMPUTE", "cpu");
-        _putenv_s("NAGI_RAM_LIMIT_MIB", "1");
-#else
-        setenv("NAGI_COMPUTE", "cpu", 1);
-        setenv("NAGI_RAM_LIMIT_MIB", "1", 1);
-#endif
-        nagi_image::Result unused(nullptr, sd_result_free);
-        const int refused = nagi_image::generate(
-            p, split, unused, [](const NagiDevice&, sd_opt_t*) { return true; }, [](int, int) {});
-        require(refused == 6, "image generation refuses with code 6 when physical RAM is insufficient");
-#ifdef _WIN32
-        _putenv_s("NAGI_RAM_LIMIT_MIB", "");
-#else
-        unsetenv("NAGI_RAM_LIMIT_MIB");
-#endif
         std::error_code ec;
         fs::remove_all(dir, ec);
     }

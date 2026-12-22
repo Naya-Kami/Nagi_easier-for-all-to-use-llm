@@ -89,7 +89,10 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
     const bool boost = nagiPerformanceThreads() != 0;
     auto device = nagiSelectDevice(nagiComputeMode());
     const auto gpuFree = nagiDeviceMiB(device, effectiveRam);
-    auto plan = device.devices[0] ? nagiGpuPlan(file, modelMiB, loraMiB, gpuFree) : NagiGpuPlan{};
+    const bool integratedGpu = device.devices[0] && std::strcmp(device.kind, "integrated") == 0;
+    auto plan = device.devices[0]
+        ? nagiGpuPlan(file, modelMiB, loraMiB, gpuFree, integratedGpu)
+        : NagiGpuPlan{};
     int layers = plan.layers;
     if (!layers) device = {};
     uint64_t hostWeightMiB = nagiChatHostWeightMiB(file, modelMiB, loraMiB, device, plan, effectiveRam);
@@ -104,15 +107,24 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
     std::unique_ptr<llama_context, decltype(&llama_free)> ctx(nullptr, llama_free);
     std::vector<llama_token> tokens;
     auto cp = llama_context_default_params();
-    // With partial placement, moving individual operations from CPU layers
-    // back to the GPU fragments prefill and stages the weights there again.
-    if (layers > 0) cp.op_offload = false;
+    // With partial placement, moving individual operations or the KV cache
+    // onto the GPU fragments prefill and can push VRAM into WDDM shared RAM.
+    if (layers > 0) {
+        cp.op_offload = false;
+        cp.offload_kqv = false;
+    }
     if (report) report(device);
     for (;;) {
         auto mp = llama_model_default_params();
         mp.devices = device.devices;
         mp.n_gpu_layers = layers;
+#ifdef __APPLE__
         mp.load_mode = LLAMA_LOAD_MODE_MMAP;
+#else
+        // Full GPU offload streams via Direct I/O (auto-falling back to buffered reads)
+        // so gigabytes of uploaded weights do not duplicate in OS file pagecache.
+        mp.load_mode = (layers < 0) ? LLAMA_LOAD_MODE_DIRECT_IO : LLAMA_LOAD_MODE_MMAP;
+#endif
         mp.use_extra_bufts = repack;
         // Keep CPU-resident weights directly in clean read-only mmap instead of
         // copying them into writable GPU host-pinned anonymous RAM buffers.

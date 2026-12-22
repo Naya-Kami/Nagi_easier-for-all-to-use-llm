@@ -1,28 +1,28 @@
 # Nagi-easier-for-all-to-use
 
-**Nagi 1.5.8.1**（Android / Windows / Linux / macOS）
+**Nagi 1.5.8.2**（Android / Windows / Linux / macOS）
 
-v1.5.8.1では、メモリ不足が見込まれても事前拒否や自動中断で止めず、`llama.cpp`・`stable-diffusion.cpp` の処理自体を改善（`no_host` による読み取り専用 `mmap` 維持、Windows/Linux/macOS での全量先読み抑止、段階的 `Q8_0`/`Q4_0` KV キャッシュ圧縮、全モジュールでの Flash Attention／直接畳み込み自動活用、LoRA の `forward` 適用による mmap コピーオンライト防止、完了ステージのページキャッシュ解放）して SSD スワップへの書き込みを最小限に抑えながら動作を続けられるようにしました。
+v1.5.8.2では、メモリ不足が見込まれても事前拒否や自動中断で止めず、`llama.cpp`・`stable-diffusion.cpp` の処理自体をさらに改善しました。従来の改善（`no_host` による読み取り専用 `mmap` 維持、全量先読み抑止、Flash Attention／直接畳み込み自動活用、LoRA の `forward` 適用による mmap コピーオンライト防止、段階的 `Q8_0`/`Q4_0` KV キャッシュ圧縮）に加え、GPU 全層ロード時の Direct I/O による OS ページキャッシュ二重化防止、Windows WDDM／内蔵 GPU の安全余白拡大とセグメント計算・ブロック退避、逼迫時の画像モデル `params_backend="disk"` ストリーミング、巨大 F32/F16/BF16 画像モデルの自動 `q8_0`/`q4_0` 量子化ロード、逼迫時の先読み `Q4_0`/`Q8_0` KV キャッシュ、Windows/Linux での `VirtualUnlock`・`POSIX_FADV_DONTNEED` による完了ページ解放によって SSD スワップへの書き込みをより強力に抑えながら動作を続けられるようにしました。
 
 「生成設定」では、端末で検出したCPU・GPUを機種名の一覧から選べます。迷ったときは「自動で選ぶ」のまま使えます。端末の性能を引き出したいときは「性能を優先」をオンにしてください。
 
 Android 9以降の端末（API 28）およびデスクトップ環境を対象にしたオフラインのチャット・画像生成アプリです。4B版・デスクトップ版は初回モデル取得用にインターネット通信を行いますが、会話と画像生成は端末上で実行し、入力や履歴を外部に送信しません。写真や端末全体へのアクセス許可も不要です。（llmなどはhuggingfaceやgithubからダウンロードしてください）
 
-## 公開版のダウンロード（v1.5.8.1）
+## 公開版のダウンロード（v1.5.8.2）
 
 [ダウンロードページ](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/)では、お使いの端末向けのファイルを先頭に表示します。
 
 | OS | 配布ファイル | 使い方 |
 | --- | --- | --- |
-| **Android** | [4B版](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1435919b23e013d8fb6cfed10398a3ba13e53cef/downloads/v1.5.8.1/android/Nagi-4B-1.5.8.1.apk) / [Lite版](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1435919b23e013d8fb6cfed10398a3ba13e53cef/downloads/v1.5.8.1/android/Nagi-Lite-1.5.8.1.apk) | 署名済み・16 KBページ対応（CPU＋Vulkan） |
-| **Windows** (x86_64) | [Nagi-1.5.8.1-windows-x86_64.zip](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1435919b23e013d8fb6cfed10398a3ba13e53cef/downloads/v1.5.8.1/windows/Nagi-1.5.8.1-windows-x86_64.zip) | フォルダ全体を展開して `Nagi.exe` を開く（CPU＋Vulkan） |
-| **Linux** (x86_64) | [Nagi-1.5.8.1-linux-x86_64.tar.gz](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1435919b23e013d8fb6cfed10398a3ba13e53cef/downloads/v1.5.8.1/linux/Nagi-1.5.8.1-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（CPU＋Vulkan・`./install-desktop.sh` でメニュー登録） |
-| **macOS** (Apple Silicon / Intel) | [Nagi-1.5.8.1-macos-source.tar.gz](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1435919b23e013d8fb6cfed10398a3ba13e53cef/downloads/v1.5.8.1/macos/Nagi-1.5.8.1-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.8.1/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
+| **Android** | [4B版](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/android/Nagi-4B-1.5.8.2.apk) / [Lite版](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/android/Nagi-Lite-1.5.8.2.apk) | 署名済み・16 KBページ対応（CPU＋Vulkan） |
+| **Windows** (x86_64) | [Nagi-1.5.8.2-windows-x86_64.zip](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/windows/Nagi-1.5.8.2-windows-x86_64.zip) | フォルダ全体を展開して `Nagi.exe` を開く（CPU＋Vulkan） |
+| **Linux** (x86_64) | [Nagi-1.5.8.2-linux-x86_64.tar.gz](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/linux/Nagi-1.5.8.2-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（CPU＋Vulkan・`./install-desktop.sh` でメニュー登録） |
+| **macOS** (Apple Silicon / Intel) | [Nagi-1.5.8.2-macos-source.tar.gz](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/macos/Nagi-1.5.8.2-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.8.2/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
 
 - Windows・Linuxの配布版にはAVX2に対応したx86_64 CPUが必要です。Linux版はglibc 2.39以降と、GLIBCXX_3.4.32に対応するlibstdc++が必要です。
 - デスクトップ版の更新時は、旧版の「モデル管理」→「Nagiを終了」で常駐を終了してから新しいフォルダのアプリを起動してください。
 - デスクトップ版の保存先: Windows `%LOCALAPPDATA%\Nagi` / Linux `~/.local/share/nagi` / macOS `~/Library/Application Support/Nagi`（実行ファイルと同じフォルダに `data` フォルダを置くとポータブル保存になります）。
-- 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.8.1/SHA256SUMS.txt) またはダウンロードページで確認できます。
+- 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.8.2/SHA256SUMS.txt) またはダウンロードページで確認できます。
 
 ## Android 版のインストールと使い方
 
@@ -240,7 +240,7 @@ unset APK_7Z UNSIGNED
 
 ```bash
 for edition in 4B Lite; do
-  file="Nagi-$edition-1.5.8.1"
+  file="Nagi-$edition-1.5.8.2"
   zipalign -c -P 16 4 "$file-unsigned.apk" || exit 1
   apksigner sign --ks "$KEYSTORE" --out "$file.apk" "$file-unsigned.apk" || exit 1
   apksigner verify --verbose --print-certs "$file.apk" || exit 1
@@ -249,7 +249,7 @@ done
 
 署名するとファイルのSHA-256が変わります。公開時は署名後のファイルからチェックサムを作成してください。
 
-v1.5.8.1の配布ファイルは [gh-pages-assets](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages-assets/downloads/v1.5.8.1) にあります。[gh-pages](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages) の `index.html` はファイルのあるコミットを指定しています。署名済み版を公開する際は、リンク先のコミットとファイル名、署名に関する説明、`downloads/v1.5.8.1/SHA256SUMS.txt` を合わせて更新してください。
+v1.5.8.2の配布ファイルは [gh-pages-assets](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages-assets/downloads/v1.5.8.2) にあります。[gh-pages](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages) の `index.html` はファイルのあるコミットを指定しています。署名済み版を公開する際は、リンク先のコミットとファイル名、署名に関する説明、`downloads/v1.5.8.2/SHA256SUMS.txt` を合わせて更新してください。
 
 ## 検証
 

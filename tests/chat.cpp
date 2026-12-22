@@ -42,9 +42,22 @@ static void placement() {
     add("blk.5.a", 4);
     check(nagiFittingLayers(meta.get(), 4096) == 0, "out of range block");
     check(nagiGpuLayers("", 400, 0, {}) == -1, "unreported GPU memory");
-    check(nagiGpuLayers("", 400, 0, 512) == 0, "reserve GPU work space");
-    check(nagiGpuLayers("", 400, 0, 912) == -1, "skip extra read when model fits");
-    check(nagiGpuLayers("", 400, 400, 912) == 0, "reserve adapter memory");
+#ifdef _WIN32
+    constexpr uint64_t discreteReserve = 1024;
+#else
+    constexpr uint64_t discreteReserve = 768;
+#endif
+    check(nagiGpuLayers("", 400, 0, discreteReserve, false) == 0, "reserve GPU work space");
+    check(nagiGpuLayers("", 400, 0, discreteReserve + 400, false) == -1,
+          "skip extra read when model fits");
+    check(nagiGpuLayers("", 400, 400, discreteReserve + 400, false) == 0, "reserve adapter memory");
+    check(nagiGpuLayers("", 400, 0, 1400, false) == -1, "discrete GPU fits at 1400 MiB");
+#ifndef __APPLE__
+    check(nagiGpuLayers("", 400, 0, 1500, true) == 0,
+          "non-Apple integrated GPU prefers CPU mmap when headroom is tight");
+    check(nagiGpuLayers("", 400, 0, 2048, true) == -1,
+          "non-Apple integrated GPU allows offload with ample headroom");
+#endif
     check(nagiGpuRoom(4096, 4096, 3072, 48, -1) == 976, "static Vulkan heap");
     check(nagiGpuRoom(4096, 512, 3072, 48, -1) == 464, "less VRAM after upload");
     check(nagiGpuRoom(4096, 512, 8192, 48, 5) == 464, "partial upload");

@@ -1,0 +1,5 @@
+da03fbcda6de72964a603830989d71a43552e66ea35ff7332377bc1a6647ee3f  android/Nagi-4B-1.5.8.2.apk
+3094a09c0c2dc9f1e7e7cefac80fa898581a77f70d9af99bf8392aad56d18656  android/Nagi-Lite-1.5.8.2.apk
+dd2e5a7a27152b5757386f0cb68fb2f897c15cfdf62caad950cdc6f7ca64258f  windows/Nagi-1.5.8.2-windows-x86_64.zip
+dacd2cfd792f652fc48ce851dc66ba65eed770156bcf989f1822068a6b97668e  linux/Nagi-1.5.8.2-linux-x86_64.tar.gz
+6e5d16f55d20689e2e7af3045242bb0eb3296e1f8b1ae180f18a261881dbfe26  macos/Nagi-1.5.8.2-macos-source.tar.gz

@@ -55,6 +55,54 @@ static void placement() {
     check(!nagiCanRepack(true, 1024, 0, 8192), "unknown model size keeps mmap");
     check(!nagiCanRepack(true, 1024, 512, 1535), "no room for a second copy");
     check(nagiCanRepack(true, 1024, 512, 1536) == (sizeof(void*) >= 8), "repack budget");
+
+    // Verify CPU-resident byte accounting and no-swap fit checks.
+    std::unique_ptr<gguf_context, decltype(&gguf_free)> planMeta(gguf_init_empty(), gguf_free);
+    std::unique_ptr<ggml_context, decltype(&ggml_free)> planCtx(
+        ggml_init({4096, nullptr, true}), ggml_free);
+    auto addPlan = [&](const char* name, int floats) {
+        auto* tensor = ggml_new_tensor_1d(planCtx.get(), GGML_TYPE_F32, floats);
+        gguf_add_tensor(planMeta.get(), ggml_set_name(tensor, name));
+    };
+    gguf_set_val_str(planMeta.get(), "general.architecture", "example");
+    gguf_set_val_u32(planMeta.get(), "example.block_count", 2);
+    addPlan("token_embd.weight", 64); // 256 B CPU-only (untied)
+    addPlan("output.weight", 32);     // 128 B
+    addPlan("blk.0.w", 128);          // 512 B
+    addPlan("blk.1.w", 64);           // 256 B
+    const auto partial = nagiPlanFittingLayers(planMeta.get(), 384); // output + blk.1 fit
+    check(partial.layers == 2 && partial.knownCpuBytes && partial.cpuBytes == 256 + 512,
+          "partial GPU offload tracks exact CPU-resident bytes");
+    const auto all = nagiPlanFittingLayers(planMeta.get(), 4096);
+    check(all.layers == 3 && all.knownCpuBytes && all.cpuBytes == 256,
+          "full GPU offload leaves only untied embeddings on CPU");
+    check(nagiChatFitsPhysicalRam(2048, 2500), "model fits in safe physical RAM");
+    check(!nagiChatFitsPhysicalRam(2048, 2000), "model larger than safe physical RAM refused");
+    check(nagiChatFitsPhysicalRam(0, 0), "unknown zero file size not rejected");
+
+    // Pre-flight refusal (exit code 6) when NAGI_RAM_LIMIT_MIB is below a real file's size.
+    const auto tiny = std::filesystem::temp_directory_path() / "nagi-noswap-chat-test.gguf";
+    {
+        std::ofstream out(tiny, std::ios::binary);
+        std::string payload(2 * nagiMiB, '\0');
+        out.write(payload.data(), static_cast<std::streamsize>(payload.size()));
+    }
+#ifdef _WIN32
+    _putenv_s("NAGI_COMPUTE", "cpu");
+    _putenv_s("NAGI_RAM_LIMIT_MIB", "1");
+#else
+    setenv("NAGI_COMPUTE", "cpu", 1);
+    setenv("NAGI_RAM_LIMIT_MIB", "1", 1);
+#endif
+    check(nagi_chat::generate(tiny.string(), {"hello"}, 64, [](const char*, int) {}) == 6,
+          "refuse chat model before loading when physical RAM limit is too small");
+#ifdef _WIN32
+    _putenv_s("NAGI_RAM_LIMIT_MIB", "");
+#else
+    unsetenv("NAGI_RAM_LIMIT_MIB");
+#endif
+    std::error_code ec;
+    std::filesystem::remove(tiny, ec);
     std::puts("GGUF placement, adapter and CPU memory budgets OK");
 }
 

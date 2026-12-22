@@ -48,4 +48,7 @@ endif()
 
 if(ENGINE STREQUAL "sd")
   include("${CMAKE_CURRENT_LIST_DIR}/sd_single_step.cmake")
+  include("${CMAKE_CURRENT_LIST_DIR}/sd_no_swap.cmake")
+elseif(ENGINE STREQUAL "llama")
+  include("${CMAKE_CURRENT_LIST_DIR}/llama_no_swap.cmake")
 endif()

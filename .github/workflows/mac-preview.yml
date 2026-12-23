@@ -1,0 +1,32 @@
+name: Build Nagi macOS preview 1
+on:
+  push:
+    branches: [build/macos-distributed-preview-1]
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: command -v ninja || brew install ninja
+      - run: ./desktop/build-macos.sh
+        env:
+          JOBS: '3'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nagi-macos-${{ matrix.arch }}
+          path: build/release/macos/*.zip
+          if-no-files-found: error

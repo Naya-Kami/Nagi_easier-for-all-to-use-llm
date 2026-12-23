@@ -1,0 +1,33 @@
+#include <winver.h>
+
+1 24 "nagi.manifest"
+1 ICON "nagi.ico"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION 1,5,8,2
+ PRODUCTVERSION 1,5,8,2
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS VS_FF_PRERELEASE
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", "Naya-Kami\0"
+            VALUE "FileDescription", "Nagi Preview 1 - Offline AI Chat & Image Generation\0"
+            VALUE "FileVersion", "1.5.8.2\0"
+            VALUE "InternalName", "Nagi Preview 1\0"
+            VALUE "LegalCopyright", "Copyright (c) 2026 Naya-Kami\0"
+            VALUE "OriginalFilename", "Nagi.exe\0"
+            VALUE "ProductName", "Nagi Preview 1\0"
+            VALUE "ProductVersion", "1.5.8.2\0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END

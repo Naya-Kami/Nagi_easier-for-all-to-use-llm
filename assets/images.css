@@ -1,0 +1,362 @@
+#panel[data-mode='register'] {
+  max-height: 94%;
+}
+#panel[data-mode='register'] label {
+  margin: 12px 0 5px;
+}
+#imageFiles {
+  margin-top: 10px;
+}
+.modelText small span {
+  display: inline-block;
+}
+#imageFiles button {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+.imageLead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 36px;
+  font-size: 14px;
+}
+.imageLead button {
+  color: var(--jade);
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 38px;
+  padding: 0 2px 0 8px;
+}
+.imageAuto {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--shade);
+  border-radius: 999px;
+  padding: 3px 9px;
+}
+.methodSection {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  margin: 9px 2px 5px;
+}
+.imageLead + .methodSection {
+  margin-top: 2px;
+  color: #2f6c61;
+}
+.methodChoices {
+  display: grid;
+  gap: 6px;
+}
+.verifiedGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.expGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.methodCard {
+  min-width: 0;
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: white;
+  flex-direction: column;
+  transition:
+    background 0.14s,
+    border-color 0.14s,
+    transform 0.14s;
+}
+.methodCard.verified {
+  padding: 9px 10px;
+  min-height: 56px;
+  align-items: stretch;
+  justify-content: space-between;
+  text-align: left;
+  border-color: #d2e4df;
+  box-shadow: 0 1px 4px #153b3207;
+}
+.methodTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+}
+.methodTop strong {
+  font-size: 14px;
+  line-height: 1.3;
+  min-width: 0;
+}
+.methodCount {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.methodMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 100%;
+  margin-top: 5px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+.methodBadge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #e8f7f1;
+  color: #0f7663;
+  font-size: 10.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.methodCard.experimental {
+  padding: 7px 4px;
+  min-height: 48px;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  background: #fbfdfd;
+}
+.methodCard.experimental strong {
+  font-size: 12.5px;
+  line-height: 1.3;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+.methodCard.experimental small {
+  display: block;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: var(--muted);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.methodCard[aria-pressed='true'] {
+  color: #006e5f;
+  border-color: #00937e;
+  background: #edf9f5;
+  box-shadow: inset 0 0 0 1px #00937e;
+}
+.methodCard[aria-pressed='true'] small,
+.methodCard[aria-pressed='true'] .methodCount {
+  color: #1f6b5d;
+}
+.methodCard[aria-pressed='true'] .methodBadge {
+  background: var(--jade);
+  color: white;
+}
+.imageSlotsWrap {
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+.imageSlotsHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.imageSlotsHead b {
+  font-size: 14px;
+}
+.imageSlotsHead span {
+  font-size: 12px;
+  color: var(--muted);
+  text-align: right;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.imageHint {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.imageSlot {
+  width: 100%;
+  border-radius: 14px;
+  padding: 11px 12px;
+  margin: 7px 0;
+  text-align: left;
+  font-size: 14px;
+  background: var(--shade);
+  border: 1px solid #e1ece9;
+}
+.imageSlot.ready {
+  background: #eff9f5;
+  border-color: #bfe4da;
+}
+.imageSlot i {
+  background: white;
+  border: 1px solid var(--line);
+  width: 29px;
+  height: 29px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--jade);
+  font-size: 13px;
+  font-weight: 600;
+  font-style: normal;
+  border-radius: 50%;
+}
+.imageSlot.ready i {
+  background: var(--jade);
+  color: white;
+  border-color: transparent;
+}
+.imageSlot i svg {
+  width: 17px;
+  height: 17px;
+}
+.imageSlot span {
+  min-width: 0;
+  flex: 1;
+  margin: 0 10px;
+}
+.imageSlot small {
+  color: var(--muted);
+  font-size: 12px;
+  display: block;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.imageSlot > svg {
+  width: 20px;
+  height: 20px;
+  color: var(--jade);
+}
+#fileFeedback:empty {
+  display: none;
+}
+#fileFeedback {
+  margin: 12px 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.presetList {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: -2px 0 9px 12px;
+}
+.presetBtn {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px dashed #c8dfd9;
+  background: #f8fcfb;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  font-size: 12px;
+  color: #154c43;
+}
+.presetBtn.cached {
+  border-style: solid;
+  border-color: #a8dacd;
+  background: #eef9f5;
+}
+.presetBtn > svg {
+  width: 15px;
+  height: 15px;
+  color: var(--jade);
+  flex-shrink: 0;
+}
+.presetText {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.presetText b {
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.presetText small {
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.presetBadge {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: #e9f0ee;
+  color: #46615c;
+  font-size: 9.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.presetBadge.uncensored {
+  background: #e4f6f0;
+  color: #0b7260;
+}
+.presetSize {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--jade);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+@media (max-width: 350px) {
+  .presetList {
+    margin-left: 4px;
+  }
+  .presetBtn {
+    flex-wrap: wrap;
+  }
+  .presetSize {
+    margin-left: 23px;
+  }
+  .expGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 340px) {
+  .verifiedGrid {
+    gap: 6px;
+  }
+  .methodCard.verified {
+    padding: 8px 7px;
+  }
+  .methodTop strong {
+    font-size: 13px;
+  }
+  .methodCount,
+  .methodMeta {
+    font-size: 10px;
+  }
+  .methodBadge {
+    font-size: 9.5px;
+    padding: 1px 5px;
+  }
+  .imageSlot {
+    padding: 10px 8px;
+  }
+  .imageSlot span {
+    margin: 0 7px;
+  }
+}

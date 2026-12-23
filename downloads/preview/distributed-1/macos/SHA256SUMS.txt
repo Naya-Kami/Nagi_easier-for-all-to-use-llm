@@ -1,2 +1,2 @@
-832c5c2198f7dad6e56aa3a3d3a00ef5b58280ef01d2215539424cd1c5f02abe  Nagi-1.5.8.2-distributed-preview1-macos-arm64.zip
-c1bb678f9d182c1c79c21c818890e1193af01af6b13a1e2d7554f00122eadd44  Nagi-1.5.8.2-distributed-preview1-macos-x86_64.zip
+1f9127623e6aaaacebc3d4d5603c076e6a867c3afbb90d1050c3d5226ed599d2  Nagi-1.5.8.2-distributed-preview1-macos-arm64.zip
+70b6638bc8f5e58e0fcb8a79435550c25fe09687ccb3050a12da1d94fa94c44c  Nagi-1.5.8.2-distributed-preview1-macos-x86_64.zip

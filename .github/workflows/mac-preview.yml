@@ -35,6 +35,7 @@ jobs:
             cp "target/$target/release/nagi" "$app/Contents/MacOS/nagi"
             strip -x "$app/Contents/MacOS/nagi"
             cp desktop/icon.svg "$app/Contents/Resources/icon.svg"
+            rm -f "$app/Contents/Resources/AppIcon.icns"
             APP_BUNDLE="$app"
             BUILD_DIR="$PWD/$arch"
             ROOT="$PWD"

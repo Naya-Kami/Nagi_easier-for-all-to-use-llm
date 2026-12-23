@@ -1,53 +1,42 @@
-name: Repackage macOS preview icons
+name: Build Nagi macOS preview 1
 on:
   push:
     branches: [build/macos-distributed-preview-1]
-    paths: ['.github/workflows/mac-preview.yml']
 permissions:
-  contents: write
+  contents: read
 jobs:
   package:
-    runs-on: macos-15
-    timeout-minutes: 20
-    env:
-      MACOSX_DEPLOYMENT_TARGET: '12.0'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 110
     steps:
       - uses: actions/checkout@v4
-      - name: Rebuild launchers with unchanged preview 1 engines
+        with:
+          ref: '670ecceae59c0f92b6218046a7c0be4953f4375b'
+          persist-credentials: false
+      - run: command -v ninja || brew install ninja
+      - run: ./desktop/build-macos.sh
+        name: Compile and sign preview bundle
+        env:
+          JOBS: '3'
+          MACOSX_DEPLOYMENT_TARGET: '12.0'
+      - name: Check architecture, identity and local signature
         run: |
           set -eu
-          rustup target add x86_64-apple-darwin
-          mkdir -p packages
-          for arch in arm64 x86_64; do
-            hash=741b0c78c42a507e33f05a163bcd9f32382cff7ec40c273cc37a2d81ee528659
-            target=aarch64-apple-darwin
-            if [[ $arch == x86_64 ]]; then
-              hash=792cb7b1c6fd8525293e7ae953276e13f0063549181331efb89fa44ab298b753
-              target=x86_64-apple-darwin
-            fi
-            file="Nagi-1.5.8.2-distributed-preview1-macos-$arch.zip"
-            curl -fsSL --retry 3 "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/2e4c0a7197865b673612e669f3d537ca47cadf70/downloads/preview/distributed-1/macos/$file" -o old.zip
-            echo "$hash  old.zip" | shasum -a 256 -c -
-            ditto -x -k old.zip "$arch"
-            app="$arch/Nagi 試験版.app"
-            mv "$arch/Nagi-Preview.app" "$app"
-            cargo build --release --locked --manifest-path desktop/Cargo.toml --target-dir target --target "$target"
-            cp "target/$target/release/nagi" "$app/Contents/MacOS/nagi"
-            strip -x "$app/Contents/MacOS/nagi"
-            cp desktop/icon.svg "$app/Contents/Resources/icon.svg"
-            rm -f "$app/Contents/Resources/AppIcon.icns"
-            APP_BUNDLE="$app"
-            BUILD_DIR="$PWD/$arch"
-            ROOT="$PWD"
-            VERSION=1.5.8.2
-            ARCH="$arch"
-            sed -n '/^# Generate AppIcon/,/^if command -v ditto/{ /^if command -v ditto/!p; }' desktop/build-macos.sh > "$RUNNER_TEMP/brand.sh"
-            source "$RUNNER_TEMP/brand.sh"
-            codesign --verify --deep --strict "$app"
-            ditto -c -k --keepParent "$app" "packages/$file"
-          done
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add -f packages/*.zip
-          git commit -m 'Stage signed macOS preview bundles with preview icons'
-          git push origin HEAD:refs/heads/build/macos-distributed-preview-1
+          app="build/release/macos/Nagi 試験版.app"
+          codesign --verify --deep --strict "$app"
+          test -s "$app/Contents/Resources/AppIcon.icns"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = jp.nagi.chat.preview
+          for f in nagi nagi-llama nagi-sd; do lipo -verify_arch "${{ matrix.arch }}" "$app/Contents/MacOS/$f"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nagi-macos-${{ matrix.arch }}
+          path: build/release/macos/*.zip
+          if-no-files-found: error

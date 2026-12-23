@@ -11,13 +11,16 @@ final class Wifi {
     static volatile String peers = "";
     static volatile boolean sharing;
     private static boolean loaded;
+    private static boolean profileSent;
 
     static String handle(Context context, String command) {
-        if (command.length() > 128 || !command.matches("interfaces|status|code|peers|stop|clear|(start|add) [ -~]+"))
+        if (command.length() > 128 || !command.matches("interfaces|status|code|regen|kick|discover|peers|stop|clear|(start|add|remove) [ -~]+"))
             return "error";
-        if (!loaded && command.equals("peers")) return "";
-        if (!loaded && command.equals("status")) return "off";
-        if (!loaded && command.equals("code")) return "error";
+        if (!loaded && (command.equals("peers") || command.equals("clear") || command.startsWith("remove ")))
+            return "[]";
+        if (!loaded && (command.equals("status") || command.equals("stop"))) return "off";
+        if (!loaded && (command.equals("code") || command.equals("regen") || command.equals("kick")))
+            return "error";
         try {
             if (!loaded) {
                 if (context != null && HardwareInfo.supportsVulkan(context)) {
@@ -31,13 +34,20 @@ final class Wifi {
                 }
                 loaded = true;
             }
-            String result = Inference.wifi(command);
-            if (result == null || result.equals("error")) return "error";
-            if (command.startsWith("add ") || command.equals("clear")) {
-                String config = Inference.wifi("config");
-                peers = config == null || config.equals("error") ? "" : config;
+            if (!profileSent && context != null && (command.startsWith("start ") || command.startsWith("add "))) {
+                Inference.wifi("profile " + HardwareInfo.wifiProfile(context));
+                profileSent = true;
             }
-            if (command.startsWith("start ") || command.equals("stop") || command.equals("status"))
+            String result = Inference.wifi(command);
+            if (result == null) return "error";
+            boolean ok = !result.equals("error") && !result.startsWith("error:");
+            if (ok && (command.startsWith("add ") || command.startsWith("remove ")
+                    || command.equals("clear") || command.equals("peers"))) {
+                String config = Inference.wifi("config");
+                peers = config == null || config.equals("error") || config.startsWith("error:") ? "" : config;
+            }
+            if (ok && (command.startsWith("start ") || command.equals("stop")
+                    || command.equals("status") || command.equals("kick")))
                 sharing = !result.equals("off");
             return result;
         } catch (LinkageError | RuntimeException e) {

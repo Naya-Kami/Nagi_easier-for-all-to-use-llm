@@ -24,15 +24,15 @@ fi
 coproc SUPPORT { exec "$helper" --helper; }
 pid=$SUPPORT_PID
 printf 'start 127.0.0.2 64\ncode\n' >&"${SUPPORT[1]}"
-read -r host _ <&"${SUPPORT[0]}"
-[[ $host == 127.0.0.2 ]]
+read -r status_json <&"${SUPPORT[0]}"
+[[ $status_json == *'"host":"127.0.0.2"'* ]]
 read -r code <&"${SUPPORT[0]}"
-[[ $code == 127.0.0.2/* ]]
+[[ $code =~ ^127\.0\.0\.2/[0-9]{6}$ ]]
 NAGI_TEST_SECOND="$code" "$out/check"
 printf 'status\n' >&"${SUPPORT[1]}"
-read -r _ _ _ products _ <&"${SUPPORT[0]}"
+read -r status_after <&"${SUPPORT[0]}"
 # Three concurrent shares plus the failed first helper's last share.
-[[ $products == 4 ]]
+[[ $status_after == *'"products":4'* ]]
 input=${SUPPORT[1]}
 exec {input}>&-
 wait "$pid"

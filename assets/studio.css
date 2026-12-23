@@ -1318,7 +1318,7 @@
 
 .hardwareLink + .hardwareLink { margin-top: 8px; }
 #wifiPanel section { margin: 14px 0; }
-#wifiPanel h3 { margin: 0 0 12px; font-size: 15px; }
+#wifiPanel h3 { margin: 0 0 8px; font-size: 15px; }
 #wifiPanel label { display: block; margin: 10px 0; font-size: 13px; }
 #wifiPanel input, #wifiPanel textarea, #wifiPanel select {
   width: 100%;
@@ -1331,11 +1331,143 @@
   font-size: 14px;
   color: inherit;
 }
-#wifiPanel textarea { max-height: none; overflow-wrap: anywhere; word-break: break-all; line-height: 1.5; display: block; }
 #wifiPanel input, #wifiPanel textarea { font-family: monospace; user-select: text; -webkit-user-select: text; }
 #wifiPanel button { width: 100%; }
-#wifiInput { -webkit-text-security: disc; }
-#wifiInput::placeholder { -webkit-text-security: none; }
-.wifiActions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 8px; }
+#wifiPanel .wifiSmallBtn { width: auto; flex-shrink: 0; padding: 6px 12px; font-size: 13px; }
 #wifiPanel[aria-busy] button { opacity: .55; pointer-events: none; }
-#wifiPeers, #wifiUsage, #wifiAddress { white-space: pre-line; font-size: 13px; color: var(--jade); overflow-wrap: anywhere; }
+.wifiRoles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  margin: 0 0 12px;
+  border-radius: 12px;
+  background: var(--light);
+  border: 1px solid var(--line);
+}
+#wifiPanel .wifiRoles button {
+  padding: 9px 6px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+#wifiPanel .wifiRoles button[aria-pressed="true"] {
+  background: white;
+  color: #066b60;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
+}
+.wifiRoleDesc { display: grid; gap: 10px; margin: 8px 0 10px; }
+.wifiRoleDesc b { font-size: 14px; }
+.wifiRoleDesc .hint { margin: 2px 0 0; }
+.wifiBanner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  margin: 4px 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  background: white;
+}
+.wifiBanner strong { display: block; font-size: 14px; }
+.wifiBanner span { display: block; font-size: 12px; opacity: .82; margin-top: 2px; overflow-wrap: anywhere; }
+.wifiDot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; background: #8c9695; }
+.wifiBanner.is-waiting { border-left-color: #8c9695; }
+.wifiBanner.is-connected { border-left-color: #0b8a78; background: #f2fbf8; }
+.wifiBanner.is-connected .wifiDot { background: #0b8a78; }
+.wifiBanner.is-computing { border-left-color: #5b3fd6; background: #f6f3ff; }
+.wifiBanner.is-computing .wifiDot { background: #5b3fd6; }
+.wifiBanner.is-reconnecting { border-left-color: #c7830a; background: #fff9eb; }
+.wifiBanner.is-reconnecting .wifiDot { background: #c7830a; }
+.wifiBanner.is-disconnected { border-left-color: #c0362c; background: #fff4f3; }
+.wifiBanner.is-disconnected .wifiDot { background: #c0362c; }
+.wifiPinBox {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 10px;
+  margin: 10px 0;
+  border-radius: 12px;
+  background: var(--light);
+  border: 1px dashed var(--line);
+}
+.wifiPinLabel { font-size: 12px; color: var(--jade); font-weight: 600; }
+.wifiPinValue {
+  font-family: monospace;
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  line-height: 1.2;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: pointer;
+}
+.wifiWarn {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid #ebd095;
+  background: #fff7e4;
+  color: #68460b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.wifiActions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 8px; margin: 10px 0; }
+.wifiCardHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.wifiCardHead h3 { margin: 0; }
+.wifiIpBadge {
+  display: inline-block;
+  margin-top: 3px;
+  font-family: monospace;
+  font-size: 12px;
+  color: var(--jade);
+  overflow-wrap: anywhere;
+}
+.wifiBadge {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.wifiBadge.is-connected { background: #dff5ee; color: #066b60; }
+.wifiBadge.is-computing { background: #eae3ff; color: #4527a0; }
+.wifiBadge.is-reconnecting { background: #fff0c9; color: #7a5200; }
+.wifiBadge.is-disconnected { background: #fde2e0; color: #a1261e; }
+.wifiDeviceGrid {
+  display: grid;
+  grid-template-columns: minmax(76px, auto) minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+.wifiDeviceGrid dt { color: var(--jade); font-weight: 600; }
+.wifiDeviceGrid dd { margin: 0; overflow-wrap: anywhere; }
+.wifiDiscoveryItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.wifiDiscoveryItem b { display: block; font-size: 14px; overflow-wrap: anywhere; }
+.wifiDiscoveryItem small { display: block; font-family: monospace; font-size: 12px; color: var(--jade); overflow-wrap: anywhere; }
+.wifiBar { width: 100%; height: 8px; margin: 6px 0 10px; accent-color: #0b8a78; }
+.wifiAdvanced { margin: 12px 0; border-top: 1px solid var(--line); padding-top: 10px; }
+.wifiAdvanced summary { cursor: pointer; font-size: 13px; color: var(--jade); font-weight: 600; }
+#wifiUsage, #wifiAddress { white-space: pre-line; font-size: 13px; color: var(--jade); overflow-wrap: anywhere; margin: 4px 0; }
+

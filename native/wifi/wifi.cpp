@@ -2,9 +2,11 @@
 #include "control.h"
 #include "dispatch.h"
 #include "device.h"
+#include "info.h"
 #include <ggml-cpu.h>
 #include <bitset>
 #include <charconv>
+#include <condition_variable>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -78,17 +80,36 @@ struct Matrix {
 };
 
 struct Server {
-    std::atomic<bool> stop{false};
+    std::atomic<bool> stop{false}, computing{false};
     std::atomic<uint32_t> used{0}, products{0}, gpuUsed{0}, gpuProducts{0}, threads{0};
     const Endpoint host;
     const std::optional<Endpoint> only;
     const bool allowGpu;
-    std::mutex peerMutex;
-    std::string connectedIP;
-    Key key;
     const uint32_t limit;
+
+    std::mutex stateMutex;
+    PinCode pin;
+    unsigned failedPinAttempts = 0;
+    Clock::time_point pinCooldownUntil{};
+    bool pinRotated = false;
+    SessionKey sessionKey;
+    bool hasSessionKey = false;
+    uint64_t controlEpoch = 0;
+    bool hostConnected = false;
+    std::string connectedIP;
+    DeviceProfile hostProfile;
+
+    std::mutex controlJoinMutex;
+    std::shared_ptr<std::atomic<bool>> controlFlag;
+    std::thread controlThread;
+
+    std::mutex computeJoinMutex;
+    std::shared_ptr<std::atomic<bool>> computeFlag;
+    std::thread computeThread;
+
     Stream listener;
-    std::thread thread;
+    std::thread acceptThread;
+    std::thread discoveryThread;
 
     Server(const Endpoint& bindTo, uint32_t mib, bool accelerate, const std::optional<Endpoint>& allowed)
         : host(assignedAddress(bindTo)), only(allowed), allowGpu(accelerate), limit(mib),
@@ -107,130 +128,341 @@ struct Server {
                                reinterpret_cast<const char*>(&one), sizeof(one)) == 0);
         pinTunnel(listener.fd, host);
         require(bind(listener.fd, host.addr(), host.size()) == 0);
-        require(listen(listener.fd, 2) == 0);
-        randomBytes(key.bytes.data(), key.bytes.size());
-        thread = std::thread([this] { run(); });
-    }
-    std::string code() const {
-        auto result = host.label() + "/";
-        result.reserve(result.size() + 2*key.bytes.size());
-        for (auto b : key.bytes) {
-            constexpr auto hex = "0123456789abcdef";
-            result += hex[b >> 4];
-            result += hex[b & 15];
+        require(listen(listener.fd, 4) == 0);
+        generatePin(pin);
+        acceptThread = std::thread([this] { run(); });
+        if (!host.tail && host.family() == AF_INET) {
+            discoveryThread = std::thread([this] { runDiscovery(); });
         }
-        return result;
-    }
-    ~Server() {
-        stop = true;
-        if (thread.joinable()) thread.join();
     }
 
-    void serve(Channel& c) {
-        c.handshake(key, true);
+    ~Server() {
+        stop = true;
+        if (acceptThread.joinable()) acceptThread.join();
+        if (discoveryThread.joinable()) discoveryThread.join();
+        stopControlThread();
+        stopComputeThread();
+        std::lock_guard<std::mutex> lock(stateMutex);
+        crypto_wipe(pin.digits.data(), pin.digits.size());
+        crypto_wipe(sessionKey.bytes.data(), sessionKey.bytes.size());
+        hasSessionKey = false;
+    }
+
+    void stopControlThread() {
+        std::lock_guard<std::mutex> j(controlJoinMutex);
+        if (controlFlag) controlFlag->store(true);
+        if (controlThread.joinable()) controlThread.join();
+        controlFlag.reset();
+    }
+
+    void stopComputeThread() {
+        std::lock_guard<std::mutex> j(computeJoinMutex);
+        if (computeFlag) computeFlag->store(true);
+        if (computeThread.joinable()) computeThread.join();
+        computeFlag.reset();
+    }
+
+    void launchControl(std::unique_ptr<Channel> c, uint64_t myEpoch) {
+        std::lock_guard<std::mutex> j(controlJoinMutex);
+        if (controlFlag) controlFlag->store(true);
+        if (controlThread.joinable()) controlThread.join();
+        if (stop) return;
+        auto flag = std::make_shared<std::atomic<bool>>(false);
+        controlFlag = flag;
+        c->stop = flag.get();
+        controlThread = std::thread([this, c = std::move(c), flag, myEpoch]() mutable {
+            serveControl(*c, myEpoch);
+        });
+    }
+
+    void launchCompute(std::unique_ptr<Channel> c) {
+        std::lock_guard<std::mutex> j(computeJoinMutex);
+        if (computeFlag) computeFlag->store(true);
+        if (computeThread.joinable()) computeThread.join();
+        if (stop) return;
+        auto flag = std::make_shared<std::atomic<bool>>(false);
+        computeFlag = flag;
+        c->stop = flag.get();
+        computeThread = std::thread([this, c = std::move(c), flag]() mutable {
+            serveCompute(*c, *flag);
+        });
+    }
+
+    std::string code() {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        return host.label() + "/" + pin.str();
+    }
+
+    std::string regenPin() {
+        std::lock_guard<std::mutex> lock(stateMutex);
+        generatePin(pin);
+        failedPinAttempts = 0;
+        pinCooldownUntil = {};
+        pinRotated = false;
+        return host.label() + "/" + pin.str();
+    }
+
+    void kick() {
         {
-            std::lock_guard<std::mutex> lock(peerMutex);
-            connectedIP = c.remote.ip();
+            std::lock_guard<std::mutex> lock(stateMutex);
+            crypto_wipe(sessionKey.bytes.data(), sessionKey.bytes.size());
+            hasSessionKey = false;
+            hostConnected = false;
+            connectedIP.clear();
+            hostProfile = {};
+            ++controlEpoch;
         }
-        std::unique_ptr<Device> device;
-        std::map<uint32_t, std::unique_ptr<Matrix>> cache;
-        const uint64_t budget = limit*nagiMiB;
-        uint64_t total = 0;
-        auto updateUsage = [&] {
-            used = uint32_t((total+nagiMiB-1)/nagiMiB);
-            gpuUsed = uint32_t((device->gpu.reserved+nagiMiB-1)/nagiMiB);
-        };
+        stopControlThread();
+        stopComputeThread();
+    }
+
+    std::string statusJson() {
+        bool conn = false, rot = false;
+        std::string ip;
+        DeviceProfile peer;
+        {
+            std::lock_guard<std::mutex> lock(stateMutex);
+            conn = hostConnected;
+            rot = pinRotated;
+            ip = connectedIP;
+            peer = hostProfile;
+        }
+        std::string out = "{\"active\":true";
+        out += ",\"host\":\"" + jsonEscape(host.label(), 64) + "\"";
+        out += ",\"limit\":" + std::to_string(limit);
+        out += ",\"used\":" + std::to_string(used.load());
+        out += ",\"products\":" + std::to_string(products.load());
+        out += ",\"gpuUsed\":" + std::to_string(gpuUsed.load());
+        out += ",\"gpuProducts\":" + std::to_string(gpuProducts.load());
+        out += ",\"threads\":" + std::to_string(threads.load());
+        out += std::string(",\"compute\":\"") + (allowGpu ? "auto" : "cpu") + "\"";
+        out += ",\"allowed\":\"" + jsonEscape(only ? only->ip() : "", 64) + "\"";
+        out += std::string(",\"pinRotated\":") + (rot ? "true" : "false");
+        out += std::string(",\"connected\":") + (conn ? "true" : "false");
+        out += std::string(",\"computing\":") + (computing.load() ? "true" : "false");
+        out += ",\"peerIp\":\"" + jsonEscape(ip, 64) + "\"";
+        out += ",\"peer\":" + (conn ? peer.toJson() : "null");
+        out += "}";
+        return out;
+    }
+
+    void abortComputeFromControl() {
+        std::lock_guard<std::mutex> j(computeJoinMutex);
+        if (computeFlag) computeFlag->store(true);
+    }
+
+    void serveControl(Channel& c, uint64_t myEpoch) {
+        try {
+            uint8_t tag = 0;
+            std::string payload;
+            while (!stop && (!c.stop || !c.stop->load())) {
+                c.readFrame(tag, payload, 8);
+                if (tag == framePing) {
+                    const uint32_t hostAvail = jsonU32(payload, "ramAvail");
+                    {
+                        std::lock_guard<std::mutex> lock(stateMutex);
+                        if (controlEpoch == myEpoch && hostAvail > 0)
+                            hostProfile.ramAvail = hostAvail;
+                    }
+                    const auto liveAvail = uint32_t(std::min<uint64_t>(nagiLiveAvailableMiB().value_or(0), UINT32_MAX));
+                    std::string pong = "{";
+                    pong += "\"ramAvail\":" + std::to_string(liveAvail);
+                    pong += ",\"used\":" + std::to_string(used.load());
+                    pong += ",\"limit\":" + std::to_string(limit);
+                    pong += ",\"gpuUsed\":" + std::to_string(gpuUsed.load());
+                    pong += ",\"products\":" + std::to_string(products.load());
+                    pong += ",\"gpuProducts\":" + std::to_string(gpuProducts.load());
+                    pong += ",\"threads\":" + std::to_string(threads.load());
+                    pong += std::string(",\"computing\":") + (computing.load() ? "1" : "0");
+                    pong += std::string(",\"compute\":\"") + (allowGpu ? "auto" : "cpu") + "\"";
+                    pong += "}";
+                    c.writeFrame(framePong, pong);
+                } else if (tag == frameBye) {
+                    bool mine = false;
+                    {
+                        std::lock_guard<std::mutex> lock(stateMutex);
+                        if (controlEpoch == myEpoch) {
+                            crypto_wipe(sessionKey.bytes.data(), sessionKey.bytes.size());
+                            hasSessionKey = false;
+                            hostConnected = false;
+                            connectedIP.clear();
+                            hostProfile = {};
+                            mine = true;
+                        }
+                    }
+                    if (mine) abortComputeFromControl();
+                    break;
+                }
+            }
+        } catch (...) {
+            // Connection dropped, cancelled, or timed out.
+        }
+        std::lock_guard<std::mutex> lock(stateMutex);
+        if (controlEpoch == myEpoch) {
+            hostConnected = false;
+            connectedIP.clear();
+            hostProfile = {};
+        }
+    }
+
+    void serveCompute(Channel& c, const std::atomic<bool>& flag) {
+        struct Guard {
+            Server& s;
+            explicit Guard(Server& server) : s(server) { s.computing = true; }
+            ~Guard() {
+                s.computing = false;
+                s.used = 0;
+                s.gpuUsed = 0;
+            }
+        } guard(*this);
+        try {
+            std::unique_ptr<Device> device;
+            std::map<uint32_t, std::unique_ptr<Matrix>> cache;
+            const uint64_t budget = limit*nagiMiB;
+            uint64_t total = 0;
+            auto updateUsage = [&] {
+                used = uint32_t((total+nagiMiB-1)/nagiMiB);
+                gpuUsed = uint32_t((device->gpu.reserved+nagiMiB-1)/nagiMiB);
+            };
+            while (!stop && !flag.load()) {
+                Request r;
+                c.read(r.data(), sizeof(r), 120);
+                // Pairing only proves knowledge of the key. Don't launch CPU
+                // threads or open a GPU until an inference client requests work.
+                if (!device) {
+                    ggml_cpu_init();
+                    device = std::make_unique<Device>(allowGpu ? "auto" : "cpu", false, nagiThreads());
+                    threads = device->cpu.threads;
+                }
+                if (r == probe || r == refresh) {
+                    device->refresh(true);
+                    const auto report = device->report(budget-total);
+                    c.write(&report, sizeof(report));
+                    if (r == probe) {
+                        std::vector<uint8_t> echo(chunk);
+                        for (size_t size : {size_t(1), chunk}) {
+                            c.read(echo.data(), size);
+                            c.write(echo.data(), size);
+                        }
+                    }
+                    continue;
+                }
+                require(r[5] != 0);
+                if (r == releaseSlot(r[1], r[5])) {
+                    auto it = cache.find(r[1]);
+                    require(it != cache.end() && it->second->shape[5] == r[5]);
+                    total -= it->second->part.bytes();
+                    cache.erase(it);
+                    updateUsage();
+                    continue;
+                }
+                if (r == releaseMapping(r[5])) {
+                    for (auto it = cache.begin(); it != cache.end();) {
+                        if (it->second->shape[5] == r[5]) {
+                            total -= it->second->part.bytes();
+                            it = cache.erase(it);
+                        } else ++it;
+                    }
+                    updateUsage();
+                    continue;
+                }
+                require(weightBytes(r) > 0);
+                auto it = cache.find(r[0]);
+                if (it == cache.end()) {
+                    const auto room = device->capacity(budget-total, true);
+                    Offer offer{};
+                    try {
+                        auto matrix = std::make_unique<Matrix>(r);
+                        if (matrix->allocate(*device, room)) {
+                            it = cache.emplace(r[0], std::move(matrix)).first;
+                            offer = {1, it->second->part.cpuRows()};
+                        }
+                    } catch (const std::bad_alloc&) {
+                        // Preserve other slots when a new allocation is declined.
+                        offer = {};
+                    }
+                    c.write(offer.data(), sizeof(offer));
+                    if (!offer[0]) continue;
+                    it->second->receive(c);
+                    total += it->second->part.bytes();
+                    const auto hostBytes = device->gpu.integrated() ? it->second->part.bytes()
+                                                                     : it->second->part.cpuBytes();
+                    device->ram -= std::min<uint64_t>(device->ram, hostBytes);
+                    updateUsage();
+                } else {
+                    require(std::equal(r.begin(), r.begin()+4, it->second->shape.begin()) &&
+                            r[5] == it->second->shape[5]);
+                }
+                auto& matrix = *it->second;
+                std::vector<float> x(size_t(r[2])*r[4]), reply(headerFloats+size_t(r[3])*r[4]);
+                c.read(x.data(), x.size()*sizeof(float));
+                for (float v : x) require(v >= -1e20f && v <= 1e20f);
+                const auto start = Clock::now();
+                const bool ok = device->multiply(matrix.part, matrix.weights.data(), x.data(),
+                                                 reply.data()+headerFloats, r[3], r[4], &flag);
+                const auto elapsed = micros(start);
+                if (ok) {
+                    ++products;
+                    if (matrix.part.gpu) ++gpuProducts;
+                } else {
+                    require(!stop && !flag.load() && matrix.part.gpu && !device->gpuRate);
+                    total -= matrix.part.bytes();
+                    cache.erase(it);
+                    updateUsage();
+                    device->refresh(true);
+                }
+                const auto report = device->report(budget-total, elapsed, !ok);
+                std::memcpy(reply.data(), &report, sizeof(report));
+                c.write(reply.data(), reply.size()*sizeof(float));
+                if (device->low) return;
+            }
+        } catch (...) {
+            // Invalid authentication, cancellation, OOM and disconnects
+            // release the entire per-connection cache cleanly.
+        }
+    }
+
+    void runDiscovery() {
+        Socket fd = socket(AF_INET, SOCK_DGRAM, 0);
+        if (fd == invalid) return;
+        struct Guard { Socket fd; ~Guard() { closeSocket(fd); } } guard{fd};
+        int one = 1;
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<const char*>(&one), sizeof(one));
+        setNonBlockingUdp(fd);
+        sockaddr_in bindAddr{};
+        bindAddr.sin_family = AF_INET;
+        bindAddr.sin_port = htons(discoveryPort);
+#ifdef NAGI_WIFI_TEST
+        bindAddr.sin_addr = host.ipv4();
+#else
+        bindAddr.sin_addr.s_addr = htonl(INADDR_ANY);
+#endif
+        if (bind(fd, reinterpret_cast<const sockaddr*>(&bindAddr), sizeof(bindAddr)) != 0) return;
+
+        char buf[128];
         while (!stop) {
-            Request r;
-            c.read(r.data(), sizeof(r), 120);
-            // Pairing only proves knowledge of the key. Don't launch CPU
-            // threads or open a GPU until an inference client requests work.
-            if (!device) {
-                ggml_cpu_init();
-                device = std::make_unique<Device>(allowGpu ? "auto" : "cpu", false, nagiThreads());
-                threads = device->cpu.threads;
-            }
-            if (r == probe || r == refresh) {
-                device->refresh(true);
-                const auto report = device->report(budget-total);
-                c.write(&report, sizeof(report));
-                if (r == probe) {
-                    std::vector<uint8_t> echo(chunk);
-                    for (size_t size : {size_t(1), chunk}) {
-                        c.read(echo.data(), size);
-                        c.write(echo.data(), size);
-                    }
-                }
-                continue;
-            }
-            require(r[5] != 0);
-            if (r == releaseSlot(r[1], r[5])) {
-                auto it = cache.find(r[1]);
-                require(it != cache.end() && it->second->shape[5] == r[5]);
-                total -= it->second->part.bytes();
-                cache.erase(it);
-                updateUsage();
-                continue;
-            }
-            if (r == releaseMapping(r[5])) {
-                for (auto it = cache.begin(); it != cache.end();) {
-                    if (it->second->shape[5] == r[5]) {
-                        total -= it->second->part.bytes();
-                        it = cache.erase(it);
-                    } else ++it;
-                }
-                updateUsage();
-                continue;
-            }
-            require(weightBytes(r) > 0);
-            auto it = cache.find(r[0]);
-            if (it == cache.end()) {
-                const auto room = device->capacity(budget-total, true);
-                Offer offer{};
-                try {
-                    auto matrix = std::make_unique<Matrix>(r);
-                    if (matrix->allocate(*device, room)) {
-                        it = cache.emplace(r[0], std::move(matrix)).first;
-                        offer = {1, it->second->part.cpuRows()};
-                    }
-                } catch (const std::bad_alloc&) {
-                    // Preserve other slots when a new allocation is declined.
-                    offer = {};
-                }
-                c.write(offer.data(), sizeof(offer));
-                if (!offer[0]) continue;
-                it->second->receive(c);
-                total += it->second->part.bytes();
-                const auto hostBytes = device->gpu.integrated() ? it->second->part.bytes()
-                                                                 : it->second->part.cpuBytes();
-                device->ram -= std::min<uint64_t>(device->ram, hostBytes);
-                updateUsage();
-            } else {
-                require(std::equal(r.begin(), r.begin()+4, it->second->shape.begin()) &&
-                        r[5] == it->second->shape[5]);
-            }
-            auto& matrix = *it->second;
-            std::vector<float> x(size_t(r[2])*r[4]), reply(headerFloats+size_t(r[3])*r[4]);
-            c.read(x.data(), x.size()*sizeof(float));
-            for (float v : x) require(v >= -1e20f && v <= 1e20f);
-            const auto start = Clock::now();
-            const bool ok = device->multiply(matrix.part, matrix.weights.data(), x.data(),
-                                             reply.data()+headerFloats, r[3], r[4], &stop);
-            const auto elapsed = micros(start);
-            if (ok) {
-                ++products;
-                if (matrix.part.gpu) ++gpuProducts;
-            } else {
-                require(!stop && matrix.part.gpu && !device->gpuRate);
-                total -= matrix.part.bytes();
-                cache.erase(it);
-                updateUsage();
-                device->refresh(true);
-            }
-            const auto report = device->report(budget-total, elapsed, !ok);
-            std::memcpy(reply.data(), &report, sizeof(report));
-            c.write(reply.data(), reply.size()*sizeof(float));
-            if (device->low) return;
+#ifdef _WIN32
+            WSAPOLLFD pfd = {fd, POLLRDNORM, 0};
+            int ready = WSAPoll(&pfd, 1, 200);
+#else
+            pollfd pfd = {fd, POLLIN, 0};
+            int ready = poll(&pfd, 1, 200);
+#endif
+            if (ready <= 0) continue;
+            sockaddr_storage from{};
+            socklen_t fromLen = sizeof(from);
+            int n = recvfrom(fd, buf, sizeof(buf), 0, reinterpret_cast<sockaddr*>(&from), &fromLen);
+            if (n != 12 || from.ss_family != AF_INET) continue;
+            if (std::memcmp(buf, "NAGI_DISC_Q4", 12) != 0) continue;
+            Endpoint sender;
+            std::memcpy(sender.addr(), &from, sizeof(sockaddr_in));
+            sender.setPort(port);
+            if (!sender.allowed()) continue;
+            if (only && !only->sameIP(sender)) continue;
+            const auto prof = currentProfile("provider", allowGpu ? "auto" : "cpu", limit);
+            std::string reply = "NAGI_DISC_A4{\"name\":\"" + jsonEscape(prof.name, 96) +
+                                "\",\"os\":\"" + jsonEscape(prof.os, 48) + "\"}";
+            sendto(fd, reply.data(), int(reply.size()), 0, reinterpret_cast<const sockaddr*>(&from), fromLen);
         }
     }
 
@@ -251,21 +483,112 @@ struct Server {
                 auto fd = accept(listener.fd, peer.addr(), &len);
                 if (fd == invalid) continue;
                 Stream incoming(fd, &stop);
-                if (peer.family() == host.family() && peer.allowed() && (!only || only->sameIP(peer))) {
-                    incoming.remote = peer;
-                    incoming.sourceIndex = host.interfaceIndex;
-                    incoming.checkRoute();
-                    auto c = std::make_unique<Channel>(std::move(incoming));
-                    serve(*c);
+                if (peer.family() != host.family() || !peer.allowed() || (only && !only->sameIP(peer)))
+                    continue;
+                incoming.remote = peer;
+                incoming.sourceIndex = host.interfaceIndex;
+                incoming.checkRoute();
+                auto c = std::make_unique<Channel>(std::move(incoming));
+                uint8_t mode = 0;
+                c->transfer(false, &mode, 1, Clock::now() + seconds(2));
+
+                if (mode == modePairControl) {
+                    PinCode pinCopy;
+                    {
+                        std::lock_guard<std::mutex> lock(stateMutex);
+                        if (Clock::now() < pinCooldownUntil) continue;
+                        pinCopy = pin;
+                    }
+                    try {
+                        c->handshakePin(pinCopy, true);
+                    } catch (const WifiError& e) {
+                        if (e.code != "version" && e.code != "route") {
+                            std::lock_guard<std::mutex> lock(stateMutex);
+                            ++failedPinAttempts;
+                            pinCooldownUntil = Clock::now() + milliseconds(500 * failedPinAttempts);
+                            if (failedPinAttempts >= 5) {
+                                generatePin(pin);
+                                pinRotated = true;
+                                failedPinAttempts = 0;
+                            }
+                        }
+                        continue;
+                    }
+                    SessionKey fresh;
+                    randomBytes(fresh.bytes.data(), fresh.bytes.size());
+                    c->write(fresh.bytes.data(), fresh.bytes.size());
+
+                    uint8_t tag = 0;
+                    std::string payload;
+                    c->readFrame(tag, payload, 5);
+                    if (tag != frameInfo) continue;
+                    DeviceProfile hostProf = DeviceProfile::fromJson(payload);
+                    const auto myProf = currentProfile("provider", allowGpu ? "auto" : "cpu", limit);
+                    c->writeFrame(frameInfo, myProf.toJson());
+
+                    stopControlThread();
+                    stopComputeThread();
+                    uint64_t myEpoch = 0;
+                    {
+                        std::lock_guard<std::mutex> lock(stateMutex);
+                        if (stop) continue;
+                        sessionKey = fresh;
+                        hasSessionKey = true;
+                        myEpoch = ++controlEpoch;
+                        hostConnected = true;
+                        connectedIP = peer.ip();
+                        hostProfile = std::move(hostProf);
+                        failedPinAttempts = 0;
+                        pinCooldownUntil = {};
+                        pinRotated = false;
+                    }
+                    launchControl(std::move(c), myEpoch);
+                } else if (mode == modeControlReconnect) {
+                    SessionKey keyCopy;
+                    {
+                        std::lock_guard<std::mutex> lock(stateMutex);
+                        if (!hasSessionKey) continue;
+                        keyCopy = sessionKey;
+                    }
+                    c->handshakeSession(keyCopy, true);
+                    uint8_t tag = 0;
+                    std::string payload;
+                    c->readFrame(tag, payload, 5);
+                    if (tag != frameInfo) continue;
+                    DeviceProfile hostProf = DeviceProfile::fromJson(payload);
+                    const auto myProf = currentProfile("provider", allowGpu ? "auto" : "cpu", limit);
+                    c->writeFrame(frameInfo, myProf.toJson());
+
+                    stopControlThread();
+                    uint64_t myEpoch = 0;
+                    {
+                        std::lock_guard<std::mutex> lock(stateMutex);
+                        if (stop || !hasSessionKey) continue;
+                        if (crypto_verify32(sessionKey.bytes.data(), keyCopy.bytes.data()) != 0) continue;
+                        myEpoch = ++controlEpoch;
+                        hostConnected = true;
+                        connectedIP = peer.ip();
+                        hostProfile = std::move(hostProf);
+                    }
+                    launchControl(std::move(c), myEpoch);
+                } else if (mode == modeCompute) {
+                    SessionKey keyCopy;
+                    {
+                        std::lock_guard<std::mutex> lock(stateMutex);
+                        if (!hasSessionKey) continue;
+                        keyCopy = sessionKey;
+                    }
+                    c->handshakeSession(keyCopy, true);
+                    {
+                        std::lock_guard<std::mutex> lock(stateMutex);
+                        if (stop || !hasSessionKey) continue;
+                        if (crypto_verify32(sessionKey.bytes.data(), keyCopy.bytes.data()) != 0) continue;
+                    }
+                    launchCompute(std::move(c));
                 }
             } catch (...) {
-                // Invalid authentication, cancellation, OOM and disconnects
-                // release the entire per-connection cache before accepting again.
+                // Reject invalid or dropped incoming connections and keep listening.
             }
-            used = 0;
-            gpuUsed = 0;
-            std::lock_guard<std::mutex> lock(peerMutex);
-            connectedIP.clear();
         }
         listener.close();
     }
@@ -484,7 +807,7 @@ struct Client {
             std::string_view code;
             bool operator()() {
                 try {
-                    peer->channel = connectPeer(code);
+                    peer->channel = connectSession(code, modeCompute);
                     peer->query(true);
                     return true;
                 } catch (...) { peer->channel.reset(); return false; }
@@ -795,41 +1118,284 @@ extern "C" bool nagi_wifi_compute(ggml_tensor* dst, unsigned threads) {
     catch (...) { return false; }
 }
 
+namespace wifi {
+struct PeerSession {
+    const Endpoint endpoint;
+    SessionKey key;
+    std::atomic<bool> stopping{false};
+    std::atomic<bool> sendBye{false};
+
+    std::mutex mutex;
+    std::string state = "connected";
+    uint32_t rttMs = 0;
+    bool computing = false;
+    uint32_t used = 0, limit = 0, gpuUsed = 0, products = 0, gpuProducts = 0, threads = 0;
+    std::string compute;
+    DeviceProfile info;
+
+    std::mutex waitMutex;
+    std::condition_variable cv;
+    std::thread thread;
+
+    PeerSession(const Endpoint& ep, const SessionKey& k, DeviceProfile prof, std::unique_ptr<Channel> c)
+        : endpoint(ep), info(std::move(prof)) {
+        std::memcpy(key.bytes.data(), k.bytes.data(), k.bytes.size());
+        limit = info.limit;
+        compute = info.compute;
+        threads = info.threads;
+        if (c) {
+            c->stop = &stopping;
+            doPing(*c);
+            thread = std::thread([this, c = std::move(c)]() mutable { run(std::move(c)); });
+        }
+    }
+
+    ~PeerSession() {
+        stop(false);
+        crypto_wipe(key.bytes.data(), key.bytes.size());
+    }
+
+    void stop(bool graceful) {
+        sendBye = graceful;
+        {
+            std::lock_guard<std::mutex> lock(waitMutex);
+            stopping = true;
+        }
+        cv.notify_all();
+        if (thread.joinable()) thread.join();
+    }
+
+    void doPing(Channel& c) {
+        const auto liveAvail = uint32_t(std::min<uint64_t>(nagiLiveAvailableMiB().value_or(0), UINT32_MAX));
+        const std::string pingPayload = "{\"ramAvail\":" + std::to_string(liveAvail) + "}";
+        const auto start = Clock::now();
+        c.writeFrame(framePing, pingPayload);
+        uint8_t tag = 0;
+        std::string pong;
+        c.readFrame(tag, pong, 6);
+        require(tag == framePong);
+        const auto elapsedMs = uint32_t(std::max<int64_t>(0, duration_cast<milliseconds>(Clock::now() - start).count()));
+        const uint32_t pAvail = jsonU32(pong, "ramAvail");
+        const uint32_t pUsed = jsonU32(pong, "used");
+        const uint32_t pLimit = jsonU32(pong, "limit");
+        const uint32_t pGpuUsed = jsonU32(pong, "gpuUsed");
+        const uint32_t pProducts = jsonU32(pong, "products");
+        const uint32_t pGpuProducts = jsonU32(pong, "gpuProducts");
+        const uint32_t pThreads = jsonU32(pong, "threads");
+        const bool pComputing = jsonU32(pong, "computing") != 0;
+        const std::string pCompute = jsonString(pong, "compute", 16);
+        std::lock_guard<std::mutex> lock(mutex);
+        rttMs = elapsedMs;
+        if (pAvail > 0) info.ramAvail = pAvail;
+        used = pUsed;
+        if (pLimit > 0) {
+            limit = pLimit;
+            info.limit = pLimit;
+        }
+        gpuUsed = pGpuUsed;
+        products = pProducts;
+        gpuProducts = pGpuProducts;
+        if (pThreads > 0) {
+            threads = pThreads;
+            info.threads = pThreads;
+        }
+        computing = pComputing;
+        if (!pCompute.empty()) {
+            compute = pCompute;
+            info.compute = pCompute;
+        }
+        state = "connected";
+    }
+
+    void run(std::unique_ptr<Channel> c) {
+        auto tryBye = [&] {
+            if (!c || !sendBye.load()) return;
+            try {
+                c->stop = nullptr;
+                if (c->ready(true, 50)) c->writeFrame(frameBye, "");
+            } catch (...) {}
+        };
+        while (!stopping) {
+            {
+                std::unique_lock<std::mutex> lock(waitMutex);
+                cv.wait_for(lock, seconds(2), [&] { return stopping.load(); });
+            }
+            if (stopping) {
+                tryBye();
+                return;
+            }
+            try {
+                doPing(*c);
+            } catch (...) {
+                if (stopping) return;
+                c.reset();
+                {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    state = "reconnecting";
+                    computing = false;
+                }
+                {
+                    std::unique_lock<std::mutex> lock(waitMutex);
+                    cv.wait_for(lock, milliseconds(500), [&] { return stopping.load(); });
+                }
+                if (stopping) return;
+                try {
+                    const std::string cfg = configString();
+                    auto re = connectSession(cfg, modeControlReconnect);
+                    re->stop = &stopping;
+                    re->writeFrame(frameInfo, currentProfile("host", "host", 0).toJson());
+                    uint8_t tag = 0;
+                    std::string payload;
+                    re->readFrame(tag, payload, 5);
+                    require(tag == frameInfo);
+                    DeviceProfile updated = DeviceProfile::fromJson(payload);
+                    {
+                        std::lock_guard<std::mutex> lock(mutex);
+                        info = std::move(updated);
+                        if (info.limit > 0) limit = info.limit;
+                        if (!info.compute.empty()) compute = info.compute;
+                        if (info.threads > 0) threads = info.threads;
+                    }
+                    doPing(*re);
+                    c = std::move(re);
+                } catch (...) {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    state = "disconnected";
+                    computing = false;
+                    used = 0;
+                    gpuUsed = 0;
+                    return;
+                }
+            }
+        }
+        tryBye();
+    }
+
+    std::string configString() const {
+        return endpoint.label() + "/" + toHex(key.bytes.data(), key.bytes.size());
+    }
+
+    bool activeForConfig() {
+        std::lock_guard<std::mutex> lock(mutex);
+        return state != "disconnected";
+    }
+
+    std::string toJson() {
+        std::lock_guard<std::mutex> lock(mutex);
+        std::string out = "{";
+        out += "\"host\":\"" + jsonEscape(endpoint.label(), 64) + "\"";
+        out += ",\"ip\":\"" + jsonEscape(endpoint.ip(), 64) + "\"";
+        out += std::string(",\"tail\":") + (endpoint.tail ? "true" : "false");
+        out += ",\"state\":\"" + jsonEscape(state, 24) + "\"";
+        out += ",\"rttMs\":" + std::to_string(rttMs);
+        out += std::string(",\"computing\":") + (computing ? "true" : "false");
+        out += ",\"used\":" + std::to_string(used);
+        out += ",\"limit\":" + std::to_string(limit);
+        out += ",\"gpuUsed\":" + std::to_string(gpuUsed);
+        out += ",\"products\":" + std::to_string(products);
+        out += ",\"gpuProducts\":" + std::to_string(gpuProducts);
+        out += ",\"threads\":" + std::to_string(threads);
+        out += ",\"compute\":\"" + jsonEscape(compute, 16) + "\"";
+        out += ",\"info\":" + info.toJson();
+        out += "}";
+        return out;
+    }
+};
+} // namespace wifi
+
 std::string nagiWifiControl(const std::string& command) {
     using namespace wifi;
     static std::mutex control;
     static std::unique_ptr<Server> server;
-    static std::map<std::string, std::string> peers;
+    static std::map<std::string, std::unique_ptr<PeerSession>> peers;
+    auto peersJson = [&] {
+        std::string out = "[";
+        bool first = true;
+        for (auto& kv : peers) {
+            if (!first) out += ',';
+            first = false;
+            out += kv.second->toJson();
+        }
+        out += "]";
+        return out;
+    };
     std::lock_guard<std::mutex> lock(control);
     try {
         if (server && server->stop) server.reset();
+        if (command.find('\n') != std::string::npos || command.find('\r') != std::string::npos)
+            return "error";
+        if (command.compare(0, 8, "profile ") == 0) {
+            require(command.size() <= 1024);
+            setLocalProfile(std::string_view(command).substr(8));
+            return "ok";
+        }
         require(command.size() <= 128);
         std::istringstream in(command);
         std::string op, arg, extra;
         in >> op;
-        if (op != "add" && op != "start") require(!(in >> extra));
+        if (op != "add" && op != "start" && op != "remove") require(!(in >> extra));
         if (op == "interfaces") {
             std::string result = "ips";
             for (const auto& ip : interfaces()) result += " " + ip.label();
             return result;
         }
+        if (op == "discover") {
+            return discoverLanProviders();
+        }
         if (op == "add") {
             require((in >> arg) && !(in >> extra));
-            auto ip = Endpoint::parse(arg.substr(0, arg.find('/'))).label();
-            require(peers.size() < maxPeers || peers.count(ip));
-            connectPeer(arg);
-            auto& previous = peers[ip];
-            crypto_wipe(previous.data(), previous.size());
-            previous = std::move(arg);
-        } else if (op == "clear") {
-            for (auto& peer : peers) crypto_wipe(peer.second.data(), peer.second.size());
-            peers.clear();
+            const auto sep = arg.find('/');
+            if (sep == std::string::npos || sep == 0) return "error:pin";
+            const Endpoint ep = Endpoint::parse(arg.substr(0, sep));
+            PinCode pin;
+            if (!parsePin(std::string_view(arg).substr(sep + 1), pin)) return "error:pin";
+            const std::string label = ep.label();
+            if (peers.size() >= maxPeers && !peers.count(label)) return "error:limit";
+
+            auto ch = connectWithPin(ep, pin);
+            SessionKey sessionKey;
+            ch->read(sessionKey.bytes.data(), sessionKey.bytes.size(), 5);
+            ch->writeFrame(frameInfo, currentProfile("host", "host", 0).toJson());
+            uint8_t tag = 0;
+            std::string payload;
+            ch->readFrame(tag, payload, 5);
+            require(tag == frameInfo);
+            DeviceProfile prof = DeviceProfile::fromJson(payload);
+
+            auto session = std::make_unique<PeerSession>(ep, sessionKey, std::move(prof), std::move(ch));
+            auto it = peers.find(label);
+            if (it != peers.end()) {
+                it->second->stop(false);
+                it->second = std::move(session);
+            } else {
+                peers.emplace(label, std::move(session));
+            }
+            return peersJson();
         }
-        if (op == "peers" || op == "add" || op == "clear" || op == "config") {
+        if (op == "remove") {
+            require((in >> arg) && !(in >> extra));
+            const std::string label = Endpoint::parse(arg).label();
+            auto it = peers.find(label);
+            if (it != peers.end()) {
+                it->second->stop(true);
+                peers.erase(it);
+            }
+            return peersJson();
+        }
+        if (op == "clear") {
+            for (auto& kv : peers) kv.second->stop(true);
+            peers.clear();
+            return "[]";
+        }
+        if (op == "peers") {
+            return peersJson();
+        }
+        if (op == "config") {
             std::string result;
-            for (auto& peer : peers) {
+            for (auto& kv : peers) {
+                if (!kv.second->activeForConfig()) continue;
                 if (!result.empty()) result += " ";
-                result += op == "config" ? peer.second : peer.first;
+                result += kv.second->configString();
             }
             return result;
         }
@@ -850,17 +1416,24 @@ std::string nagiWifiControl(const std::string& command) {
                 }
             }
             server = std::make_unique<Server>(host, limit, extra != "cpu", only);
-        } else if (op == "stop") server.reset();
-        else if (op == "code") return server ? server->code() : "error";
-        else if (op != "status") return "error";
-        if (!server) return "off";
-        std::lock_guard<std::mutex> peerLock(server->peerMutex);
-        const auto& peer = server->connectedIP;
-        return server->host.label() + " " + std::to_string(server->limit) + " " +
-            std::to_string(server->used.load()) + " " + std::to_string(server->products.load()) +
-            (peer.empty() ? " 0 " : " 1 ") + std::to_string(server->threads.load()) + " " +
-            std::to_string(server->gpuUsed.load()) + " " + std::to_string(server->gpuProducts.load()) +
-            (server->allowGpu ? " auto " : " cpu ") + (server->only ? server->only->ip() : "-") +
-            " " + (peer.empty() ? "-" : peer);
-    } catch (...) { return "error"; }
+            return server->statusJson();
+        }
+        if (op == "stop") {
+            server.reset();
+            return "off";
+        }
+        if (op == "code") return server ? server->code() : "error";
+        if (op == "regen") return server ? server->regenPin() : "error";
+        if (op == "kick") {
+            if (!server) return "error";
+            server->kick();
+            return server->statusJson();
+        }
+        if (op == "status") return server ? server->statusJson() : "off";
+        return "error";
+    } catch (const WifiError& e) {
+        return e.code == "error" ? "error" : "error:" + e.code;
+    } catch (...) {
+        return "error";
+    }
 }

@@ -3,31 +3,50 @@
 #include "wifi/control.h"
 #include "wifi/dispatch.h"
 #include "wifi/channel.h"
+#include "wifi/info.h"
 #include "wifi/protocol.h"
 #include <ggml-cpu.h>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <memory>
 #include <iostream>
+#include <memory>
 #include <numeric>
 #include <sstream>
+#include <thread>
 #include <vector>
 #include <sys/mman.h>
 
 static void check(bool ok, const char* message) {
     if (!ok) {
-        fprintf(stderr, "%s\n", message);
+        fprintf(stderr, "FAIL: %s\n", message);
         exit(1);
     }
 }
 
+static bool isPureAscii(const std::string& s) {
+    for (unsigned char c : s) if (c >= 0x80) return false;
+    return true;
+}
+
+static bool isSixDigitCode(const std::string& code, const std::string& host) {
+    if (code.size() != host.size() + 7) return false;
+    if (code.compare(0, host.size(), host) != 0 || code[host.size()] != '/') return false;
+    for (size_t i = host.size() + 1; i < code.size(); ++i)
+        if (code[i] < '0' || code[i] > '9') return false;
+    return true;
+}
+
 static unsigned products(int expectedMiB = -1) {
-    std::istringstream in(nagiWifiControl("status"));
-    std::string host;
-    unsigned limit, used, count;
-    check(bool(in >> host >> limit >> used >> count) && used <= limit &&
-          host.find('/') == std::string::npos, "public status");
+    const std::string st = nagiWifiControl("status");
+    check(isPureAscii(st), "status must be pure ASCII");
+    if (st == "off") return 0;
+    check(wifi::jsonU32(st, "active") == 0 ? st.find("\"active\":true") != std::string::npos : true, "active status");
+    const unsigned limit = wifi::jsonU32(st, "limit");
+    const unsigned used = wifi::jsonU32(st, "used");
+    const unsigned count = wifi::jsonU32(st, "products");
+    check(limit >= 32 && used <= limit && st.find('/') == std::string::npos, "public status");
     if (expectedMiB >= 0) check(used == unsigned(expectedMiB), "helper cache usage");
     return count;
 }
@@ -156,8 +175,8 @@ static void product(ggml_type type, bool disconnect, bool large = false, bool ba
     munmap(raw, bytes);
 }
 
-static void capacity(const std::string& code) {
-    auto peer = wifi::connectPeer(code);
+static void capacity(const std::string& sessionConfig) {
+    auto peer = wifi::connectSession(sessionConfig, wifi::modeCompute);
     // A valid 68 MiB weight exceeds this helper's 64 MiB budget.
     wifi::Request request{0, GGML_TYPE_F32, 1024, 17408, 1, 1};
     wifi::Offer offer;
@@ -231,41 +250,152 @@ static void mappingLifecycle() {
     munmap(raw, 3*bytes);
 }
 
+static bool waitConnected(bool wantConnected) {
+    const std::string needle = wantConnected ? "\"connected\":true" : "\"connected\":false";
+    for (int i = 0; i < 30; ++i) {
+        if (nagiWifiControl("status").find(needle) != std::string::npos) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    return false;
+}
+
 int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--helper") {
         std::string line;
         while (std::getline(std::cin, line)) std::cout << nagiWifiControl(line) << std::endl;
+        nagiWifiControl("stop");
+        nagiWifiControl("clear");
         return 0;
     }
     ggml_cpu_init();
     planning();
-    check(nagiWifiControl("code") == "error", "no key when stopped");
+
+    check(nagiWifiControl("code") == "error", "no code when stopped");
+    check(nagiWifiControl("regen") == "error", "no regen when stopped");
+    check(nagiWifiControl("kick") == "error", "no kick when stopped");
     check(nagiWifiControl("start 127.0.0.1 0") == "error", "invalid budget");
     check(nagiWifiControl("start 127.0.0.1 64cpu") == "error", "malformed budget");
     check(nagiWifiControl("start 127.0.0.1 64 invalid") == "error", "invalid compute choice");
     check(nagiWifiControl("start ts:100.64.0.1 64 cpu") == "error", "loopback test isolation");
     check(nagiWifiControl("start 127.0.0.1 64 cpu 0.0.0.0") == "error", "wildcard source");
     check(nagiWifiControl("start 127.0.0.1 64 cpu 127.0.0.1 extra") == "error", "extra source");
-    check(nagiWifiControl("start 127.0.0.1 64 cpu 127.0.0.2") != "error", "restricted helper");
-    auto previous = nagiWifiControl("code");
-    check(nagiWifiControl("add "+previous) == "error", "wrong source with valid key");
-    check(nagiWifiControl("stop") == "off" && nagiWifiControl("code") == "error", "stop revokes key");
-    auto status = nagiWifiControl("start 127.0.0.1 64 cpu 127.0.0.1");
-    check(status == "127.0.0.1 64 0 0 0 0 0 0 cpu 127.0.0.1 -" && nagiWifiControl("status") == status,
-          "public CPU-only status and source filter");
-    auto code = nagiWifiControl("code");
-    check(code.size() == 42, "start");
-    check(code != previous && nagiWifiControl("code extra") == "error", "explicit current code only");
-    check(nagiWifiControl("add "+previous) == "error", "old key rejected");
-    auto bad = code;
-    bad.back() = bad.back() == '0' ? '1' : '0';
-    check(nagiWifiControl("add "+bad) == "error", "bad key");
-    check(nagiWifiControl("config").empty(), "invalid peer persisted");
-    check(nagiWifiControl("add "+code) == "127.0.0.1", "valid key");
     check(nagiWifiControl("clear extra") == "error", "reject trailing arguments");
-    capacity(code);
+    check(nagiWifiControl("code extra") == "error", "reject trailing code argument");
+
+    check(nagiWifiControl("profile {\"name\":\"Test \\u7aef\\u672b\",\"os\":\"Linux\",\"cpu\":\"Test CPU\",\"gpu\":\"Test GPU\",\"ramTotal\":8192,\"threads\":8}") == "ok", "set profile");
+
+    check(nagiWifiControl("start 127.0.0.1 64 cpu 127.0.0.2") != "error", "restricted helper");
+    auto restrictedCode = nagiWifiControl("code");
+    check(isSixDigitCode(restrictedCode, "127.0.0.1"), "restricted 6-digit PIN format");
+    check(nagiWifiControl("add "+restrictedCode).rfind("error", 0) == 0, "wrong source with valid PIN");
+    check(nagiWifiControl("stop") == "off" && nagiWifiControl("code") == "error", "stop revokes PIN");
+
+    auto status = nagiWifiControl("start 127.0.0.1 64 cpu 127.0.0.1");
+    check(isPureAscii(status), "status pure ASCII");
+    check(status.find("\"active\":true") != std::string::npos &&
+          status.find("\"compute\":\"cpu\"") != std::string::npos &&
+          status.find("\"allowed\":\"127.0.0.1\"") != std::string::npos &&
+          status.find("\"connected\":false") != std::string::npos &&
+          status.find("\"pinRotated\":false") != std::string::npos,
+          "initial JSON status");
+
+    auto initialCode = nagiWifiControl("code");
+    check(isSixDigitCode(initialCode, "127.0.0.1"), "6-digit PIN format");
+    auto code = nagiWifiControl("regen");
+    check(isSixDigitCode(code, "127.0.0.1"), "regen 6-digit PIN format");
+    if (code == initialCode) code = nagiWifiControl("regen");
+    check(code != initialCode, "regen changes PIN");
+
+    check(nagiWifiControl("add 127.0.0.1/abc") == "error:pin", "malformed PIN");
+
+    // 5 wrong PIN attempts trigger automatic PIN rotation with progressive cooldown.
+    auto wrong = code;
+    wrong.back() = wrong.back() == '0' ? '1' : '0';
+    for (int attempt = 1; attempt <= 5; ++attempt) {
+        const std::string res = nagiWifiControl("add " + wrong);
+        check(res.rfind("error", 0) == 0, "wrong PIN rejected");
+        if (attempt < 5) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(500 * attempt + 100));
+        }
+    }
+    bool rotated = false;
+    for (int i = 0; i < 20; ++i) {
+        status = nagiWifiControl("status");
+        if (status.find("\"pinRotated\":true") != std::string::npos) {
+            rotated = true;
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    if (!rotated) fprintf(stderr, "status after 5 failures: %s\n", status.c_str());
+    check(rotated, "5 failed attempts rotate PIN");
+    auto rotatedCode = nagiWifiControl("code");
+    check(isSixDigitCode(rotatedCode, "127.0.0.1") && rotatedCode != code, "rotated PIN differs");
+    code = rotatedCode;
+    check(nagiWifiControl("config").empty(), "invalid peer persisted");
+
+    // LAN auto-discovery finds the loopback provider.
+    auto found = nagiWifiControl("discover");
+    check(isPureAscii(found), "discover pure ASCII");
+    check(found.find("\"127.0.0.1\"") != std::string::npos &&
+          found.find("Test \\u7aef\\u672b") != std::string::npos, "discover finds provider");
+
+    // Verify the 2.5s cooldown after the 5th failure blocks immediate pairing,
+    // then wait past cooldown expiry before pairing with the rotated PIN.
+    check(nagiWifiControl("add " + code).rfind("error", 0) == 0, "cooldown rejects immediate retry");
+    std::this_thread::sleep_for(std::chrono::milliseconds(2600));
+
+    // Pairing establishes a persistent control channel and exchanges DeviceProfile both ways.
+    auto peersJson = nagiWifiControl("add " + code);
+    check(isPureAscii(peersJson), "peers JSON pure ASCII");
+    const bool hostOk = peersJson.find("\"host\":\"127.0.0.1\"") != std::string::npos &&
+                        peersJson.find("\"state\":\"connected\"") != std::string::npos &&
+                        peersJson.find("\"cpu\":\"Test CPU\"") != std::string::npos &&
+                        peersJson.find("\"gpu\":\"Test GPU\"") != std::string::npos &&
+                        peersJson.find("\"ramTotal\":8192") != std::string::npos;
+    if (!hostOk) fprintf(stderr, "peersJson: %s\n", peersJson.c_str());
+    check(hostOk, "host sees provider profile and live connected state");
+
+    status = nagiWifiControl("status");
+    check(status.find("\"connected\":true") != std::string::npos &&
+          status.find("\"peerIp\":\"127.0.0.1\"") != std::string::npos &&
+          status.find("\"cpu\":\"Test CPU\"") != std::string::npos &&
+          status.find("\"gpu\":\"Test GPU\"") != std::string::npos &&
+          status.find("\"ramTotal\":8192") != std::string::npos &&
+          status.find("\"pinRotated\":false") != std::string::npos,
+          "provider sees host profile and live connected state");
+
+    auto oldSession = nagiWifiControl("config");
+    check(!oldSession.empty(), "config returns session key");
+    capacity(oldSession);
+
+    // Kick disconnects host and invalidates old session key.
+    auto kicked = nagiWifiControl("kick");
+    check(kicked.find("\"connected\":false") != std::string::npos &&
+          kicked.find("\"peer\":null") != std::string::npos, "kick clears host");
+    bool rejected = false;
+    try {
+        wifi::connectSession(oldSession, wifi::modeCompute);
+    } catch (...) {
+        rejected = true;
+    }
+    check(rejected, "kicked session key rejected");
+
+    // Remove sends BYE and clears provider connected state promptly.
+    check(nagiWifiControl("add " + code).find("\"state\":\"connected\"") != std::string::npos, "re-pair for remove");
+    check(waitConnected(true), "provider connected before remove");
+    check(nagiWifiControl("remove 127.0.0.1") == "[]", "remove returns empty list");
+    check(waitConnected(false), "remove BYE clears provider");
+
+    // Clear sends BYE and clears provider connected state promptly.
+    check(nagiWifiControl("add " + code).find("\"state\":\"connected\"") != std::string::npos, "re-pair for clear");
+    check(waitConnected(true), "provider connected before clear");
+    check(nagiWifiControl("clear") == "[]", "clear returns empty list");
+    check(waitConnected(false), "clear BYE clears provider");
+
+    // Re-pair and keep persistent control channel alive for compute tests.
+    check(nagiWifiControl("add " + code).find("\"state\":\"connected\"") != std::string::npos, "pair for compute");
     nagiWifiPeers() = nagiWifiControl("config");
-    check(nagiWifiControl("clear").empty(), "clear");
     mappingLifecycle();
     for (auto t : {GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_BF16, GGML_TYPE_Q4_0, GGML_TYPE_Q4_1,
                    GGML_TYPE_Q5_0, GGML_TYPE_Q5_1, GGML_TYPE_Q2_K, GGML_TYPE_Q3_K, GGML_TYPE_Q4_K,
@@ -273,14 +403,20 @@ int main(int argc, char** argv) {
         product(t, false);
     product(GGML_TYPE_F32, false, true);
     product(GGML_TYPE_Q8_0, true);
+    check(nagiWifiControl("clear") == "[]", "cleanup after disconnect test");
+
     if (const char* second = getenv("NAGI_TEST_SECOND")) {
         status = nagiWifiControl("start 127.0.0.1 64");
-        check(status.find(" auto - -") != std::string::npos, "default settings");
+        check(status.find("\"compute\":\"auto\"") != std::string::npos &&
+              status.find("\"allowed\":\"\"") != std::string::npos, "default settings");
         code = nagiWifiControl("code");
-        check(nagiWifiControl("add "+code) == "127.0.0.1", "first helper");
-        check(nagiWifiControl(std::string("add ")+second) == "127.0.0.1 127.0.0.2", "second helper");
+        check(nagiWifiControl("add "+code).find("\"127.0.0.1\"") != std::string::npos, "first helper");
+        auto both = nagiWifiControl(std::string("add ")+second);
+        check(both.find("\"127.0.0.1\"") != std::string::npos &&
+              both.find("\"127.0.0.2\"") != std::string::npos, "second helper");
         nagiWifiPeers() = nagiWifiControl("config");
         product(GGML_TYPE_Q4_K, true, false, true);
+        check(nagiWifiControl("clear") == "[]", "final clear");
     }
     puts("Wi-Fi authentication, capacity, dispatch, cache and failover OK");
 }

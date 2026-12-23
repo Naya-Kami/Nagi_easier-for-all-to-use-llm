@@ -8,7 +8,7 @@ inline std::string& nagiWifiPeers() {
     static std::string peers;
     return peers;
 }
-// Four codes with optional ts: prefix, numeric IP, slash and key, separated by spaces.
-constexpr std::size_t nagiMaxWifiConfig = 4*(3+45+1+32) + 3;
+// Four codes with optional ts: prefix, numeric IP, slash and 256-bit session key, separated by spaces.
+constexpr std::size_t nagiMaxWifiConfig = 4*(3+45+1+64) + 3;
 
 std::string nagiWifiControl(const std::string& command);

@@ -15,6 +15,7 @@ int main(int argc, char** argv) {
         string line;
         while (getline(cin, line)) cout << nagiWifiControl(line) << endl;
         nagiWifiControl("stop");
+        nagiWifiControl("clear");
         return 0;
     }
     vector<NagiJobField> fields;

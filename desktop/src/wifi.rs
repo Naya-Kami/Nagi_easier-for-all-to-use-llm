@@ -11,13 +11,14 @@ use std::time::Duration;
 struct Worker {
     child: Child,
     output: Receiver<String>,
+    profile_sent: bool,
 }
 
-// Control messages are short text lines, including an empty line for no peers.
-// A crashed helper can close its pipe partway through a code or a peer list.
+// Control messages are short text lines, including JSON arrays/objects.
+// A crashed helper can close its pipe partway through a reply.
 fn read_reply(reader: &mut impl BufRead) -> io::Result<String> {
     let mut reply = String::new();
-    reader.take(16 * 1024).read_line(&mut reply)?;
+    reader.take(64 * 1024).read_line(&mut reply)?;
     if !reply.ends_with('\n') {
         return Err(io::ErrorKind::InvalidData.into());
     }
@@ -57,7 +58,11 @@ impl Worker {
             let _ = child.wait();
             return Err("端末間の共有を起動できません。".into());
         }
-        Ok(Self { child, output })
+        Ok(Self {
+            child,
+            output,
+            profile_sent: false,
+        })
     }
 
     fn exchange(&mut self, line: &str) -> std::io::Result<String> {
@@ -69,8 +74,17 @@ impl Worker {
             match e {
                 RecvTimeoutError::Timeout => io::ErrorKind::TimedOut,
                 RecvTimeoutError::Disconnected => io::ErrorKind::UnexpectedEof,
-            }.into()
+            }
+            .into()
         })
+    }
+
+    fn send_profile(&mut self, profile: &str) -> std::io::Result<()> {
+        let clean: String = profile.chars().filter(|c| *c != '\r' && *c != '\n').collect();
+        let line = format!("profile {clean}");
+        let _ = self.exchange(&line)?;
+        self.profile_sent = true;
+        Ok(())
     }
 }
 
@@ -106,27 +120,46 @@ impl Wifi {
         }
         Self::send(&mut self.control, "config")
             .ok()
-            .filter(|s| s != "error")
+            .filter(|s| s != "error" && !s.starts_with("error:"))
             .unwrap_or_default()
     }
 
+    pub fn shutdown(&mut self) {
+        if self.provider.is_some() {
+            let _ = Self::send(&mut self.provider, "stop");
+            self.provider = None;
+        }
+        if self.control.is_some() {
+            let _ = Self::send(&mut self.control, "clear");
+            self.control = None;
+        }
+    }
+
     pub fn request(&mut self, dir: &Path, line: &str) -> Result<String, String> {
+        let allowed_exact = matches!(
+            line,
+            "interfaces" | "status" | "code" | "regen" | "kick" | "discover" | "peers" | "stop" | "clear"
+        );
+        let allowed_prefix = (line.starts_with("start ") && !line["start ".len()..].trim().is_empty())
+            || (line.starts_with("add ") && !line["add ".len()..].trim().is_empty())
+            || (line.starts_with("remove ") && !line["remove ".len()..].trim().is_empty());
         if line.len() > 128
             || !line.bytes().all(|b| (32..=126).contains(&b))
-            || !(matches!(line, "interfaces" | "status" | "code" | "peers" | "stop" | "clear")
-                || line.starts_with("start ")
-                || line.starts_with("add "))
+            || !(allowed_exact || allowed_prefix)
         {
             return Err("共有の操作を確認してください。".into());
         }
         let start = line.starts_with("start ");
-        if start && self.provider.is_none() && self.control.is_some()
-            && Self::send(&mut self.control, "peers")?.is_empty()
+        let add = line.starts_with("add ");
+        if start
+            && self.provider.is_none()
+            && self.control.is_some()
+            && Self::send(&mut self.control, "peers")? == "[]"
         {
             // Release the idle address-listing process on provider-only devices.
             self.control = None;
         }
-        let worker = if start || matches!(line, "status" | "code" | "stop") {
+        let worker = if start || matches!(line, "status" | "code" | "regen" | "kick" | "stop") {
             &mut self.provider
         } else {
             &mut self.control
@@ -134,9 +167,10 @@ impl Wifi {
         let launch = worker.is_none();
         if launch {
             match line {
-                "peers" | "clear" => return Ok(String::new()),
+                "peers" | "clear" => return Ok("[]".into()),
                 "status" | "stop" => return Ok("off".into()),
-                "code" => return Ok("error".into()),
+                "code" | "regen" | "kick" => return Ok("error".into()),
+                _ if line.starts_with("remove ") => return Ok("[]".into()),
                 _ => {}
             }
             let mode = if start && line.split_ascii_whitespace().nth(3) != Some("cpu") {
@@ -146,8 +180,19 @@ impl Wifi {
             };
             *worker = Some(Worker::launch(dir, mode)?);
         }
+        if (start || add) && !worker.as_ref().unwrap().profile_sent {
+            let profile = crate::hardware::wifi_profile_json(dir);
+            if worker.as_mut().unwrap().send_profile(&profile).is_err() {
+                *worker = None;
+                return Err("端末間の共有が終了しました。".into());
+            }
+        }
         let reply = Self::send(worker, line)?;
-        if reply == "off" || (launch && reply == "error") || line == "clear" {
+        if reply == "off"
+            || line == "clear"
+            || (line.starts_with("remove ") && reply == "[]")
+            || (launch && (reply == "error" || reply.starts_with("error:")))
+        {
             *worker = None;
         }
         Ok(reply)
@@ -164,7 +209,7 @@ mod tests {
         assert_eq!(read_reply(&mut reader).unwrap(), "");
         assert_eq!(read_reply(&mut reader).unwrap(), "off");
         assert!(read_reply(&mut reader).is_err());
-        let oversized = format!("{}\n", "x".repeat(16 * 1024));
+        let oversized = format!("{}\n", "x".repeat(64 * 1024));
         assert!(read_reply(&mut oversized.as_bytes()).is_err());
     }
 
@@ -173,19 +218,29 @@ mod tests {
         let mut wifi = Wifi::default();
         for command in [
             "config",
+            "profile {}",
             " status\nconfig",
             "stop\rstart",
             "add\0ip",
             "clear ",
             "status extra",
             "code extra",
+            "regen extra",
+            "kick extra",
+            "discover extra",
+            "remove ",
             "code\nconfig",
         ] {
-            assert!(wifi.request(Path::new("."), command).is_err());
+            assert!(wifi.request(Path::new("."), command).is_err(), "{command:?}");
         }
         assert_eq!(wifi.request(Path::new("."), "status").unwrap(), "off");
+        assert_eq!(wifi.request(Path::new("."), "stop").unwrap(), "off");
         assert_eq!(wifi.request(Path::new("."), "code").unwrap(), "error");
-        assert_eq!(wifi.request(Path::new("."), "peers").unwrap(), "");
+        assert_eq!(wifi.request(Path::new("."), "regen").unwrap(), "error");
+        assert_eq!(wifi.request(Path::new("."), "kick").unwrap(), "error");
+        assert_eq!(wifi.request(Path::new("."), "peers").unwrap(), "[]");
+        assert_eq!(wifi.request(Path::new("."), "clear").unwrap(), "[]");
+        assert_eq!(wifi.request(Path::new("."), "remove 192.168.0.9").unwrap(), "[]");
         assert!(wifi.control.is_none() && wifi.provider.is_none());
     }
 }

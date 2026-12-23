@@ -2,6 +2,7 @@
 
 #include "monocypher.h"
 #include "network.h"
+#include "protocol.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -28,10 +29,18 @@
 namespace wifi {
 using namespace std::chrono;
 using Clock = steady_clock;
-struct Key {
-    std::array<uint8_t, 16> bytes{};
-    ~Key() { crypto_wipe(bytes.data(), bytes.size()); }
+
+struct SessionKey {
+    std::array<uint8_t, 32> bytes{};
+    ~SessionKey() { crypto_wipe(bytes.data(), bytes.size()); }
 };
+
+struct PinCode {
+    std::array<char, 6> digits{};
+    ~PinCode() { crypto_wipe(digits.data(), digits.size()); }
+    std::string str() const { return {digits.data(), digits.size()}; }
+};
+
 constexpr size_t chunk = 65536;
 
 inline void randomBytes(uint8_t* data, size_t size) {
@@ -44,6 +53,62 @@ inline void randomBytes(uint8_t* data, size_t size) {
     fclose(f);
     require(n == size);
 #endif
+}
+
+inline void generatePin(PinCode& pin) {
+    // Rejection sampling avoids modulo bias across the 10 decimal digits.
+    size_t pos = 0;
+    uint8_t buf[32]{};
+    struct Wipe {
+        uint8_t* p;
+        size_t n;
+        ~Wipe() { crypto_wipe(p, n); }
+    } wipe{buf, sizeof(buf)};
+    while (pos < pin.digits.size()) {
+        randomBytes(buf, sizeof(buf));
+        for (uint8_t b : buf) {
+            if (b < 250) {
+                pin.digits[pos++] = char('0' + (b % 10));
+                if (pos == pin.digits.size()) break;
+            }
+        }
+    }
+}
+
+inline bool parsePin(std::string_view text, PinCode& out) {
+    if (text.size() != out.digits.size()) return false;
+    for (size_t i = 0; i < out.digits.size(); ++i) {
+        if (text[i] < '0' || text[i] > '9') return false;
+        out.digits[i] = text[i];
+    }
+    return true;
+}
+
+inline std::string toHex(const uint8_t* data, size_t size) {
+    constexpr auto hex = "0123456789abcdef";
+    std::string out;
+    out.reserve(size * 2);
+    for (size_t i = 0; i < size; ++i) {
+        out += hex[data[i] >> 4];
+        out += hex[data[i] & 15];
+    }
+    return out;
+}
+
+inline bool parseHex(std::string_view text, uint8_t* out, size_t size) {
+    if (text.size() != size * 2) return false;
+    auto digit = [](char c) -> int {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return 10 + c - 'a';
+        return -1;
+    };
+    for (size_t i = 0; i < size; ++i) {
+        const int hi = digit(text[2 * i]);
+        const int lo = digit(text[2 * i + 1]);
+        if (hi < 0 || lo < 0) return false;
+        out[i] = uint8_t((hi << 4) | lo);
+    }
+    return true;
 }
 
 struct Stream {
@@ -78,7 +143,7 @@ struct Stream {
     void checkRoute() {
         if (!remote.tail || Clock::now() < nextRouteCheck) return;
         const auto source = tailSource(remote);
-        require(localAddress(fd).sameIP(source) && (!sourceIndex || sourceIndex == source.interfaceIndex));
+        requireCode(localAddress(fd).sameIP(source) && (!sourceIndex || sourceIndex == source.interfaceIndex), "route");
         nextRouteCheck = Clock::now()+seconds(1);
     }
 
@@ -89,6 +154,17 @@ struct Stream {
 #else
         return errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK;
 #endif
+    }
+
+    static void throwDialError(int err) {
+#ifdef _WIN32
+        if (err == WSAECONNREFUSED) throw WifiError("refused");
+        if (err == WSAETIMEDOUT || err == WSAENETUNREACH || err == WSAEHOSTUNREACH) throw WifiError("timeout");
+#else
+        if (err == ECONNREFUSED) throw WifiError("refused");
+        if (err == ETIMEDOUT || err == ENETUNREACH || err == EHOSTUNREACH) throw WifiError("timeout");
+#endif
+        throw WifiError("error");
     }
 
     bool ready(bool write, int ms) const {
@@ -110,18 +186,21 @@ struct Stream {
             const auto source = tailSource(remote);
             sourceIndex = source.interfaceIndex;
             pinTunnel(fd, source);
-            require(bind(fd, source.addr(), source.size()) == 0);
+            requireCode(bind(fd, source.addr(), source.size()) == 0, "route");
         }
         if (connect(fd, target.addr(), target.size()) != 0) {
 #ifdef _WIN32
-            require(WSAGetLastError() == WSAEWOULDBLOCK);
+            const int err = WSAGetLastError();
+            if (err != WSAEWOULDBLOCK) throwDialError(err);
 #else
-            require(errno == EINPROGRESS);
+            const int err = errno;
+            if (err != EINPROGRESS) throwDialError(err);
 #endif
-            require(ready(true, remote.tail ? 5000 : 1500));
-            int err = 0;
-            socklen_t len = sizeof(err);
-            require(getsockopt(fd, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&err), &len) == 0 && !err);
+            requireCode(ready(true, remote.tail ? 5000 : 1500), "timeout");
+            int soErr = 0;
+            socklen_t len = sizeof(soErr);
+            require(getsockopt(fd, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&soErr), &len) == 0);
+            if (soErr != 0) throwDialError(soErr);
         }
         checkRoute();
     }
@@ -152,28 +231,143 @@ struct Channel : Stream {
     std::array<uint8_t, chunk + 16> packet;
     explicit Channel(Stream&& stream) : Stream(std::move(stream)) {}
     ~Channel() { crypto_wipe(&tx, sizeof(tx)); crypto_wipe(&rx, sizeof(rx)); }
-    void handshake(const Key& key, bool server) {
+
+    void exchangeVersion(bool server) {
+        uint32_t version = protocolVersion, reply = 0;
+        if (server) {
+            read(&reply, 4, 3);
+            requireCode(version == reply, "version");
+            write(&version, 4);
+        } else {
+            write(&version, 4);
+            read(&reply, 4, 3);
+            requireCode(version == reply, "version");
+        }
+    }
+
+    void handshakeSession(const SessionKey& key, bool server) {
         uint8_t hello[48]{};
         const auto end = Clock::now() + seconds(3);
         randomBytes(hello + (server ? 24 : 0), 24);
         transfer(!server, hello, 24, end);
         transfer(server, hello + 24, 24, end);
-        uint8_t keys[64];
+        uint8_t keys[64]{};
         crypto_blake2b_keyed(keys, sizeof(keys), key.bytes.data(), key.bytes.size(), hello, sizeof(hello));
         crypto_aead_init_x(&tx, keys + (server ? 32 : 0), hello);
         crypto_aead_init_x(&rx, keys + (server ? 0 : 32), hello);
         crypto_wipe(keys, sizeof(keys));
-        uint32_t version = 0x4e470003, reply = 0;
-        if (server) {
-            read(&reply, 4, 3);
-            require(version == reply);
-            write(&version, 4);
-        } else {
-            write(&version, 4);
-            read(&reply, 4, 3);
-            require(version == reply);
-        }
+        exchangeVersion(server);
     }
+
+    // Elligator2-X25519 EKE2: masks ephemeral Curve25519 representatives with
+    // a key derived from the 6-digit PIN so passive observers cannot mount an
+    // offline dictionary attack against the short PIN.
+    void handshakePin(const PinCode& pin, bool server) {
+        static constexpr uint8_t domain[16] = {
+            'n','a','g','i','-','w','i','f','i','-','e','k','e','-','v','4'
+        };
+        struct Secrets {
+            uint8_t kPin[32]{};
+            uint8_t seed[32]{};
+            uint8_t sk[32]{};
+            uint8_t hiddenMine[32]{};
+            uint8_t hiddenPeer[32]{};
+            uint8_t pkPeer[32]{};
+            uint8_t mask[32]{};
+            uint8_t maskIn[25]{};
+            uint8_t shared[32]{};
+            uint8_t transcript[16 + 24 + 32 + 24 + 32]{};
+            uint8_t th[32]{};
+            uint8_t tagIn[33]{};
+            uint8_t expectedMacS[32]{};
+            uint8_t expectedMacC[32]{};
+            uint8_t aeadKeys[64]{};
+            ~Secrets() {
+                crypto_wipe(kPin, sizeof(kPin));
+                crypto_wipe(seed, sizeof(seed));
+                crypto_wipe(sk, sizeof(sk));
+                crypto_wipe(hiddenMine, sizeof(hiddenMine));
+                crypto_wipe(hiddenPeer, sizeof(hiddenPeer));
+                crypto_wipe(pkPeer, sizeof(pkPeer));
+                crypto_wipe(mask, sizeof(mask));
+                crypto_wipe(maskIn, sizeof(maskIn));
+                crypto_wipe(shared, sizeof(shared));
+                crypto_wipe(transcript, sizeof(transcript));
+                crypto_wipe(th, sizeof(th));
+                crypto_wipe(tagIn, sizeof(tagIn));
+                crypto_wipe(expectedMacS, sizeof(expectedMacS));
+                crypto_wipe(expectedMacC, sizeof(expectedMacC));
+                crypto_wipe(aeadKeys, sizeof(aeadKeys));
+            }
+        } s;
+
+        crypto_blake2b_keyed(s.kPin, sizeof(s.kPin), domain, sizeof(domain),
+                             reinterpret_cast<const uint8_t*>(pin.digits.data()), pin.digits.size());
+        auto makeMask = [&](const uint8_t nonce[24], char dir) {
+            std::memcpy(s.maskIn, nonce, 24);
+            s.maskIn[24] = uint8_t(dir);
+            crypto_blake2b_keyed(s.mask, sizeof(s.mask), s.kPin, sizeof(s.kPin), s.maskIn, sizeof(s.maskIn));
+        };
+
+        uint8_t msgC[56]{};
+        uint8_t msgS[88]{};
+        uint8_t macC[32]{};
+        const auto end = Clock::now() + seconds(5);
+
+        randomBytes(s.seed, sizeof(s.seed));
+        crypto_elligator_key_pair(s.hiddenMine, s.sk, s.seed);
+
+        if (!server) {
+            randomBytes(msgC, 24);
+            makeMask(msgC, 'C');
+            for (size_t i = 0; i < 32; ++i) msgC[24 + i] = s.hiddenMine[i] ^ s.mask[i];
+            transfer(true, msgC, sizeof(msgC), end);
+            transfer(false, msgS, sizeof(msgS), end);
+            makeMask(msgS, 'S');
+            for (size_t i = 0; i < 32; ++i) s.hiddenPeer[i] = msgS[24 + i] ^ s.mask[i];
+        } else {
+            transfer(false, msgC, sizeof(msgC), end);
+            makeMask(msgC, 'C');
+            for (size_t i = 0; i < 32; ++i) s.hiddenPeer[i] = msgC[24 + i] ^ s.mask[i];
+            randomBytes(msgS, 24);
+            makeMask(msgS, 'S');
+            for (size_t i = 0; i < 32; ++i) msgS[24 + i] = s.hiddenMine[i] ^ s.mask[i];
+        }
+
+        crypto_elligator_map(s.pkPeer, s.hiddenPeer);
+        crypto_x25519(s.shared, s.sk, s.pkPeer);
+        static const uint8_t zero32[32]{};
+        requireCode(crypto_verify32(s.shared, zero32) != 0, "pin");
+
+        size_t off = 0;
+        std::memcpy(s.transcript + off, domain, sizeof(domain)); off += sizeof(domain);
+        std::memcpy(s.transcript + off, msgC, 56); off += 56;
+        std::memcpy(s.transcript + off, msgS, 56); off += 56;
+        crypto_blake2b(s.th, sizeof(s.th), s.transcript, off);
+
+        std::memcpy(s.tagIn, s.th, 32);
+        s.tagIn[32] = 'S';
+        crypto_blake2b_keyed(s.expectedMacS, 32, s.shared, 32, s.tagIn, 33);
+        s.tagIn[32] = 'C';
+        crypto_blake2b_keyed(s.expectedMacC, 32, s.shared, 32, s.tagIn, 33);
+        s.tagIn[32] = 'K';
+        crypto_blake2b_keyed(s.aeadKeys, 64, s.shared, 32, s.tagIn, 33);
+
+        if (server) {
+            std::memcpy(msgS + 56, s.expectedMacS, 32);
+            transfer(true, msgS, sizeof(msgS), end);
+            transfer(false, macC, sizeof(macC), end);
+            requireCode(crypto_verify32(macC, s.expectedMacC) == 0, "pin");
+        } else {
+            requireCode(crypto_verify32(msgS + 56, s.expectedMacS) == 0, "pin");
+            transfer(true, s.expectedMacC, 32, end);
+        }
+
+        crypto_aead_init_x(&tx, s.aeadKeys + (server ? 32 : 0), s.th);
+        crypto_aead_init_x(&rx, s.aeadKeys + (server ? 0 : 32), s.th);
+        exchangeVersion(server);
+    }
+
     void write(const void* data, size_t size) {
         auto p = static_cast<const uint8_t*>(data);
         auto end = Clock::now() + seconds(8);
@@ -196,33 +390,67 @@ struct Channel : Stream {
         while (size) {
             auto n = std::min(size, chunk);
             transfer(false, packet.data(), n+16, end);
-            require(crypto_aead_read(&rx, p, packet.data(), nullptr, 0, packet.data()+16, n) == 0);
+            requireCode(crypto_aead_read(&rx, p, packet.data(), nullptr, 0, packet.data()+16, n) == 0, "auth");
             p += n;
             size -= n;
             end = std::min(deadline, Clock::now() + seconds(8));
         }
     }
+
+    void writeFrame(uint8_t tag, std::string_view payload) {
+        require(payload.size() <= maxFrameBytes);
+        uint32_t len = uint32_t(payload.size());
+        uint8_t hdr[5] = {
+            tag,
+            uint8_t(len & 0xff),
+            uint8_t((len >> 8) & 0xff),
+            uint8_t((len >> 16) & 0xff),
+            uint8_t((len >> 24) & 0xff)
+        };
+        write(hdr, sizeof(hdr));
+        if (!payload.empty()) write(payload.data(), payload.size());
+    }
+
+    void readFrame(uint8_t& tag, std::string& payload, int timeout = 8) {
+        uint8_t hdr[5]{};
+        read(hdr, sizeof(hdr), timeout);
+        tag = hdr[0];
+        uint32_t len = uint32_t(hdr[1]) | (uint32_t(hdr[2]) << 8) |
+                       (uint32_t(hdr[3]) << 16) | (uint32_t(hdr[4]) << 24);
+        require(len <= maxFrameBytes);
+        payload.resize(len);
+        if (len > 0) read(payload.data(), len, timeout);
+    }
 };
 
-inline std::unique_ptr<Channel> connectPeer(std::string_view code) {
+inline std::unique_ptr<Channel> connectSession(std::string_view code, uint8_t mode) {
     initSockets();
     auto sep = code.find('/');
-    require(sep <= 3+INET6_ADDRSTRLEN && code.size() == sep + 33);
+    require(sep <= 3+INET6_ADDRSTRLEN && code.size() == sep + 65);
     const auto addr = Endpoint::parse(std::string(code.substr(0, sep)));
 #ifndef NAGI_WIFI_TEST
-    require(!assigned(addr));
+    requireCode(!assigned(addr), "self");
 #endif
-    Key key;
-    auto digit = [](char c) {
-        if (c >= '0' && c <= '9') return c - '0';
-        require(c >= 'a' && c <= 'f');
-        return 10 + c - 'a';
-    };
-    for (size_t i = 0; i < key.bytes.size(); ++i)
-        key.bytes[i] = uint8_t(16*digit(code[sep+1+2*i]) + digit(code[sep+2+2*i]));
+    SessionKey key;
+    require(parseHex(code.substr(sep + 1), key.bytes.data(), key.bytes.size()));
     auto c = std::make_unique<Channel>(Stream(socket(addr.family(), SOCK_STREAM, 0)));
     c->dial(addr);
-    c->handshake(key, false);
+    c->transfer(true, &mode, 1, Clock::now() + seconds(3));
+    c->handshakeSession(key, false);
+    return c;
+}
+
+inline std::unique_ptr<Channel> connectWithPin(const Endpoint& addr, const PinCode& pin) {
+    initSockets();
+    require(addr.allowed());
+#ifndef NAGI_WIFI_TEST
+    requireCode(!assigned(addr), "self");
+#endif
+    auto c = std::make_unique<Channel>(Stream(socket(addr.family(), SOCK_STREAM, 0)));
+    c->dial(addr);
+    uint8_t mode = modePairControl;
+    c->transfer(true, &mode, 1, Clock::now() + seconds(3));
+    c->handshakePin(pin, false);
     return c;
 }
 } // namespace wifi

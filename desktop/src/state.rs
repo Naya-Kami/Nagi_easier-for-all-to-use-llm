@@ -188,7 +188,7 @@ impl AppState {
     pub fn shutdown(&self) {
         self.cancel_transfer();
         self.cancel_inference();
-        *self.wifi.lock().unwrap() = Default::default();
+        self.wifi.lock().unwrap().shutdown();
         self.sleep.clear();
     }
 

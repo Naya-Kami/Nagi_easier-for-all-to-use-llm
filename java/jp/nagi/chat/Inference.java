@@ -303,24 +303,26 @@ public final class Inference extends Service {
         }
     }
 
-    private static String wifiProgress(int mib, int peers, int gpu) {
+    private static String wifiProgress(int done, int mib, int peers, int gpu) {
         if (mib < 0) return "";
-        String status = mib > 0 ? " · 分散 " + peers + "台 " + mib + " MiB" : " · この端末";
+        String status = mib > 0
+            ? " · 分散 " + peers + "台 " + mib + " MiB"
+            : (done == 0 ? " · 分散を準備中" : " · この端末");
         return gpu > 0 ? status + " · 自端末GPU " + gpu + " MiB" : status;
     }
 
     private void prefill(int done, int total, int mib, int peers, int gpu) {
         if (done == total)
-            notifyUi(1, "返答を生成中" + wifiProgress(mib, peers, gpu));
+            notifyUi(1, "返答を生成中" + wifiProgress(done, mib, peers, gpu));
         else
-            notifyUi(1, (total > 128 ? "入力を処理中　" + done + " / " + total : "入力を処理中") + wifiProgress(mib, peers, gpu));
+            notifyUi(1, (total > 128 ? "入力を処理中　" + done + " / " + total : "入力を処理中") + wifiProgress(done, mib, peers, gpu));
     }
 
     private void progress(int done, int total, int mib, int peers, int gpu) {
         if (total <= 0) return;
         // Sampling finishes before the VAE decodes and the PNG is saved.
         String stage = done >= total ? "画像を仕上げ中" : "画像を生成中";
-        notifyUi(1, stage + "　" + done + " / " + total + wifiProgress(mib, peers, gpu));
+        notifyUi(1, stage + "　" + done + " / " + total + wifiProgress(done, mib, peers, gpu));
     }
 
     private File model(String modelId) throws IOException {

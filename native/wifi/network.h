@@ -27,6 +27,7 @@
 
 namespace wifi {
 constexpr int port = 45762;
+constexpr int discoveryPort = 45763;
 #ifdef _WIN32
 using Socket = SOCKET;
 constexpr Socket invalid = INVALID_SOCKET;
@@ -37,8 +38,17 @@ constexpr Socket invalid = -1;
 inline void closeSocket(Socket fd) { close(fd); }
 #endif
 
+struct WifiError : std::runtime_error {
+    std::string code;
+    explicit WifiError(std::string c) : std::runtime_error(c), code(std::move(c)) {}
+};
+
+inline void requireCode(bool ok, const char* code) {
+    if (!ok) throw WifiError(code);
+}
+
 inline void require(bool ok) {
-    if (!ok) throw std::runtime_error("Network unavailable");
+    if (!ok) throw WifiError("error");
 }
 
 inline void initSockets() {
@@ -284,24 +294,99 @@ inline Endpoint localAddress(Socket fd) {
     return e;
 }
 
+inline std::vector<Endpoint> lanBroadcasts() {
+    initSockets();
+    std::vector<Endpoint> out;
+    auto pushUnique = [&](const Endpoint& e) {
+        if (std::none_of(out.begin(), out.end(), [&](const Endpoint& existing) { return existing.sameIP(e); }))
+            out.push_back(e);
+    };
+#ifdef NAGI_WIFI_TEST
+    for (auto ip : {"127.0.0.1", "127.0.0.2"}) {
+        Endpoint e = Endpoint::parse(ip);
+        e.setPort(discoveryPort);
+        pushUnique(e);
+    }
+#else
+    auto makeV4 = [](uint32_t hostOrderIp) {
+        Endpoint e;
+        auto* v4 = reinterpret_cast<sockaddr_in*>(e.addr());
+        v4->sin_family = AF_INET;
+        v4->sin_addr.s_addr = htonl(hostOrderIp);
+#ifdef __APPLE__
+        e.addr()->sa_len = e.size();
+#endif
+        e.setPort(discoveryPort);
+        return e;
+    };
+    pushUnique(makeV4(0xffffffffu));
+#ifdef _WIN32
+    ULONG size = 16384;
+    std::vector<uint8_t> bytes;
+    IP_ADAPTER_ADDRESSES* list = nullptr;
+    ULONG status = ERROR_BUFFER_OVERFLOW;
+    for (unsigned i = 0; i < 3 && status == ERROR_BUFFER_OVERFLOW; ++i) {
+        bytes.resize(size);
+        list = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(bytes.data());
+        status = GetAdaptersAddresses(AF_INET, GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST |
+                                     GAA_FLAG_SKIP_DNS_SERVER, nullptr, list, &size);
+    }
+    if (status == NO_ERROR) {
+        for (auto* i = list; i; i = i->Next) {
+            if (i->OperStatus != IfOperStatusUp || i->IfType == IF_TYPE_TUNNEL ||
+                i->IfType == IF_TYPE_SOFTWARE_LOOPBACK) continue;
+            for (auto* a = i->FirstUnicastAddress; a; a = a->Next) {
+                auto* sa = a->Address.lpSockaddr;
+                if (!sa || sa->sa_family != AF_INET) continue;
+                auto* v4 = reinterpret_cast<sockaddr_in*>(sa);
+                if (!lanAddress(v4->sin_addr)) continue;
+                if (a->OnLinkPrefixLength >= 1 && a->OnLinkPrefixLength <= 30) {
+                    const uint32_t mask = 0xffffffffu << (32 - a->OnLinkPrefixLength);
+                    const uint32_t bcast = (ntohl(v4->sin_addr.s_addr) & mask) | (~mask);
+                    pushUnique(makeV4(bcast));
+                }
+            }
+        }
+    }
+#else
+    ifaddrs* list = nullptr;
+    if (getifaddrs(&list) == 0) {
+        std::unique_ptr<ifaddrs, decltype(&freeifaddrs)> guard(list, freeifaddrs);
+        for (auto* i = list; i; i = i->ifa_next) {
+            if (!i->ifa_name || (i->ifa_flags & IFF_LOOPBACK) || !(i->ifa_flags & IFF_BROADCAST)) continue;
+            if (i->ifa_flags && !(i->ifa_flags & IFF_UP)) continue;
+            if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET ||
+                !i->ifa_broadaddr || i->ifa_broadaddr->sa_family != AF_INET) continue;
+            auto* v4 = reinterpret_cast<sockaddr_in*>(i->ifa_addr);
+            if (!lanAddress(v4->sin_addr)) continue;
+            auto* b = reinterpret_cast<sockaddr_in*>(i->ifa_broadaddr);
+            pushUnique(makeV4(ntohl(b->sin_addr.s_addr)));
+        }
+    }
+#endif
+#endif
+    return out;
+}
+
 // A UDP connect chooses a route locally without sending a datagram. The TCP
 // socket is then bound to that exact source address before authentication.
 inline Endpoint tailSource(const Endpoint& remote) {
-    require(remote.tail && remote.allowed());
+    requireCode(remote.tail && remote.allowed(), "route");
     const auto fd = socket(remote.family(), SOCK_DGRAM, 0);
-    require(fd != invalid);
+    requireCode(fd != invalid, "route");
     struct Guard { Socket fd; ~Guard() { closeSocket(fd); } } guard{fd};
-    require(connect(fd, remote.addr(), remote.size()) == 0);
+    requireCode(connect(fd, remote.addr(), remote.size()) == 0, "route");
     auto route = localAddress(fd);
     route.tail = true;
-    require(route.allowed() && !route.sameIP(remote));
+    requireCode(route.allowed() && !route.sameIP(remote), "route");
 #ifdef _WIN32
     DWORD index = 0;
     auto destination = remote;
-    require(GetBestInterfaceEx(destination.addr(), &index) == NO_ERROR && index != 0);
+    requireCode(GetBestInterfaceEx(destination.addr(), &index) == NO_ERROR && index != 0, "route");
     route.interfaceIndex = index;
 #endif
-    auto source = assignedAddress(route);
+    Endpoint source;
+    requireCode(assigned(route, &source), "route");
     source.setPort(0);
     return source;
 }

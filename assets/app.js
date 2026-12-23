@@ -1474,12 +1474,7 @@ call('menu')
     }
     if (Native.desktop) initDesktop();
     draw(v, false);
-    Promise.all([wifiRequest('peers'), wifiRequest('status')]).then(([peers, status]) => {
-      if (wifiPanelVersion) return;
-      wifiPeers = peers;
-      wifiSharing = status !== 'off';
-      wifiLabels();
-    }).catch(() => {});
+    if (typeof syncWifiState === 'function') syncWifiState();
     if (v.activeTransfer) resumeTransfer(v.activeTransfer);
     if (v.activeJob) resumeActiveJob(v.activeJob).catch(report);
   })

@@ -49,39 +49,98 @@ async function main() {
       console.error(e);
       errors.push(e);
     });
-    const pairCode = '192.168.0.9/' + 'ab'.repeat(16);
-    const localCode = '192.168.0.8/' + 'cd'.repeat(16);
     const tailHost = 'ts:100.101.102.103', tailPeer = '100.66.77.88';
     const tailIPv6 = 'ts:fd7a:115c:a1e0:ab12:4843:cd96:1234:5678';
-    const tailCode = tailIPv6 + '/' + 'be'.repeat(16);
-    let tailConnected = false, reveals = 0;
-    let sharing = 'off', peers = '', wifiConnected = false, holdStatus = false, pendingStatus;
+    const mockHostProfile = {
+      role: 'host', name: 'Host Laptop', os: 'Linux', cpu: 'Ryzen 7', gpu: 'RTX 4060 (専用)',
+      ramTotal: 16384, ramAvail: 10240, threads: 16, compute: 'host', limit: 0,
+    };
+    const mockPeerProfile = (name, os, compute, limit) => ({
+      role: 'provider', name, os, cpu: 'Snapdragon 8 Gen 3', gpu: 'Adreno 750 (内蔵)',
+      ramTotal: 12288, ramAvail: 6144, threads: 8, compute, limit,
+    });
+    let tailConnected = false, pinSeq = 123456;
+    let sharing = null, peerList = [], wifiConnected = false, holdStatus = false, pendingStatus;
+    const providerCode = () => sharing ? sharing.host + '/' + String(pinSeq).padStart(6, '0') : 'error';
     await page.exposeFunction('bridge', async (n, raw) => {
       const a = JSON.parse(raw);
       if (a.op === 'wifi') {
         let value = 'error';
         if (a.command === 'interfaces') value = 'ips' + (wifiConnected ? ' 192.168.0.8' : '') +
           (tailConnected ? ' ' + tailHost + ' ' + tailIPv6 : '');
+        if (a.command === 'discover') {
+          value = JSON.stringify(wifiConnected ? [{ ip: '192.168.0.9', name: 'Pixel 9', os: 'Android 15' }] : []);
+        }
         if (a.command === 'status') {
-          value = sharing;
+          value = sharing ? JSON.stringify(sharing) : 'off';
           if (holdStatus) {
             pendingStatus = [n, value];
             return;
           }
         }
-        if (a.command === 'peers') value = peers;
-        if (a.command === 'start 192.168.0.8 256 auto') value = sharing = '192.168.0.8 256 12 20 1 4 8 15 auto - 192.168.0.9';
-        if (a.command === 'start 192.168.0.8 256 cpu') value = sharing = '192.168.0.8 256 0 0 0 0 0 0 cpu - -';
-        if (a.command === 'start ' + tailHost + ' 256 cpu ' + tailPeer)
-          value = sharing = tailHost + ' 256 0 0 1 0 0 0 cpu ' + tailPeer + ' ' + tailPeer;
-        if (a.command === 'code' && sharing !== 'off') {
-          reveals++;
-          value = sharing.startsWith('ts:') ? tailHost + '/' + '12'.repeat(16) : localCode;
+        if (a.command === 'peers') value = JSON.stringify(peerList);
+        if (a.command === 'start 192.168.0.8 256 auto') {
+          sharing = {
+            active: true, host: '192.168.0.8', limit: 256, used: 12, products: 20,
+            gpuUsed: 8, gpuProducts: 15, threads: 4, compute: 'auto', allowed: '',
+            pinRotated: false, connected: true, computing: false, peerIp: '192.168.0.9', peer: mockHostProfile,
+          };
+          value = JSON.stringify(sharing);
         }
-        if (a.command === 'stop') value = sharing = 'off';
-        if (a.command === 'add ' + pairCode) value = peers = '192.168.0.9';
-        if (a.command === 'add ' + tailCode) value = peers = tailIPv6;
-        if (a.command === 'clear') value = peers = '';
+        if (a.command === 'start 192.168.0.8 256 cpu') {
+          sharing = {
+            active: true, host: '192.168.0.8', limit: 256, used: 0, products: 0,
+            gpuUsed: 0, gpuProducts: 0, threads: 0, compute: 'cpu', allowed: '',
+            pinRotated: false, connected: false, computing: false, peerIp: '', peer: null,
+          };
+          value = JSON.stringify(sharing);
+        }
+        if (a.command === 'start ' + tailHost + ' 256 cpu ' + tailPeer) {
+          sharing = {
+            active: true, host: tailHost, limit: 256, used: 0, products: 0,
+            gpuUsed: 0, gpuProducts: 0, threads: 0, compute: 'cpu', allowed: tailPeer,
+            pinRotated: true, connected: true, computing: true, peerIp: tailPeer, peer: mockHostProfile,
+          };
+          value = JSON.stringify(sharing);
+        }
+        if (a.command === 'code') value = providerCode();
+        if (a.command === 'regen' && sharing) {
+          pinSeq = 654321;
+          sharing.pinRotated = false;
+          value = providerCode();
+        }
+        if (a.command === 'kick' && sharing) {
+          sharing.connected = false;
+          sharing.computing = false;
+          sharing.peerIp = '';
+          sharing.peer = null;
+          value = JSON.stringify(sharing);
+        }
+        if (a.command === 'stop') { sharing = null; value = 'off'; }
+        if (a.command === 'add 192.168.0.9/482915') {
+          peerList = [{
+            host: '192.168.0.9', ip: '192.168.0.9', tail: false, state: 'connected',
+            rttMs: 4, computing: false, used: 32, limit: 512, gpuUsed: 16,
+            products: 10, gpuProducts: 7, threads: 8, compute: 'auto',
+            info: mockPeerProfile('Pixel 9', 'Android 15', 'auto', 512),
+          }];
+          value = JSON.stringify(peerList);
+        }
+        if (a.command === 'add ' + tailIPv6 + '/654321') {
+          peerList = [{
+            host: tailIPv6, ip: tailIPv6.slice(3), tail: true, state: 'connected',
+            rttMs: 28, computing: false, used: 0, limit: 256, gpuUsed: 0,
+            products: 0, gpuProducts: 0, threads: 4, compute: 'cpu',
+            info: mockPeerProfile('Remote Box', 'Linux', 'cpu', 256),
+          }];
+          value = JSON.stringify(peerList);
+        }
+        if (a.command.startsWith('remove ')) {
+          const target = a.command.slice(7);
+          peerList = peerList.filter(p => p.host !== target);
+          value = JSON.stringify(peerList);
+        }
+        if (a.command === 'clear') { peerList = []; value = '[]'; }
         await page.evaluate(([n, value]) => window.receive(n, JSON.stringify({ value })), [n, value]);
         return;
       }
@@ -219,71 +278,85 @@ async function main() {
     await page.check('#compute input[value="cpu"]');
     await click('wifi');
     await wait('wifi');
+    // Default role is off.
+    assert.equal(await page.isVisible('#wifiOffView'), true);
+    // Switch to Provider role.
+    await page.click('[data-wifi-role="provider"]');
+    await page.waitForSelector('#wifiProviderSetup', { state: 'visible' });
     await page.waitForFunction(() => document.getElementById('wifiIp').options.length === 1);
     assert.equal(await page.isDisabled('#wifiStart'), true);
     wifiConnected = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForFunction(() => !document.getElementById('wifiStart').disabled);
     await page.click('#wifiStart');
-    await page.waitForSelector('#wifiReveal');
-    assert.equal(reveals, 0);
-    assert.equal(await page.inputValue('#wifiCode'), '');
-    assert.equal(await page.isVisible('#wifiCode'), false);
-    await page.click('#wifiReveal');
-    await page.waitForSelector('#wifiCode');
-    assert.equal(await page.inputValue('#wifiCode'), localCode);
-    assert.equal(reveals, 1);
-    await page.click('#wifiReveal');
-    assert.equal(await page.inputValue('#wifiCode'), '');
-    assert.match(await page.textContent('#wifiUsage'), /192\.168\.0\.9/);
+    await page.waitForSelector('#wifiProviderLive', { state: 'visible' });
+    // 6-digit PIN is immediately visible without any reveal click.
+    assert.equal(await page.textContent('#wifiPinValue'), '123-456');
+    assert.equal(await page.isVisible('#wifiHostCard'), true);
+    assert.match(await page.textContent('#wifiHostName'), /Host Laptop/);
+    assert.match(await page.textContent('#wifiHostGrid'), /Ryzen 7/);
+    assert.match(await page.textContent('#wifiHostGrid'), /RTX 4060/);
     assert.match(await page.textContent('#wifiUsage'), /最大4スレッド/);
     assert.match(await page.textContent('#wifiUsage'), /GPU併用 15回/);
-    await layouts('wifi');
+    await layouts('wifi-provider');
+    await page.click('#wifiRegen');
+    await page.waitForFunction(() => document.getElementById('wifiPinValue').textContent === '654-321');
+    await page.click('#wifiKick');
+    await page.waitForSelector('#wifiHostCard', { state: 'hidden' });
     // An older status response arriving late must not undo the stop.
     holdStatus = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await page.click('#wifiStop');
-    await page.waitForSelector('#wifiStart');
+    await page.waitForSelector('#wifiProviderSetup', { state: 'visible' });
     holdStatus = false;
     assert.ok(pendingStatus);
     await page.evaluate(([n, value]) => window.receive(n, JSON.stringify({ value })), pendingStatus);
-    assert.equal(await page.isVisible('#wifiCode'), false);
-    await page.selectOption('#wifiCompute', 'cpu');
-    await page.click('#wifiStart');
-    await page.waitForSelector('#wifiUsage');
-    assert.match(await page.textContent('#wifiUsage'), /CPUのみ/);
-    await page.click('#wifiStop');
-    await page.waitForSelector('#wifiStart');
-    await page.fill('#wifiInput', pairCode);
-    await page.click('#wifiAdd');
-    await page.waitForSelector('#wifiClear');
-    assert.match(await page.textContent('#wifiPeers'), /192\.168\.0\.9/);
-    await page.click('#wifiClear');
-    await page.waitForSelector('#wifiClear', { state: 'hidden' });
+    assert.equal(await page.isVisible('#wifiProviderLive'), false);
+    // Tailscale provider flow with advanced IP filter.
     await page.selectOption('#wifiNetwork', 'ts');
     assert.equal(await page.isDisabled('#wifiStart'), true);
-    assert.equal(await page.inputValue('#wifiIp'), '');
     tailConnected = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await page.waitForFunction(() => !document.getElementById('wifiStart').disabled);
     assert.deepEqual(await page.locator('#wifiIp option').allTextContents(), [tailHost.slice(3), tailIPv6.slice(3)]);
+    await page.locator('.wifiAdvanced summary').click();
     await page.fill('#wifiAllow', tailPeer);
+    await page.selectOption('#wifiCompute', 'cpu');
     await page.click('#wifiStart');
     await page.waitForSelector('#wifiAddress');
     assert.match(await page.textContent('#wifiAddress'), /Tailscale 100\.101\.102\.103/);
-    assert.ok((await page.textContent('#wifiUsage')).includes(tailPeer));
-    await page.click('#wifiReveal');
-    await page.waitForSelector('#wifiCode');
-    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
-    assert.equal(await page.inputValue('#wifiCode'), '');
-    await page.click('#wifiStop');
-    await page.waitForSelector('#wifiStart');
-    await page.fill('#wifiInput', tailCode);
+    assert.match(await page.textContent('#wifiAddress'), new RegExp(tailPeer));
+    assert.equal(await page.isVisible('#wifiPinRotated'), true);
+    assert.match(await page.textContent('#wifiProviderBanner'), /ホストの計算を実行中/);
+    // Switching role to Host automatically stops Provider and runs LAN discovery.
+    await page.click('[data-wifi-role="host"]');
+    await page.waitForSelector('#wifiHostView', { state: 'visible' });
+    assert.equal(sharing, null);
+    await page.waitForSelector('.wifiDiscoveryItem');
+    assert.match(await page.textContent('.wifiDiscoveryItem'), /Pixel 9/);
+    await page.click('.wifiDiscoveryItem button');
+    assert.equal(await page.inputValue('#wifiHostIp'), '192.168.0.9');
+    await page.fill('#wifiPinInput', '４８２ー９１５');
     await page.click('#wifiAdd');
-    await page.waitForSelector('#wifiClear');
-    assert.equal(await page.inputValue('#wifiInput'), '');
-    assert.ok((await page.textContent('#wifiPeers')).includes('Tailscale ' + tailIPv6.slice(3)));
+    await page.waitForSelector('#wifiPeerCards .wifiDeviceCard');
+    assert.match(await page.textContent('#wifiHostBanner'), /提供側 1台と接続中/);
+    assert.match(await page.textContent('#wifiPeerCards'), /Pixel 9/);
+    assert.match(await page.textContent('#wifiPeerCards'), /Snapdragon 8 Gen 3/);
+    assert.match(await page.textContent('#wifiPeerCards'), /4 ms/);
+    await layouts('wifi-host');
+    // Remove single peer.
+    await page.click('#wifiPeerCards .wifiDeviceCard button');
+    await page.waitForSelector('#wifiPeerCards .wifiDeviceCard', { state: 'detached' });
+    // Smart paste combined Tailscale address and PIN.
+    await page.fill('#wifiHostIp', tailIPv6 + '/654321');
+    await page.click('#wifiAdd');
+    await page.waitForSelector('#wifiClear', { state: 'visible' });
+    assert.match(await page.textContent('#wifiPeerCards'), /Remote Box/);
+    assert.match(await page.textContent('#wifiPeerCards'), new RegExp('Tailscale ' + tailIPv6.slice(3)));
     await page.click('#wifiClear');
     await page.waitForSelector('#wifiClear', { state: 'hidden' });
+    await page.click('[data-wifi-role="off"]');
+    await page.waitForSelector('#wifiOffView', { state: 'visible' });
     await back();
     await wait('settings');
     assert.equal(await page.isChecked('#highPerformance'), true);

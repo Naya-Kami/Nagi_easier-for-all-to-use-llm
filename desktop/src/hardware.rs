@@ -205,6 +205,60 @@ pub fn models(dir: &Path) -> Value {
     info
 }
 
+pub fn wifi_profile_json(dir: &Path) -> String {
+    static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let info = models(dir);
+            let all_gpus = info["gpus"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            let hw_gpus: Vec<&Value> = all_gpus
+                .iter()
+                .filter(|g| g["kind"].as_str() != Some("software"))
+                .collect();
+            let chosen: Vec<&Value> = if hw_gpus.is_empty() {
+                all_gpus.iter().collect()
+            } else {
+                hw_gpus
+            };
+            let gpu_text = chosen
+                .into_iter()
+                .filter_map(|g| {
+                    let name = g["name"].as_str()?.trim();
+                    if name.is_empty() {
+                        return None;
+                    }
+                    let tag = match g["kind"].as_str() {
+                        Some("discrete") => " (専用)",
+                        Some("integrated") => " (内蔵)",
+                        _ => "",
+                    };
+                    Some(format!("{name}{tag}"))
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let (name, os) = if cfg!(target_os = "windows") {
+                ("Windows PC", "Windows")
+            } else if cfg!(target_os = "macos") {
+                ("macOS", "macOS")
+            } else {
+                ("Linux PC", "Linux")
+            };
+            let cpu = info["cpu"].as_str().unwrap_or("");
+            let threads = std::thread::available_parallelism().map_or(0, |n| n.get());
+            let ram_total = total_ram() >> 20;
+            json!({
+                "name": name,
+                "os": os,
+                "cpu": cpu,
+                "gpu": gpu_text,
+                "ramTotal": ram_total,
+                "threads": threads,
+            })
+            .to_string()
+        })
+        .clone()
+}
+
 fn combine(info: Models, mut devices: Vec<Value>) -> Value {
     let os_names: Vec<_> = info.gpu_names.iter().filter_map(|s| label(s)).collect();
     // OS and driver names for the same card may be entirely different. Use

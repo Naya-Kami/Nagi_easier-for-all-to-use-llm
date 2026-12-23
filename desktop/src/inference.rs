@@ -130,12 +130,13 @@ fn worker_command(path: &Path, mode: &str, job: &Value) -> Command {
     cmd
 }
 
-fn wifi_progress(mut fields: std::str::SplitWhitespace<'_>) -> String {
+fn wifi_progress(done: i64, mut fields: std::str::SplitWhitespace<'_>) -> String {
     let mut number = || fields.next().and_then(|s| s.parse::<u32>().ok());
     let Some(mib) = number() else {
         return String::new();
     };
     let mut status = match (mib, number()) {
+        (0, _) if done == 0 => " · 分散を準備中".into(),
         (0, _) => " · この端末".into(),
         (_, Some(peers)) => format!(" · 分散 {peers}台 {mib} MiB"),
         (_, None) => format!(" · 分散 {mib} MiB"),
@@ -412,7 +413,7 @@ pub fn run_job<S, D>(
                                 } else {
                                     "画像を生成中"
                                 };
-                                let wifi = wifi_progress(nums);
+                                let wifi = wifi_progress(d, nums);
                                 on_stream(entry_id, 1, &format!("{stage}　{d} / {t}{wifi}"));
                             }
                         }
@@ -517,7 +518,7 @@ pub fn run_job<S, D>(
                         } else {
                             "入力を処理中".to_string()
                         };
-                        let wifi = wifi_progress(nums);
+                        let wifi = wifi_progress(d, nums);
                         on_stream(entry_id, 1, &format!("{msg}{wifi}"));
                     }
                 }
@@ -581,12 +582,13 @@ pub fn run_job<S, D>(
 mod tests {
     #[test]
     fn wifi_status_reports_only_the_worker_confirmed_capacity() {
-        let label = |line: &str| super::wifi_progress(line.split_whitespace());
-        assert_eq!(label(""), "");
-        assert_eq!(label("-1 0 0"), "");
-        assert_eq!(label("0 0 0"), " · この端末");
-        assert_eq!(label("43"), " · 分散 43 MiB");
-        assert_eq!(label("43 2 12"), " · 分散 2台 43 MiB · 自端末GPU 12 MiB");
+        let label = |done: i64, line: &str| super::wifi_progress(done, line.split_whitespace());
+        assert_eq!(label(1, ""), "");
+        assert_eq!(label(1, "-1 0 0"), "");
+        assert_eq!(label(0, "0 0 0"), " · 分散を準備中");
+        assert_eq!(label(1, "0 0 0"), " · この端末");
+        assert_eq!(label(1, "43"), " · 分散 43 MiB");
+        assert_eq!(label(1, "43 2 12"), " · 分散 2台 43 MiB · 自端末GPU 12 MiB");
     }
 
     use super::*;

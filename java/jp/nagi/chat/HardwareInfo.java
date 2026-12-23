@@ -47,6 +47,43 @@ final class HardwareInfo {
         return cachedModels;
     }
 
+    static String wifiProfile(Context context) {
+        JSONObject out = new JSONObject();
+        try {
+            String devName = socName(Build.MANUFACTURER, Build.MODEL);
+            if (devName.isEmpty()) devName = "Android";
+            String os = Build.VERSION.RELEASE != null && !Build.VERSION.RELEASE.isEmpty()
+                ? "Android " + Build.VERSION.RELEASE : "Android";
+            JSONObject info = new JSONObject(models(context));
+            String cpu = info.optString("cpu", "");
+            StringBuilder gpuText = new StringBuilder();
+            JSONArray gpus = info.optJSONArray("gpus");
+            if (gpus != null) {
+                for (int i = 0; i < gpus.length(); i++) {
+                    JSONObject g = gpus.optJSONObject(i);
+                    if (g == null) continue;
+                    String gName = g.optString("name", "").trim();
+                    if (gName.isEmpty()) continue;
+                    String kind = g.optString("kind", "");
+                    if ("software".equals(kind)) continue;
+                    if (gpuText.length() > 0) gpuText.append(", ");
+                    gpuText.append(gName);
+                    if ("integrated".equals(kind)) gpuText.append(" (内蔵)");
+                    else if ("discrete".equals(kind)) gpuText.append(" (専用)");
+                }
+            }
+            JSONObject mem = new JSONObject(memory(context));
+            long ramTotalMiB = mem.optLong("total", 0L) >> 20;
+            out.put("name", devName);
+            out.put("os", os);
+            out.put("cpu", cpu);
+            out.put("gpu", gpuText.toString());
+            out.put("ramTotal", ramTotalMiB);
+            out.put("threads", Runtime.getRuntime().availableProcessors());
+        } catch (JSONException | RuntimeException ignored) {}
+        return out.toString().replace('\n', ' ').replace('\r', ' ');
+    }
+
     private static String name(String value) {
         if (value == null) return "";
         value = value.trim();

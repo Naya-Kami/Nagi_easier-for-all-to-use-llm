@@ -1011,6 +1011,7 @@ main,
   touch-action: pan-y pinch-zoom;
 }
 .wordmark {
+  white-space: nowrap;
   display: flex;
   align-items: center;
   font:
@@ -1018,9 +1019,13 @@ main,
     sans-serif;
   letter-spacing: -0.045em;
 }
+@media (max-width: 380px) {
+  .wordmark { font-size: 17px; }
+  .wordmark .versionTag { display: none; }
+}
 .wordmark svg {
-  height: 26px;
-  width: 33px;
+  height: 30px;
+  width: 30px;
   margin: 2px 7px 0 0;
 }
 .versionTag {

@@ -387,11 +387,11 @@ fn remove_server_file_if_owned(path: &Path, token: &str) {
 fn main() {
     let args = parse_args();
     if args.show_version {
-        println!("Nagi Desktop 1.5.8.2");
+        println!("Nagi 試験版 Desktop 1.5.8.2");
         return;
     }
     if args.show_help {
-        println!("Nagi Desktop 1.5.8.2\n  --data-dir <dir>   データの保存先を指定\n  --port <port>      ローカル待受ポートを指定\n  --no-browser       自動でウィンドウを開かない\n  --keep-alive       ウィンドウを閉じても終了しない（既定）\n  --exit-on-close    ウィンドウを閉じたあと自動終了する\n  --quit             バックグラウンドのNagiを終了する");
+        println!("Nagi 試験版 Desktop 1.5.8.2\n  --data-dir <dir>   データの保存先を指定\n  --port <port>      ローカル待受ポートを指定\n  --no-browser       自動でウィンドウを開かない\n  --keep-alive       ウィンドウを閉じても終了しない（既定）\n  --exit-on-close    ウィンドウを閉じたあと自動終了する\n  --quit             バックグラウンドのNagiを終了する");
         return;
     }
 

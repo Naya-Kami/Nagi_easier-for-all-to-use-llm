@@ -1,10 +1,4 @@
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:drawable="@android:color/white"/>
-    <item android:width="76dp" android:height="55dp" android:gravity="center">
-        <vector android:width="76dp" android:height="55dp" android:viewportWidth="76" android:viewportHeight="55">
-            <path android:fillColor="#67C2A9" android:pathData="M30,45 L25,4 L49,29 Z"/>
-            <path android:fillColor="#007C70" android:pathData="M30,46 L67,0 L47,45 L40,52 Z M0,28 L12,21 L31,39 L30,46 L11,26 Z"/>
-            <path android:fillColor="#169A8D" android:pathData="M30,46 L49,39 L76,35 L40,52 Z"/>
-        </vector>
-    </item>
+    <item android:width="76dp" android:height="76dp" android:gravity="center" android:drawable="@drawable/icon"/>
 </layer-list>

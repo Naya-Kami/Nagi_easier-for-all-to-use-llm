@@ -12,7 +12,7 @@ ARCH="$(uname -m)"
 export ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/macos-$ARCH"
 STAGE_PARENT="$ROOT/build/release/macos"
-APP_BUNDLE="$STAGE_PARENT/Nagi-Preview.app"
+APP_BUNDLE="$STAGE_PARENT/Nagi 試験版.app"
 ARCHIVE="$STAGE_PARENT/Nagi-${VERSION}-macos-${ARCH}.zip"
 JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
 
@@ -61,6 +61,7 @@ if command -v qlmanage >/dev/null 2>&1 && command -v sips >/dev/null 2>&1 && com
   fi
 fi
 
+test -s "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -76,6 +77,8 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <string>jp.nagi.chat.preview</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
+  <key>CFBundleDisplayName</key>
+  <string>Nagi 試験版</string>
   <key>CFBundleName</key>
   <string>Nagi 試験版</string>
   <key>CFBundlePackageType</key>
@@ -101,7 +104,7 @@ fi
 if command -v ditto >/dev/null 2>&1; then
   ditto -c -k --keepParent "$APP_BUNDLE" "$ARCHIVE"
 else
-  (cd "$STAGE_PARENT" && zip -q -r "$ARCHIVE" "Nagi-Preview.app")
+  (cd "$STAGE_PARENT" && zip -q -r "$ARCHIVE" "Nagi 試験版.app")
 fi
 
 echo "Built macOS app bundle: $APP_BUNDLE"

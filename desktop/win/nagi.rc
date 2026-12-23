@@ -1,3 +1,4 @@
+#pragma code_page(65001)
 #include <winver.h>
 
 1 24 "nagi.manifest"
@@ -17,12 +18,12 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "CompanyName", "Naya-Kami\0"
-            VALUE "FileDescription", "Nagi Preview 1 - Offline AI Chat & Image Generation\0"
+            VALUE "FileDescription", "Nagi 試験版 - Offline AI Chat & Image Generation\0"
             VALUE "FileVersion", "1.5.8.2\0"
-            VALUE "InternalName", "Nagi Preview 1\0"
+            VALUE "InternalName", "Nagi 試験版\0"
             VALUE "LegalCopyright", "Copyright (c) 2026 Naya-Kami\0"
-            VALUE "OriginalFilename", "Nagi.exe\0"
-            VALUE "ProductName", "Nagi Preview 1\0"
+            VALUE "OriginalFilename", "Nagi 試験版.exe\0"
+            VALUE "ProductName", "Nagi 試験版\0"
             VALUE "ProductVersion", "1.5.8.2\0"
         END
     END

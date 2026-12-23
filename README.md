@@ -1,8 +1,12 @@
 # Nagi-easier-for-all-to-use
 
-**Nagi 1.5.8.2**（Android / Windows / Linux / macOS）
+**Nagi 試験版 1（1.5.8.2 ベース）**（Android / Windows / Linux / macOS）
 
-このソース版では、チャットと画像生成の一部を複数の端末で分担できます。参加する端末にはすべて、この変更を含むNagiをインストールしてください。下記の公開済み v1.5.8.2 のファイルには未収録です。
+[試験版のダウンロード](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/#preview)　試験版の安定性および正常な動作は保証できません。
+
+紫の背景に白い折り鶴と黄色い星のアイコンが目印です。Windows は `Nagi 試験版.exe`、macOS は `Nagi 試験版.app`、Linux は `./install-desktop.sh` で登録した「Nagi 試験版」から開けます。Android は「Nagi 4B 試験版」「Nagi Lite 試験版」と表示されます。
+
+この試験版では、チャットと画像生成の一部を複数の端末で分担できます。参加する端末にはすべて、この変更を含むNagiをインストールしてください。下記の公開済み v1.5.8.2 のファイルには未収録です。
 
 「生成設定」では、端末で検出したCPU・GPUを機種名の一覧から選べます。迷ったときは「自動で選ぶ」のまま使えます。端末の性能を引き出したいときは「性能を優先」をオンにしてください。
 
@@ -27,7 +31,11 @@ Android 9以降（API 28）およびデスクトップ向けのチャット・�
 ## Android 版のインストールと使い方
 
 - **Nagi 4B版**（`jp.nagi.chat`）は arm64-v8a と x86_64 に対応します。最初の候補は Qwen3.5 4B です。「ダウンロードして使う」で [Unsloth の Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) を取得できます。空きを約 3 GB 以上確保してください。中断時は再開でき、モデル管理で一時データも削除できます。自分の GGUF を選べば通信は不要です。
-- **Nagi Lite版**（`jp.nagi.chat.lite`）は別アプリです。このソース版では端末間の分散のためLite版にもネットワーク権限があります。手元のファイルを登録して使います。32 ビットの armeabi-v7a と x86 ではチャットのみ利用できます。4B版と履歴・設定を共有しません。
+- **Nagi Lite版**（`jp.nagi.chat.lite`）は別アプリです。[試験版のダウンロード](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/#preview)　試験版の安定性および正常な動作は保証できません。
+
+紫の背景に白い折り鶴と黄色い星のアイコンが目印です。Windows は `Nagi 試験版.exe`、macOS は `Nagi 試験版.app`、Linux は `./install-desktop.sh` で登録した「Nagi 試験版」から開けます。Android は「Nagi 4B 試験版」「Nagi Lite 試験版」と表示されます。
+
+この試験版では端末間の分散のためLite版にもネットワーク権限があります。手元のファイルを登録して使います。32 ビットの armeabi-v7a と x86 ではチャットのみ利用できます。4B版と履歴・設定を共有しません。
 - 配布APKにモデルの重みは含まれません。いずれも16 KBページに対応しています。
 - 更新には同じパッケージ名・同じ署名で、インストール済み以上のバージョンコードが必要です。別の鍵で署名した APK は上書きできません。アンインストールすると履歴やアプリ内データが消えるので注意してください。
 

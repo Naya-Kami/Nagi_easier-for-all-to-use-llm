@@ -94,10 +94,10 @@ CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
 rm -rf "$STAGE" "$ARCHIVE"
 mkdir -p "$STAGE"
 
-cp "$ROOT/target/x86_64-pc-windows-gnu/release/nagi.exe" "$STAGE/Nagi.exe"
+cp "$ROOT/target/x86_64-pc-windows-gnu/release/nagi.exe" "$STAGE/Nagi 試験版.exe"
 cp "$BUILD_DIR/llama/nagi-llama.exe" "$STAGE/nagi-llama.exe"
 cp "$BUILD_DIR/sd/nagi-sd.exe" "$STAGE/nagi-sd.exe"
-x86_64-w64-mingw32-strip "$STAGE/Nagi.exe" "$STAGE/nagi-llama.exe" "$STAGE/nagi-sd.exe"
+x86_64-w64-mingw32-strip "$STAGE/Nagi 試験版.exe" "$STAGE/nagi-llama.exe" "$STAGE/nagi-sd.exe"
 if [[ ${NAGI_VULKAN:-ON} == ON ]]; then
   for engine in llama sd; do
     cp "$BUILD_DIR/$engine-vk/nagi-$engine.exe" "$STAGE/nagi-$engine-vk.exe"
@@ -118,9 +118,9 @@ AVX2対応のx86_64 CPUが必要です。旧版が常駐している場合は「
 
 【起動方法】
 1. このフォルダごと任意の場所（デスクトップや `C:\\Apps\\Nagi` 等）へ展開してください。
-2. `Nagi.exe` をダブルクリックすると、Edge / Chrome のアプリウィンドウで Nagi が起動します。
-3. ウィンドウを閉じてもバックグラウンドで動作（生成・ダウンロード継続）します。もう一度 `Nagi.exe` を起動すると画面を開き直せます。
-4. 完全に終了する場合は、アプリ内の「モデル管理」→「Nagiを終了」、または `Nagi.exe --quit` を実行してください（`--exit-on-close` でウィンドウを閉じた際に自動終了することもできます）。
+2. `Nagi 試験版.exe` をダブルクリックすると、Edge / Chrome のアプリウィンドウで Nagi が起動します。
+3. ウィンドウを閉じてもバックグラウンドで動作（生成・ダウンロード継続）します。もう一度 `Nagi 試験版.exe` を起動すると画面を開き直せます。
+4. 完全に終了する場合は、アプリ内の「モデル管理」→「Nagiを終了」、または `Nagi 試験版.exe --quit` を実行してください（`--exit-on-close` でウィンドウを閉じた際に自動終了することもできます）。
 
 ※ Windows SmartScreen の警告が出た場合:
 未署名（個人ビルド）の実行ファイルのため「WindowsによってPCが保護されました」と表示されることがあります。
@@ -136,11 +136,11 @@ https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/
 - 対応画像方式: SD 1.5 / SD 2.x / SDXL / SD 3 / SD 3.5 / FLUX.1 / FLUX.2 Klein / Z-Image / Chroma / Anima / Qwen-Image
 
 【データの保存先】
-- 通常時: `%LOCALAPPDATA%\\Nagi`
-- ポータブル運用: `Nagi.exe` と同じフォルダに `data` フォルダを作成して起動すると、その `data` フォルダ内に保存されます。
+- 通常時: `%LOCALAPPDATA%\\Nagi-Preview`
+- ポータブル運用: `Nagi 試験版.exe` と同じフォルダに `data` フォルダを作成して起動すると、その `data` フォルダ内に保存されます。
 
 【同梱ファイル】
-- Nagi.exe       : 本体（GUIランチャー＋ローカルサーバー）
+- Nagi 試験版.exe       : 本体（GUIランチャー＋ローカルサーバー）
 - nagi-llama.exe : チャット推論エンジン（llama.cpp）
 - nagi-sd.exe    : 画像生成エンジン（stable-diffusion.cpp）
 - nagi-llama-vk.exe / nagi-sd-vk.exe   Vulkan版の推論エンジン（GPU対応ビルドのみ）。

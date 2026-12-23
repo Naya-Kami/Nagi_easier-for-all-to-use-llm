@@ -57,7 +57,7 @@ cp "$ROOT/LICENSE" "$STAGE/LICENSE"
 cat > "$STAGE/nagi.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=Nagi
+Name=Nagi 試験版
 Comment=Offline AI Chat & Image Generation
 Exec=__NAGI_BIN__
 Icon=__NAGI_ICON__
@@ -73,14 +73,14 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
 mkdir -p "$APP_DIR" "$ICON_DIR"
-cp "$HERE/icon.svg" "$ICON_DIR/nagi.svg"
+cp "$HERE/icon.svg" "$ICON_DIR/nagi-preview.svg"
 sed \
   -e "s|__NAGI_BIN__|$HERE/nagi|g" \
-  -e "s|__NAGI_ICON__|$ICON_DIR/nagi.svg|g" \
-  "$HERE/nagi.desktop" > "$APP_DIR/nagi.desktop"
-chmod 644 "$APP_DIR/nagi.desktop"
+  -e "s|__NAGI_ICON__|$ICON_DIR/nagi-preview.svg|g" \
+  "$HERE/nagi.desktop" > "$APP_DIR/nagi-preview.desktop"
+chmod 644 "$APP_DIR/nagi-preview.desktop"
 command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
-echo "アプリメニューに登録しました: $APP_DIR/nagi.desktop"
+echo "アプリメニューに登録しました: $APP_DIR/nagi-preview.desktop"
 EOF
 chmod 755 "$STAGE/install-desktop.sh"
 
@@ -109,7 +109,7 @@ AVX2対応のx86_64 CPUが必要です。旧版が常駐している場合は「
 - 会話モデル（.gguf）および画像モデル（.safetensors）の形式・登録欄は Android 版と共通です。
 
 【データの保存先】
-- 通常時: `~/.local/share/nagi`（`$XDG_DATA_HOME` が設定されていれば `$XDG_DATA_HOME/nagi`）
+- 通常時: `~/.local/share/nagi-preview`（`$XDG_DATA_HOME` が設定されていれば `$XDG_DATA_HOME/nagi-preview`）
 - ポータブル運用: `./nagi` と同じフォルダ内に `data` フォルダを作成しておくと、その中に保存します。
 - `--data-dir <フォルダ>` で保存先を指定することもできます。
 

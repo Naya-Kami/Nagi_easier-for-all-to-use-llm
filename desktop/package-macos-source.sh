@@ -48,7 +48,7 @@ cat > "$GUIDE" <<'EOF'
 
 Nagi 1.5.8.2 for macOS（Apple Silicon / Intel Mac 向けビルドキット）
 
-このフォルダには、Mac 上で Metal GPU 対応の `Nagi-Preview.app` を 1 コマンドで作成できるソース一式が入っています。
+このフォルダには、Mac 上で Metal GPU 対応の `Nagi 試験版.app` を 1 コマンドで作成できるソース一式が入っています。
 （Linux ビルド環境には Apple の macOS SDK が含まれないため、Mac 実機上でビルドしてください。）
 
 【事前準備（初回のみ）】
@@ -59,14 +59,14 @@ Nagi 1.5.8.2 for macOS（Apple Silicon / Intel Mac 向けビルドキット）
 3. Rust を入れる（未導入の場合）:
    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
-【Nagi-Preview.app の作成手順】
+【Nagi 試験版.app の作成手順】
 1. `Nagi-1.5.8.2-macos-source.tar.gz` を展開し、そのフォルダへ移動します:
    tar -xzf Nagi-1.5.8.2-macos-source.tar.gz
    cd Nagi-1.5.8.2-macos-source
 2. ビルドスクリプトを実行します:
    ./build-macos-app.sh
 3. 完了すると以下にアプリと ZIP が生成されます:
-   - `build/release/macos/Nagi-Preview.app`
+   - `build/release/macos/Nagi 試験版.app`
    - `build/release/macos/Nagi-1.5.8.2-macos-<arm64 または x86_64>.zip`
 
 【生成に使う機器とメモリ】
@@ -75,11 +75,11 @@ Nagi 1.5.8.2 for macOS（Apple Silicon / Intel Mac 向けビルドキット）
 「端末情報」で機種名と端末全体のメモリ使用量を確認できます。生成中は返答欄からも開けます。
 
 【起動方法】
-- 生成された `Nagi-Preview.app` を「アプリケーション」フォルダへコピーして開きます。
+- 生成された `Nagi 試験版.app` を「アプリケーション」フォルダへコピーして開きます。
 - 初回起動時に警告が出る場合は、Control キーを押しながらクリック →「開く」を選んでください。
 - データの保存先は `~/Library/Application Support/Nagi-Preview` です（`Contents/MacOS/data` を作成するとポータブル保存にも対応します）。
-- ウィンドウを閉じてもバックグラウンドで動作（生成・ダウンロード継続）します。もう一度 `Nagi-Preview.app` を開くと画面に再接続できます。
-- 完全に終了する場合は「モデル管理」→「Nagiを終了」、または `Nagi-Preview.app/Contents/MacOS/nagi --quit` を実行してください（`--exit-on-close` で自動終了に切り替えられます）。
+- ウィンドウを閉じてもバックグラウンドで動作（生成・ダウンロード継続）します。もう一度 `Nagi 試験版.app` を開くと画面に再接続できます。
+- 完全に終了する場合は「モデル管理」→「Nagiを終了」、または `Nagi 試験版.app/Contents/MacOS/nagi --quit` を実行してください（`--exit-on-close` で自動終了に切り替えられます）。
 EOF
 
 cp "$GUIDE" "$STAGE/README-macOS.txt"

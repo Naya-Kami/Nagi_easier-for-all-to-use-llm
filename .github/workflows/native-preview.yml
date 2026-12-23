@@ -7,6 +7,10 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    container: debian:trixie
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 100
     strategy:
       fail-fast: false
@@ -20,7 +24,8 @@ jobs:
           - {os: x86, engine: llama, gpu: 'OFF'}
           - {os: armeabi-v7a, engine: llama, gpu: 'OFF'}
     env:
-      ENGINES: ${{ github.workspace }}/build/engines
+      VULKAN_SDK: /usr
+      ENGINES: /tmp/engines
       ENGINE: ${{ matrix.engine }}
       ABI: ${{ matrix.os }}
       GPU: ${{ matrix.gpu }}
@@ -31,10 +36,12 @@ jobs:
           persist-credentials: false
       - name: Install build dependencies
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y ninja-build libvulkan-dev glslc spirv-headers g++-mingw-w64-x86-64-posix
+          apt-get update -qq
+          apt-get install -y cmake python3 unzip ninja-build libvulkan-dev glslc spirv-headers g++-mingw-w64-x86-64-posix
           if [[ "$ABI" != windows ]]; then
-            sdkmanager "ndk;27.2.12479018"
+            curl -fsSL --retry 3 https://dl.google.com/android/repository/android-ndk-r27c-linux.zip -o /tmp/ndk.zip
+            echo '59c2f6dc96743b5daf5d1626684640b20a6bd2b1d85b13156b90333741bad5cc  /tmp/ndk.zip' | sha256sum -c -
+            unzip -q /tmp/ndk.zip -d /tmp
           fi
           ./fetch-engines.sh
       - name: Compile and link
@@ -46,7 +53,7 @@ jobs:
             ninja -C out -j3 nagi-$ENGINE
             x86_64-w64-mingw32-strip -o dist/nagi-$ENGINE.exe out/nagi-$ENGINE.exe
           else
-            ndk="$ANDROID_HOME/ndk/27.2.12479018"
+            ndk="/tmp/android-ndk-r27c"
             cmake -S native -B out -G Ninja "${args[@]}" -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-28 -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON
             ninja -C out -j3 nagi_$ENGINE
             for f in out/libnagi*.so; do "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" -o "dist/$(basename "$f")" "$f"; done

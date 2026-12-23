@@ -26,10 +26,10 @@ public final class Inference extends Service {
     static native String wifi(String command);
     private String wifiPeers = "";
     private native int chat(String path, byte[][] turns, int budget,
-        String[] paths, float[] weights);
+        String[] paths, float[] weights, String peers);
     private native int[] image(String[] bindings, byte[] prompt, byte[] negative, int width,
         int height, int steps, int seed, int clipSkip, float cfg, byte[] sampler, byte[] schedule,
-        String[] paths, float[] weights);
+        String[] paths, float[] weights, String peers);
 
     // Decode the bytes in place for UI updates. Copying the entire growing
     // buffer on every refresh is especially expensive on long replies.
@@ -303,22 +303,24 @@ public final class Inference extends Service {
         }
     }
 
-    private static String wifiProgress(int mib) {
-        return mib > 0 ? " · 分散 " + mib + " MiB" : mib == 0 ? " · この端末" : "";
+    private static String wifiProgress(int mib, int peers, int gpu) {
+        if (mib < 0) return "";
+        String status = mib > 0 ? " · 分散 " + peers + "台 " + mib + " MiB" : " · この端末";
+        return gpu > 0 ? status + " · 自端末GPU " + gpu + " MiB" : status;
     }
 
-    private void prefill(int done, int total, int mib) {
+    private void prefill(int done, int total, int mib, int peers, int gpu) {
         if (done == total)
-            notifyUi(1, "返答を生成中" + wifiProgress(mib));
+            notifyUi(1, "返答を生成中" + wifiProgress(mib, peers, gpu));
         else
-            notifyUi(1, (total > 128 ? "入力を処理中　" + done + " / " + total : "入力を処理中") + wifiProgress(mib));
+            notifyUi(1, (total > 128 ? "入力を処理中　" + done + " / " + total : "入力を処理中") + wifiProgress(mib, peers, gpu));
     }
 
-    private void progress(int done, int total, int mib) {
+    private void progress(int done, int total, int mib, int peers, int gpu) {
         if (total <= 0) return;
         // Sampling finishes before the VAE decodes and the PNG is saved.
         String stage = done >= total ? "画像を仕上げ中" : "画像を生成中";
-        notifyUi(1, stage + "　" + done + " / " + total + wifiProgress(mib));
+        notifyUi(1, stage + "　" + done + " / " + total + wifiProgress(mib, peers, gpu));
     }
 
     private File model(String modelId) throws IOException {
@@ -377,8 +379,7 @@ public final class Inference extends Service {
     // The service process exits after one job, so both native engines can read
     // the same preference without keeping state in the activity.
     private void loadEngine(String library, JSONObject job) throws android.system.ErrnoException {
-        android.system.Os.setenv("NAGI_WIFI", wifiPeers, true);
-        String mode = wifiPeers.isEmpty() ? job.optString("compute", "auto") : "cpu";
+        String mode = job.optString("compute", "auto");
         android.system.Os.setenv("NAGI_COMPUTE", mode, true);
         if (!"cpu".equals(mode) && HardwareInfo.supportsVulkan(this)) {
             try {
@@ -393,7 +394,7 @@ public final class Inference extends Service {
 
     // Called from JNI after the engine enumerates supported devices.
     private void device(String kind) {
-        String label = "integrated".equals(kind) ? "内蔵GPU" :
+        String label = "wifi".equals(kind) ? "端末間の分散" : "integrated".equals(kind) ? "内蔵GPU" :
                        "discrete".equals(kind) ? "専用GPU" : "CPU";
         notifyUi(1, "モデルを読み込み中（" + label + "）");
     }
@@ -453,7 +454,7 @@ public final class Inference extends Service {
                     options.getInt("steps"), options.getInt("seed"), options.getInt("clipSkip"),
                     (float) options.getDouble("cfg"),
                     options.getString("sampler").getBytes(StandardCharsets.UTF_8),
-                    options.getString("schedule").getBytes(StandardCharsets.UTF_8), paths, weights);
+                    options.getString("schedule").getBytes(StandardCharsets.UTF_8), paths, weights, wifiPeers);
                 if (colors == null || colors.length != width * height) {
                     notifyUi(
                         5, paths.length > 0 ? "LoRAと画像モデルの組み合わせを確認してください。LoRAをオフにして再試行できます。"
@@ -468,7 +469,7 @@ public final class Inference extends Service {
                 notifyUi(3, "");
             } else {
                 loadEngine("nagi_llama", job);
-                int code = chat(file.getPath(), messages, job.getInt("budget"), paths, weights);
+                int code = chat(file.getPath(), messages, job.getInt("budget"), paths, weights, wifiPeers);
                 String reply = answer.text();
                 if (code == 1)
                     notifyUi(5, "このGGUFを開けません。対応形式やファイルの破損をご確認ください。");

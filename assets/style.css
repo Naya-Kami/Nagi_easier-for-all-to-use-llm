@@ -1690,3 +1690,5 @@ main,
     margin-left: 5px;
   }
 }
+
+.previewNotice { margin: 10px auto; width: calc(100% - 32px); max-width: 920px; border: 1px solid #ebd095; border-radius: 12px; padding: 9px 14px; color: #68460b; background: #fff7e4; text-align: center; font-size: 13px; line-height: 1.6; }

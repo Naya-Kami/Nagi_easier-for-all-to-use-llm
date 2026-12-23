@@ -15,7 +15,7 @@ if [[ ${FOURB:-0} == 1 || ( ${LITE:-0} != 1 && ${BUNDLE_LEGACY_QWEN:-0} != 1 ) ]
 elif [[ ${LITE:-0} == 1 ]]; then
  name=Nagi-Lite
  manifest="$out/AndroidManifest.xml"
- sed 's/package="jp.nagi.chat"/package="jp.nagi.chat.lite"/;s/android:label="Nagi"/android:label="Nagi Lite"/;s/android:name="\.Main"/android:name="jp.nagi.chat.Main"/;s/android:name="\.Inference"/android:name="jp.nagi.chat.Inference"/;s/android:name="\.TransferService"/android:name="jp.nagi.chat.TransferService"/' AndroidManifest.xml > "$manifest"
+ cp AndroidManifest-Lite.xml "$manifest"
 else
 test "$(sha256sum "$QWEN" | cut -d' ' -f1)" = ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a
 mkdir -p "$out/assets"

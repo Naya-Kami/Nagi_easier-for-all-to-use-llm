@@ -118,6 +118,15 @@ int main() {
     check("cpu", nullptr);
     assert(scans == 0);
     check("auto", &discrete);
+#ifndef _WIN32
+    nagiWifiPeers() = "configured";
+    setenv("NAGI_COMPUTE", "integrated", 1);
+    check(nagiGraphMode(), nullptr);
+    check(nagiComputeMode(), &integrated);
+    nagiWifiPeers().clear();
+    check(nagiGraphMode(), &integrated);
+    unsetenv("NAGI_COMPUTE");
+#endif
     check("integrated", &integrated);
     check("discrete", &discrete);
     check("invalid", nullptr);

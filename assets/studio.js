@@ -286,7 +286,7 @@ function settings(kind, entry) {
         ${icon('chip')}<b>端末情報</b><span>CPU・GPU・メモリ</span>${icon('next')}
       </button>
       <button class="hardwareLink" data-act="wifi" aria-haspopup="dialog">
-        ${icon('chip')}<b>Wi-Fi 分散</b><span id="wifiLabel">オフ</span>${icon('next')}
+        ${icon('chip')}<b>Wi-Fi・Tailscale</b><span id="wifiLabel">オフ</span>${icon('next')}
       </button>
       <div id="imagePanel">
         ${cover}
@@ -354,7 +354,7 @@ function settings(kind, entry) {
         ${loraLink('chat')}
         ${Native.version ? '<p class="hint versionRow">バージョン: v' + esc(Native.version()) + '</p>' : ''}
         ${button('licenses', '', 'Nagiについて・ライセンス', '', 'line spaced')}
-        <div id="about" hidden><h3>Nagi ${Native.version ? esc(Native.version()) : ''}</h3><p class="hint">Wi-Fi 分散は任意です。オフの場合はこの端末で生成します。アプリを削除すると、履歴や追加モデルも削除されます。</p><p class="hint">© 2026 Naya-Kami. All rights reserved.</p>
+        <div id="about" hidden><h3>Nagi ${Native.version ? esc(Native.version()) : ''}</h3><p class="hint">端末間の分散は任意です。オフの場合はこの端末で生成します。アプリを削除すると、履歴や追加モデルも削除されます。</p><p class="hint">© 2026 Naya-Kami. All rights reserved.</p>
         <h3>オープンソースライセンス</h3><div id="license" class="body hint">読み込み中…</div></div>
       </div>
     </div>

@@ -50,12 +50,18 @@ async function main() {
       errors.push(e);
     });
     const pairCode = '192.168.0.9/' + 'ab'.repeat(16);
+    const localCode = '192.168.0.8/' + 'cd'.repeat(16);
+    const tailHost = 'ts:100.101.102.103', tailPeer = '100.66.77.88';
+    const tailIPv6 = 'ts:fd7a:115c:a1e0:ab12:4843:cd96:1234:5678';
+    const tailCode = tailIPv6 + '/' + 'be'.repeat(16);
+    let tailConnected = false, reveals = 0;
     let sharing = 'off', peers = '', wifiConnected = false, holdStatus = false, pendingStatus;
     await page.exposeFunction('bridge', async (n, raw) => {
       const a = JSON.parse(raw);
       if (a.op === 'wifi') {
         let value = 'error';
-        if (a.command === 'interfaces') value = wifiConnected ? 'ips 192.168.0.8' : 'ips';
+        if (a.command === 'interfaces') value = 'ips' + (wifiConnected ? ' 192.168.0.8' : '') +
+          (tailConnected ? ' ' + tailHost + ' ' + tailIPv6 : '');
         if (a.command === 'status') {
           value = sharing;
           if (holdStatus) {
@@ -64,9 +70,17 @@ async function main() {
           }
         }
         if (a.command === 'peers') value = peers;
-        if (a.command === 'start 192.168.0.8 256') value = sharing = pairCode + ' 256 0 0 0';
+        if (a.command === 'start 192.168.0.8 256 auto') value = sharing = '192.168.0.8 256 12 20 1 4 8 15 auto - 192.168.0.9';
+        if (a.command === 'start 192.168.0.8 256 cpu') value = sharing = '192.168.0.8 256 0 0 0 0 0 0 cpu - -';
+        if (a.command === 'start ' + tailHost + ' 256 cpu ' + tailPeer)
+          value = sharing = tailHost + ' 256 0 0 1 0 0 0 cpu ' + tailPeer + ' ' + tailPeer;
+        if (a.command === 'code' && sharing !== 'off') {
+          reveals++;
+          value = sharing.startsWith('ts:') ? tailHost + '/' + '12'.repeat(16) : localCode;
+        }
         if (a.command === 'stop') value = sharing = 'off';
         if (a.command === 'add ' + pairCode) value = peers = '192.168.0.9';
+        if (a.command === 'add ' + tailCode) value = peers = tailIPv6;
         if (a.command === 'clear') value = peers = '';
         await page.evaluate(([n, value]) => window.receive(n, JSON.stringify({ value })), [n, value]);
         return;
@@ -210,8 +224,19 @@ async function main() {
     wifiConnected = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await page.click('#wifiStart');
+    await page.waitForSelector('#wifiReveal');
+    assert.equal(reveals, 0);
+    assert.equal(await page.inputValue('#wifiCode'), '');
+    assert.equal(await page.isVisible('#wifiCode'), false);
+    await page.click('#wifiReveal');
     await page.waitForSelector('#wifiCode');
-    assert.equal(await page.inputValue('#wifiCode'), pairCode);
+    assert.equal(await page.inputValue('#wifiCode'), localCode);
+    assert.equal(reveals, 1);
+    await page.click('#wifiReveal');
+    assert.equal(await page.inputValue('#wifiCode'), '');
+    assert.match(await page.textContent('#wifiUsage'), /192\.168\.0\.9/);
+    assert.match(await page.textContent('#wifiUsage'), /最大4スレッド/);
+    assert.match(await page.textContent('#wifiUsage'), /GPU併用 15回/);
     await layouts('wifi');
     // An older status response arriving late must not undo the stop.
     holdStatus = true;
@@ -222,10 +247,41 @@ async function main() {
     assert.ok(pendingStatus);
     await page.evaluate(([n, value]) => window.receive(n, JSON.stringify({ value })), pendingStatus);
     assert.equal(await page.isVisible('#wifiCode'), false);
+    await page.selectOption('#wifiCompute', 'cpu');
+    await page.click('#wifiStart');
+    await page.waitForSelector('#wifiUsage');
+    assert.match(await page.textContent('#wifiUsage'), /CPUのみ/);
+    await page.click('#wifiStop');
+    await page.waitForSelector('#wifiStart');
     await page.fill('#wifiInput', pairCode);
     await page.click('#wifiAdd');
     await page.waitForSelector('#wifiClear');
     assert.match(await page.textContent('#wifiPeers'), /192\.168\.0\.9/);
+    await page.click('#wifiClear');
+    await page.waitForSelector('#wifiClear', { state: 'hidden' });
+    await page.selectOption('#wifiNetwork', 'ts');
+    assert.equal(await page.isDisabled('#wifiStart'), true);
+    assert.equal(await page.inputValue('#wifiIp'), '');
+    tailConnected = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.waitForFunction(() => !document.getElementById('wifiStart').disabled);
+    assert.deepEqual(await page.locator('#wifiIp option').allTextContents(), [tailHost.slice(3), tailIPv6.slice(3)]);
+    await page.fill('#wifiAllow', tailPeer);
+    await page.click('#wifiStart');
+    await page.waitForSelector('#wifiAddress');
+    assert.match(await page.textContent('#wifiAddress'), /Tailscale 100\.101\.102\.103/);
+    assert.ok((await page.textContent('#wifiUsage')).includes(tailPeer));
+    await page.click('#wifiReveal');
+    await page.waitForSelector('#wifiCode');
+    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')));
+    assert.equal(await page.inputValue('#wifiCode'), '');
+    await page.click('#wifiStop');
+    await page.waitForSelector('#wifiStart');
+    await page.fill('#wifiInput', tailCode);
+    await page.click('#wifiAdd');
+    await page.waitForSelector('#wifiClear');
+    assert.equal(await page.inputValue('#wifiInput'), '');
+    assert.ok((await page.textContent('#wifiPeers')).includes('Tailscale ' + tailIPv6.slice(3)));
     await page.click('#wifiClear');
     await page.waitForSelector('#wifiClear', { state: 'hidden' });
     await back();

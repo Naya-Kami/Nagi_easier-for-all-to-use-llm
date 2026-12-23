@@ -1,6 +1,7 @@
 #pragma once
 
 #include "monocypher.h"
+#include "network.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -12,46 +13,26 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#include <iphlpapi.h>
 #include <bcrypt.h>
 #else
-#include <arpa/inet.h>
 #include <fcntl.h>
-#include <ifaddrs.h>
 #include <netinet/tcp.h>
 #include <poll.h>
-#include <unistd.h>
 #include <sys/mman.h>
 #endif
 
 namespace wifi {
 using namespace std::chrono;
 using Clock = steady_clock;
-using Key = std::array<uint8_t, 16>;
-constexpr int port = 45762;
+struct Key {
+    std::array<uint8_t, 16> bytes{};
+    ~Key() { crypto_wipe(bytes.data(), bytes.size()); }
+};
 constexpr size_t chunk = 65536;
-
-#ifdef _WIN32
-using Socket = SOCKET;
-constexpr Socket invalid = INVALID_SOCKET;
-inline void closeSocket(Socket fd) { closesocket(fd); }
-#else
-using Socket = int;
-constexpr Socket invalid = -1;
-inline void closeSocket(Socket fd) { close(fd); }
-#endif
-
-inline void require(bool ok) {
-    if (!ok) throw std::runtime_error("Wi-Fi unavailable");
-}
 
 inline void randomBytes(uint8_t* data, size_t size) {
 #ifdef _WIN32
@@ -65,60 +46,12 @@ inline void randomBytes(uint8_t* data, size_t size) {
 #endif
 }
 
-inline bool local(in_addr ip) {
-    const auto n = ntohl(ip.s_addr);
-#ifdef NAGI_WIFI_TEST
-    return n == 0x7f000001 || n == 0x7f000002;
-#else
-    return n >> 24 == 10 || n >> 20 == 0xac1 || n >> 16 == 0xc0a8;
-#endif
-}
-
-inline sockaddr_in address(const std::string& ip) {
-    sockaddr_in a{};
-    a.sin_family = AF_INET;
-    a.sin_port = htons(port);
-    require(inet_pton(AF_INET, ip.c_str(), &a.sin_addr) == 1 && local(a.sin_addr));
-    return a;
-}
-
-inline void initSockets() {
-#ifdef _WIN32
-    static const bool ready = [] { WSADATA data; return WSAStartup(MAKEWORD(2,2), &data) == 0; }();
-    require(ready);
-#endif
-}
-
-inline std::vector<std::string> interfaces() {
-    initSockets();
-    std::vector<std::string> ips;
-    auto add = [&](sockaddr* addr) {
-        if (!addr || addr->sa_family != AF_INET) return;
-        auto ip = reinterpret_cast<sockaddr_in*>(addr)->sin_addr;
-        char buf[INET_ADDRSTRLEN];
-        if (local(ip) && inet_ntop(AF_INET, &ip, buf, sizeof(buf))) ips.emplace_back(buf);
-    };
-#ifdef _WIN32
-    ULONG size = 0;
-    GetAdaptersAddresses(AF_INET, 0, nullptr, nullptr, &size);
-    std::vector<uint8_t> bytes(size);
-    auto list = reinterpret_cast<IP_ADAPTER_ADDRESSES*>(bytes.data());
-    require(GetAdaptersAddresses(AF_INET, 0, nullptr, list, &size) == NO_ERROR);
-    for (auto i = list; i; i = i->Next)
-        if (i->OperStatus == IfOperStatusUp)
-            for (auto a = i->FirstUnicastAddress; a; a = a->Next) add(a->Address.lpSockaddr);
-#else
-    ifaddrs* list = nullptr;
-    require(getifaddrs(&list) == 0);
-    std::unique_ptr<ifaddrs, decltype(&freeifaddrs)> guard(list, freeifaddrs);
-    for (auto i = list; i; i = i->ifa_next) add(i->ifa_addr);
-#endif
-    return ips;
-}
-
 struct Stream {
     Socket fd;
     const std::atomic<bool>* stop;
+    Endpoint remote;
+    unsigned sourceIndex = 0;
+    Clock::time_point nextRouteCheck{};
     explicit Stream(Socket s, const std::atomic<bool>* cancel = nullptr) : fd(s), stop(cancel) {
         require(fd != invalid);
 #ifdef _WIN32
@@ -136,8 +69,18 @@ struct Stream {
         setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&flag), sizeof(flag));
     }
     Stream(const Stream&) = delete;
-    Stream(Stream&& other) noexcept : fd(std::exchange(other.fd, invalid)), stop(other.stop) {}
-    ~Stream() { if (fd != invalid) closeSocket(fd); }
+    Stream(Stream&& other) noexcept : fd(std::exchange(other.fd, invalid)), stop(other.stop),
+                                    remote(other.remote), sourceIndex(other.sourceIndex),
+                                    nextRouteCheck(other.nextRouteCheck) {}
+    void close() { if (fd != invalid) closeSocket(std::exchange(fd, invalid)); }
+    ~Stream() { close(); }
+
+    void checkRoute() {
+        if (!remote.tail || Clock::now() < nextRouteCheck) return;
+        const auto source = tailSource(remote);
+        require(localAddress(fd).sameIP(source) && (!sourceIndex || sourceIndex == source.interfaceIndex));
+        nextRouteCheck = Clock::now()+seconds(1);
+    }
 
     static bool retryable() {
 #ifdef _WIN32
@@ -161,17 +104,32 @@ struct Stream {
         return n > 0;
     }
 
-    void dial(sockaddr_in addr) {
-        if (connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0) return;
-        require(ready(true, 1500));
-        int err = 0;
-        socklen_t len = sizeof(err);
-        require(getsockopt(fd, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&err), &len) == 0 && !err);
+    void dial(const Endpoint& target) {
+        remote = target;
+        if (remote.tail) {
+            const auto source = tailSource(remote);
+            sourceIndex = source.interfaceIndex;
+            pinTunnel(fd, source);
+            require(bind(fd, source.addr(), source.size()) == 0);
+        }
+        if (connect(fd, target.addr(), target.size()) != 0) {
+#ifdef _WIN32
+            require(WSAGetLastError() == WSAEWOULDBLOCK);
+#else
+            require(errno == EINPROGRESS);
+#endif
+            require(ready(true, remote.tail ? 5000 : 1500));
+            int err = 0;
+            socklen_t len = sizeof(err);
+            require(getsockopt(fd, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&err), &len) == 0 && !err);
+        }
+        checkRoute();
     }
 
     void transfer(bool write, uint8_t* p, size_t size, Clock::time_point end) {
         while (size) {
             require((!stop || !stop->load()) && Clock::now() < end);
+            checkRoute();
             if (!ready(write, 100)) continue;
             int flags = 0;
 #ifdef MSG_NOSIGNAL
@@ -201,11 +159,11 @@ struct Channel : Stream {
         transfer(!server, hello, 24, end);
         transfer(server, hello + 24, 24, end);
         uint8_t keys[64];
-        crypto_blake2b_keyed(keys, sizeof(keys), key.data(), key.size(), hello, sizeof(hello));
+        crypto_blake2b_keyed(keys, sizeof(keys), key.bytes.data(), key.bytes.size(), hello, sizeof(hello));
         crypto_aead_init_x(&tx, keys + (server ? 32 : 0), hello);
         crypto_aead_init_x(&rx, keys + (server ? 0 : 32), hello);
         crypto_wipe(keys, sizeof(keys));
-        uint32_t version = 0x4e470002, reply = 0;
+        uint32_t version = 0x4e470003, reply = 0;
         if (server) {
             read(&reply, 4, 3);
             require(version == reply);
@@ -246,20 +204,23 @@ struct Channel : Stream {
     }
 };
 
-inline std::unique_ptr<Channel> connectPeer(const std::string& code) {
+inline std::unique_ptr<Channel> connectPeer(std::string_view code) {
     initSockets();
     auto sep = code.find('/');
-    require(sep <= 15 && code.size() == sep + 33);
-    auto addr = address(code.substr(0, sep));
+    require(sep <= 3+INET6_ADDRSTRLEN && code.size() == sep + 33);
+    const auto addr = Endpoint::parse(std::string(code.substr(0, sep)));
+#ifndef NAGI_WIFI_TEST
+    require(!assigned(addr));
+#endif
     Key key;
     auto digit = [](char c) {
         if (c >= '0' && c <= '9') return c - '0';
         require(c >= 'a' && c <= 'f');
         return 10 + c - 'a';
     };
-    for (size_t i = 0; i < key.size(); ++i)
-        key[i] = uint8_t(16*digit(code[sep+1+2*i]) + digit(code[sep+2+2*i]));
-    auto c = std::make_unique<Channel>(Stream(socket(AF_INET, SOCK_STREAM, 0)));
+    for (size_t i = 0; i < key.bytes.size(); ++i)
+        key.bytes[i] = uint8_t(16*digit(code[sep+1+2*i]) + digit(code[sep+2+2*i]));
+    auto c = std::make_unique<Channel>(Stream(socket(addr.family(), SOCK_STREAM, 0)));
     c->dial(addr);
     c->handshake(key, false);
     return c;

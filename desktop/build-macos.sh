@@ -12,7 +12,7 @@ ARCH="$(uname -m)"
 export ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/macos-$ARCH"
 STAGE_PARENT="$ROOT/build/release/macos"
-APP_BUNDLE="$STAGE_PARENT/Nagi.app"
+APP_BUNDLE="$STAGE_PARENT/Nagi-Preview.app"
 ARCHIVE="$STAGE_PARENT/Nagi-${VERSION}-macos-${ARCH}.zip"
 JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
 
@@ -73,11 +73,11 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
-  <string>jp.nagi.chat</string>
+  <string>jp.nagi.chat.preview</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>Nagi</string>
+  <string>Nagi 試験版</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -87,7 +87,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <key>LSMinimumSystemVersion</key>
   <string>12.0</string>
   <key>NSLocalNetworkUsageDescription</key>
-  <string>Wi-Fi 分散で指定した端末とモデルの重みと計算を分担します。</string>
+  <string>Wi-FiやTailscaleで指定した端末とモデルの重みと計算を分担します。</string>
   <key>NSHighResolutionCapable</key>
   <true/>
 </dict>
@@ -101,7 +101,7 @@ fi
 if command -v ditto >/dev/null 2>&1; then
   ditto -c -k --keepParent "$APP_BUNDLE" "$ARCHIVE"
 else
-  (cd "$STAGE_PARENT" && zip -q -r "$ARCHIVE" "Nagi.app")
+  (cd "$STAGE_PARENT" && zip -q -r "$ARCHIVE" "Nagi-Preview.app")
 fi
 
 echo "Built macOS app bundle: $APP_BUNDLE"

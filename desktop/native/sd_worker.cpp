@@ -101,7 +101,8 @@ int main(int argc, char** argv) {
                 return true;
             },
             [](int done, int total) {
-                fprintf(stdout, "S %d %d %d\n", done, total, nagi_wifi_mib());
+                const auto wifi = nagi_wifi_stats();
+                fprintf(stdout, "S %d %d %d %d %d\n", done, total, wifi.remote_mib, wifi.peers, wifi.gpu_mib);
                 fflush(stdout);
             });
         if (code) return code;

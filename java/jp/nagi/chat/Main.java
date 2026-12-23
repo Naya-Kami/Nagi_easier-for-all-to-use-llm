@@ -230,7 +230,7 @@ public final class Main extends Activity {
             if ("wifi".equals(op)) {
                 String command = a.getString("command");
                 Wifi.queue.execute(() -> {
-                    String value = Wifi.handle(command);
+                    String value = Wifi.handle(getApplicationContext(), command);
                     refreshKeepScreen();
                     respond(n, "{\"value\":" + quote(value) + "}");
                 });
@@ -307,8 +307,14 @@ public final class Main extends Activity {
                     });
                     return;
                 case "copy":
+                    ClipData clip = ClipData.newPlainText("Nagi", a.getString("text"));
+                    if (a.optBoolean("sensitive", false)) {
+                        android.os.PersistableBundle extras = new android.os.PersistableBundle();
+                        extras.putBoolean("android.content.extra.IS_SENSITIVE", true);
+                        clip.getDescription().setExtras(extras);
+                    }
                     ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
-                        .setPrimaryClip(ClipData.newPlainText("Nagi", a.getString("text")));
+                        .setPrimaryClip(clip);
                     respond(n, "{}");
                     return;
                 case "pick":

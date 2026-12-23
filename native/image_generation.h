@@ -16,7 +16,7 @@ inline int generate(const NagiPicture& picture, const NagiImageInputs& inputs, R
     // text-encoder and diffusion pages do not crowd out the next stage.
     setenv("SD_MMAP_FLAGS", "dontneed", 0);
 #endif
-    auto device = nagiSelectDevice(nagiComputeMode());
+    auto device = nagiSelectDevice(nagiGraphMode());
     const auto ram = nagiAvailableMiB();
     auto hostBudget = nagiMinimum(ram, nagiLiveAvailableMiB());
     auto gpuFree = nagiDeviceMiB(device, hostBudget);

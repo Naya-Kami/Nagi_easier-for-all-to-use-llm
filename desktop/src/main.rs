@@ -87,6 +87,7 @@ fn send_response(
         "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n",
         body.len()
     );
+    head.push_str("X-Frame-Options: DENY\r\nCross-Origin-Resource-Policy: same-origin\r\nReferrer-Policy: same-origin\r\n");
     for (k, v) in extra_headers {
         head.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -94,6 +95,18 @@ fn send_response(
     let _ = stream.write_all(head.as_bytes());
     let _ = stream.write_all(body);
     let _ = stream.flush();
+}
+
+// Cookies for the loopback host are shared across ports. Limit browser
+// commands including revealing a pairing code to this UI. The authenticated
+// local CLI does not send browser metadata.
+fn local_post(headers: &HashMap<String, String>, host: &str) -> bool {
+    if let Some(origin) = headers.get("origin") {
+        if origin.strip_prefix("http://") != Some(host) {
+            return false;
+        }
+    }
+    !matches!(headers.get("sec-fetch-site"), Some(site) if site != "same-origin")
 }
 
 fn handle_client(mut stream: TcpStream, state: Arc<AppState>, port: u16) {
@@ -131,7 +144,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<AppState>, port: u16) {
     let host = headers.get("host").map(|s| s.as_str()).unwrap_or("");
     let expected_ip = format!("127.0.0.1:{port}");
     let expected_lh = format!("localhost:{port}");
-    if host != expected_ip && host != expected_lh {
+    if (host != expected_ip && host != expected_lh) || (method == "POST" && !local_post(&headers, host)) {
         send_response(&mut stream, "403 Forbidden", "text/plain; charset=utf-8", &[], b"Forbidden");
         return;
     }
@@ -482,5 +495,26 @@ fn main() {
             let st = Arc::clone(&state);
             std::thread::spawn(move || handle_client(stream, st, port));
         }
+    }
+}
+
+#[cfg(test)]
+mod origin_tests {
+    use super::*;
+
+    #[test]
+    fn browser_commands_are_scoped_to_the_ui_port() {
+        let host = "127.0.0.1:3123";
+        let mut headers = HashMap::new();
+        assert!(local_post(&headers, host));
+        for origin in ["null", "http://127.0.0.1:3124", "https://example.org"] {
+            headers.insert("origin".into(), origin.into());
+            assert!(!local_post(&headers, host));
+        }
+        headers.insert("origin".into(), format!("http://{host}"));
+        headers.insert("sec-fetch-site".into(), "same-origin".into());
+        assert!(local_post(&headers, host));
+        headers.insert("sec-fetch-site".into(), "same-site".into());
+        assert!(!local_post(&headers, host));
     }
 }

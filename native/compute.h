@@ -1,5 +1,6 @@
 #pragma once
 #include <ggml-backend.h>
+#include "wifi/control.h"
 #include <cstdlib>
 #include <cstring>
 #include <cstdio>
@@ -21,14 +22,18 @@ struct NagiDevice {
 };
 
 inline bool nagiDistributed() {
-    const char* peers = std::getenv("NAGI_WIFI");
-    return peers && *peers;
+    return !nagiWifiPeers().empty();
 }
 
 inline const char* nagiComputeMode() {
-    if (nagiDistributed()) return "cpu";
     const char* mode = std::getenv("NAGI_COMPUTE");
     return mode ? mode : "auto";
+}
+
+// Distributed matrices must reach the CPU dispatcher before individual
+// row ranges can run on a GPU. Keep the user's choice for those ranges.
+inline const char* nagiGraphMode() {
+    return nagiDistributed() ? "cpu" : nagiComputeMode();
 }
 
 inline const char* nagiGpuKind(ggml_backend_dev_t dev) {
@@ -114,14 +119,27 @@ inline int nagiProbeGpu() {
 }
 
 inline void nagiReportDevice(const NagiDevice& device) {
-    std::printf("D %s\n", device.kind);
+    std::printf("D %s\n", nagiDistributed() ? "wifi" : device.kind);
     std::fflush(stdout);
 }
 #else
 #include <jni.h>
+inline bool nagiSetWifiPeers(JNIEnv* env, jstring value) {
+    if (!value || size_t(env->GetStringUTFLength(value)) > nagiMaxWifiConfig) return false;
+    const char* raw = env->GetStringUTFChars(value, nullptr);
+    if (!raw) return false;
+    try { nagiWifiPeers().assign(raw); }
+    catch (...) {
+        env->ReleaseStringUTFChars(value, raw);
+        return false;
+    }
+    env->ReleaseStringUTFChars(value, raw);
+    return true;
+}
+
 inline void nagiReportDevice(JNIEnv* env, jobject service, const NagiDevice& device) {
     auto method = env->GetMethodID(env->GetObjectClass(service), "device", "(Ljava/lang/String;)V");
-    auto kind = env->NewStringUTF(device.kind);
+    auto kind = env->NewStringUTF(nagiDistributed() ? "wifi" : device.kind);
     env->CallVoidMethod(service, method, kind);
     env->DeleteLocalRef(kind);
 }

@@ -24,8 +24,9 @@ extern "C" JNIEXPORT jstring JNICALL Java_jp_nagi_chat_Inference_wifi(JNIEnv* en
 extern "C" JNIEXPORT jint JNICALL Java_jp_nagi_chat_Inference_chat(JNIEnv* env, jobject me,
                                                                    jstring path, jobjectArray input,
                                                                    jint budget, jobjectArray paths,
-                                                                   jfloatArray weights) {
+                                                                   jfloatArray weights, jstring wifiPeers) {
     try {
+        if (!nagiSetWifiPeers(env, wifiPeers)) return 3;
         NagiAdapters adapters;
         if (!readAdapters(env, paths, weights, adapters)) return 5;
         auto file = env->GetStringUTFChars(path, nullptr);
@@ -41,7 +42,7 @@ extern "C" JNIEXPORT jint JNICALL Java_jp_nagi_chat_Inference_chat(JNIEnv* env, 
             turns.push_back(std::move(text));
             env->DeleteLocalRef(raw);
         }
-        auto prefill = env->GetMethodID(env->GetObjectClass(me), "prefill", "(III)V");
+        auto prefill = env->GetMethodID(env->GetObjectClass(me), "prefill", "(IIIII)V");
         auto method = env->GetMethodID(env->GetObjectClass(me), "piece", "([BI)V");
         // Java appends the supplied bytes synchronously. Keep a single JNI
         // array for the job, growing it only for unusually large pieces.
@@ -61,7 +62,8 @@ extern "C" JNIEXPORT jint JNICALL Java_jp_nagi_chat_Inference_chat(JNIEnv* env, 
                 if (env->ExceptionCheck()) throw runtime_error("reply callback failed");
             },
             [&](int done, int total) {
-                env->CallVoidMethod(me, prefill, done, total, nagi_wifi_mib());
+                const auto wifi = nagi_wifi_stats();
+                env->CallVoidMethod(me, prefill, done, total, wifi.remote_mib, wifi.peers, wifi.gpu_mib);
                 if (env->ExceptionCheck()) throw runtime_error("prefill callback failed");
             }, adapters,
             [&](const NagiDevice& device) {

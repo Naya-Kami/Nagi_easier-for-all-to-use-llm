@@ -1,4 +1,5 @@
 #pragma once
+#include "wifi/control.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -26,6 +27,7 @@ struct NagiJobField {
 
 inline bool readJobFields(std::istream& in, std::vector<NagiJobField>& fields) {
     std::string line;
+    bool receivedWifi = false;
     while (std::getline(in, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         if (line == "END") return true;
@@ -41,6 +43,7 @@ inline bool readJobFields(std::istream& in, std::vector<NagiJobField>& fields) {
         char* endp = nullptr;
         unsigned long long len = std::strtoull(lenStr.c_str(), &endp, 10);
         if (!endp || *endp != '\0' || len > 16ULL * 1024ULL * 1024ULL) return false;
+        if (key == "wifi" && (receivedWifi || len > nagiMaxWifiConfig)) return false;
         std::string val(static_cast<size_t>(len), '\0');
         if (len > 0) {
             in.read(&val[0], static_cast<std::streamsize>(len));
@@ -49,6 +52,11 @@ inline bool readJobFields(std::istream& in, std::vector<NagiJobField>& fields) {
         int nl = in.get();
         if (nl == '\r') nl = in.get();
         if (nl != '\n') return false;
+        if (key == "wifi") {
+            nagiWifiPeers() = std::move(val);
+            receivedWifi = true;
+            continue;
+        }
         fields.push_back({std::move(key), std::move(val)});
     }
     return false;

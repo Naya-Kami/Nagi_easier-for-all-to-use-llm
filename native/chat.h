@@ -87,7 +87,7 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
     uint64_t loraMiB = 0;
     for (const auto& a : adapters) loraMiB += nagiFileMiB(a.first);
     const bool boost = nagiPerformanceThreads() != 0;
-    auto device = nagiSelectDevice(nagiComputeMode());
+    auto device = nagiSelectDevice(nagiGraphMode());
     const auto gpuFree = nagiDeviceMiB(device, effectiveRam);
     const bool integratedGpu = device.devices[0] && std::strcmp(device.kind, "integrated") == 0;
     auto plan = device.devices[0]

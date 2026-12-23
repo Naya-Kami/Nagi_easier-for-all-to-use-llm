@@ -57,7 +57,7 @@ fn probe_gpu(path: &Path, mode: &str, cancelled: &AtomicBool) -> bool {
     false
 }
 
-fn select_worker(
+pub(crate) fn select_worker(
     exe_dir: &Path,
     base: &str,
     mode: &str,
@@ -91,7 +91,7 @@ fn worker_command(path: &Path, mode: &str, job: &Value) -> Command {
     let available = crate::hardware::inference_available()
         .map(|bytes| (bytes >> 20).to_string())
         .unwrap_or_default();
-    cmd.env("NAGI_WIFI", job["wifi"].as_str().unwrap_or(""))
+    cmd.env_remove("NAGI_WIFI")
         .env("NAGI_COMPUTE", mode)
         .env("NAGI_CPU_THREADS", threads.to_string())
         .env("NAGI_PERFORMANCE_THREADS", boost.to_string())
@@ -102,16 +102,25 @@ fn worker_command(path: &Path, mode: &str, job: &Value) -> Command {
     cmd
 }
 
-fn wifi_progress(value: Option<&str>) -> String {
-    match value.and_then(|s| s.parse::<i32>().ok()) {
-        Some(n) if n > 0 => format!(" · 分散 {n} MiB"),
-        Some(0) => " · この端末".into(),
-        _ => String::new(),
+fn wifi_progress(mut fields: std::str::SplitWhitespace<'_>) -> String {
+    let mut number = || fields.next().and_then(|s| s.parse::<u32>().ok());
+    let Some(mib) = number() else {
+        return String::new();
+    };
+    let mut status = match (mib, number()) {
+        (0, _) => " · この端末".into(),
+        (_, Some(peers)) => format!(" · 分散 {peers}台 {mib} MiB"),
+        (_, None) => format!(" · 分散 {mib} MiB"),
+    };
+    if let Some(gpu) = number().filter(|n| *n > 0) {
+        status.push_str(&format!(" · 自端末GPU {gpu} MiB"));
     }
+    status
 }
 
 fn device_status(line: &str) -> Option<&'static str> {
     match line.trim_end() {
+        "D wifi" => Some("モデルを読み込み中（端末間の分散）"),
         "D cpu" => Some("モデルを読み込み中（CPU）"),
         "D integrated" => Some("モデルを読み込み中（内蔵GPU）"),
         "D discrete" => Some("モデルを読み込み中（専用GPU）"),
@@ -200,11 +209,7 @@ pub fn run_job<S, D>(
         on_done(&raw);
     };
 
-    let mode = if job["wifi"].as_str().unwrap_or("").is_empty() {
-        job["compute"].as_str().unwrap_or("auto")
-    } else {
-        "cpu"
-    };
+    let mode = job["compute"].as_str().unwrap_or("auto");
     let model_id = job["model"].as_str().unwrap_or("");
     let model_file = data_dir.join(format!("{model_id}.model"));
     if !is_image && !model_file.is_file() {
@@ -297,6 +302,7 @@ pub fn run_job<S, D>(
 
         if let Some(mut stdin) = child.stdin.take() {
             let write_res = (|| -> std::io::Result<()> {
+                write_field(&mut stdin, "wifi", job["wifi"].as_str().unwrap_or("").as_bytes())?;
                 write_field(&mut stdin, "out", out_path.to_string_lossy().as_bytes())?;
                 write_field(&mut stdin, "prompt", prompt.as_bytes())?;
                 write_field(
@@ -382,7 +388,7 @@ pub fn run_job<S, D>(
                                 } else {
                                     "画像を生成中"
                                 };
-                                let wifi = wifi_progress(nums.next());
+                                let wifi = wifi_progress(nums);
                                 on_stream(entry_id, 1, &format!("{stage}　{d} / {t}{wifi}"));
                             }
                         }
@@ -443,6 +449,7 @@ pub fn run_job<S, D>(
 
     if let Some(mut stdin) = child.stdin.take() {
         let write_res = (|| -> std::io::Result<()> {
+            write_field(&mut stdin, "wifi", job["wifi"].as_str().unwrap_or("").as_bytes())?;
             write_field(&mut stdin, "model", model_file.to_string_lossy().as_bytes())?;
             write_field(
                 &mut stdin,
@@ -490,7 +497,7 @@ pub fn run_job<S, D>(
                         } else {
                             "入力を処理中".to_string()
                         };
-                        let wifi = wifi_progress(nums.next());
+                        let wifi = wifi_progress(nums);
                         on_stream(entry_id, 1, &format!("{msg}{wifi}"));
                     }
                 }
@@ -554,10 +561,12 @@ pub fn run_job<S, D>(
 mod tests {
     #[test]
     fn wifi_status_reports_only_the_worker_confirmed_capacity() {
-        assert_eq!(super::wifi_progress(None), "");
-        assert_eq!(super::wifi_progress(Some("-1")), "");
-        assert_eq!(super::wifi_progress(Some("0")), " · この端末");
-        assert_eq!(super::wifi_progress(Some("43")), " · 分散 43 MiB");
+        let label = |line: &str| super::wifi_progress(line.split_whitespace());
+        assert_eq!(label(""), "");
+        assert_eq!(label("-1 0 0"), "");
+        assert_eq!(label("0 0 0"), " · この端末");
+        assert_eq!(label("43"), " · 分散 43 MiB");
+        assert_eq!(label("43 2 12"), " · 分散 2台 43 MiB · 自端末GPU 12 MiB");
     }
 
     use super::*;

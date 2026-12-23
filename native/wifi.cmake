@@ -3,6 +3,9 @@
 set(wifi_dir "${CMAKE_CURRENT_LIST_DIR}/wifi")
 target_sources(ggml-cpu PRIVATE "${wifi_dir}/wifi.cpp" "${wifi_dir}/monocypher.c")
 target_include_directories(ggml-cpu PRIVATE "${wifi_dir}")
+if(NAGI_VULKAN OR GGML_METAL)
+  target_compile_definitions(ggml-cpu PRIVATE NAGI_WIFI_GPU)
+endif()
 if(WIN32)
   target_link_libraries(ggml-cpu PRIVATE ws2_32 iphlpapi bcrypt)
 endif()
@@ -32,7 +35,7 @@ nagi_wifi_patch("${cpu_file}" "                ggml_compute_forward_mul_mat(para
                     // A network round trip can take much longer than a CPU
                     // kernel. Sleep peer threads instead of spinning through it.
                     if (params->ith == 0) {
-                        bool done = nagi_wifi_compute(tensor);
+                        bool done = nagi_wifi_compute(tensor, params->nth);
                         ggml_mutex_lock(&pool->mutex);
                         pool->nagi_remote = done;
                         pool->nagi_ready = true;

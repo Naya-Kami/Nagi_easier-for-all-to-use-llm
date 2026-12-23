@@ -1334,5 +1334,8 @@
 #wifiPanel textarea { max-height: none; overflow-wrap: anywhere; word-break: break-all; line-height: 1.5; display: block; }
 #wifiPanel input, #wifiPanel textarea { font-family: monospace; user-select: text; -webkit-user-select: text; }
 #wifiPanel button { width: 100%; }
+#wifiInput { -webkit-text-security: disc; }
+#wifiInput::placeholder { -webkit-text-security: none; }
+.wifiActions { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr)); gap: 8px; }
 #wifiPanel[aria-busy] button { opacity: .55; pointer-events: none; }
-#wifiPeers, #wifiUsage { white-space: pre-line; font-size: 13px; color: var(--jade); overflow-wrap: anywhere; }
+#wifiPeers, #wifiUsage, #wifiAddress { white-space: pre-line; font-size: 13px; color: var(--jade); overflow-wrap: anywhere; }

@@ -3,12 +3,14 @@
 #include "wifi/control.h"
 #include "wifi/dispatch.h"
 #include "wifi/channel.h"
+#include "wifi/protocol.h"
 #include <ggml-cpu.h>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <iostream>
+#include <numeric>
 #include <sstream>
 #include <vector>
 #include <sys/mman.h>
@@ -22,11 +24,67 @@ static void check(bool ok, const char* message) {
 
 static unsigned products(int expectedMiB = -1) {
     std::istringstream in(nagiWifiControl("status"));
-    std::string code;
+    std::string host;
     unsigned limit, used, count;
-    check(bool(in >> code >> limit >> used >> count) && used <= limit, "status");
+    check(bool(in >> host >> limit >> used >> count) && used <= limit &&
+          host.find('/') == std::string::npos, "public status");
     if (expectedMiB >= 0) check(used == unsigned(expectedMiB), "helper cache usage");
     return count;
+}
+
+static void planning() {
+    using namespace wifi;
+    check(batchValues(0) >= 262144 && batchValues(0) < batchValues(64ull << 20) &&
+          batchValues(64ull << 20) < batchValues(512ull << 20), "temporary memory pressure");
+    constexpr size_t stride = 4096;
+    constexpr uint32_t m = 4099;
+    std::array<Candidate, maxPeers+1> nodes{};
+    nodes[0].capacity = {maxWeight, 0, maxWeight, 1000, 0};
+    auto plan = [&] {
+        auto rows = divide(1024, m, 32, stride, nodes);
+        check(rows[0] >= 16 && std::accumulate(rows.begin(), rows.end(), 0u) == m, "complete split");
+        for (unsigned i = 1; i <= maxPeers; ++i)
+            check(rows[i]%16 == 0 && rows[i]*stride <= nodes[i].capacity.bytes(), "peer bound");
+        return rows;
+    };
+    check(plan()[0] == m, "no capacity stays local");
+    nodes[1] = nodes[2] = {nodes[0].capacity, {100, 10}};
+    nodes[1].capacity.cpu *= 4;
+    auto rows = plan();
+    check(rows[1] > rows[2] && rows[2], "faster CPU receives more work");
+    const auto fast = rows;
+    nodes[1] = nodes[2];
+    nodes[1].link = {0.2, 5000};
+    rows = plan();
+    check(rows[1] < rows[2] && rows[1], "slow link reduces share");
+    check(rows[1]*stride <= 400000 && nodes[1].link.columns(1024, 1024) < nodes[2].link.columns(1024, 1024),
+          "bounded upload and smaller transfers on slow links");
+    check(changes(fast, rows, m) && !(changes(fast, rows, m) & changes(rows, fast, m)),
+          "opposite movements do not confirm each other");
+    auto noise = rows;
+    noise[0] -= 16;
+    noise[1] += 16;
+    check(!changes(rows, noise, m), "minor variations retain weights");
+    nodes[1] = nodes[2];
+    nodes[1].capacity.ram = 32*stride;
+    nodes[2].capacity.budget = 15*stride;
+    rows = plan();
+    check(rows[1] <= 32 && rows[1] && !rows[2], "live RAM and sharing limit");
+    nodes[1] = nodes[2] = {nodes[0].capacity, {100, 10}};
+    nodes[1].capacity.gpu = 3000;
+    nodes[1].capacity.vram = maxWeight;
+    rows = plan();
+    check(rows[1] > rows[2], "GPU increases capacity");
+    auto& c = nodes[1].capacity;
+    check(gpuRows(c, 1024, stride) == 768, "CPU and GPU overlap");
+    const auto unconstrained = effectiveRate(c, 1024, stride);
+    c.vram = stride*64;
+    check(gpuRows(c, 1024, stride) == 64, "VRAM cap");
+    check(effectiveRate(c, 1024, stride) < unconstrained, "GPU rate reflects usable VRAM");
+    c.ram = 0;
+    check(gpuRows(c, 64, stride) == 64, "dedicated GPU without CPU weight storage");
+    c.vram = 0;
+    check(!gpuRows(c, 1024, stride), "CPU only");
 }
 
 static void product(ggml_type type, bool disconnect, bool large = false, bool backup = false) {
@@ -60,21 +118,29 @@ static void product(ggml_type type, bool disconnect, bool large = false, bool ba
         if (pass == 1) {
             nagi_wifi_unmap(a);
             nagi_wifi_map(a, raw, bytes);
+            ggml_prec_set_acc(c, GGML_PREC_F32);
+            check(!nagi_wifi_compute(c, 3), "explicit precision stays with the engine");
+            ggml_prec_set_acc(c, GGML_PREC_UNDEFINED);
         }
         if (pass == 3 && disconnect) check(nagiWifiControl("stop") == "off", "stop");
         for (int j = 0; j < n*k; ++j) right[j] = ((pass*31+j*13)%103-51)/100.f;
         check(ggml_graph_compute_with_ctx(ctx.get(), graph, 3) == GGML_STATUS_SUCCESS, "graph");
+        const auto stats = nagi_wifi_stats();
+        const auto maxMiB = int((bytes+1048575)/1048576);
+        check(!stats.gpu_mib && stats.remote_mib <= maxMiB, "distributed weight size");
         if (pass != 3 || !disconnect) {
             const unsigned expected = before+pass*(large ? 2 : 1);
             const auto actual = products();
-            if (actual != expected)
+            const bool valid = large ? actual >= expected && actual <= before+pass*n : actual == expected;
+            if (!valid)
                 fprintf(stderr, "%s %dx%dx%d pass %d: expected %u, got %u, assigned %d MiB\n",
-                        ggml_type_name(type), k, m, n, pass, expected, actual, nagi_wifi_mib());
-            check(actual == expected, "dispatch count");
-            check(nagi_wifi_mib() == (pass ? int((bytes+1048575)/1048576) : 0), "resident size");
+                        ggml_type_name(type), k, m, n, pass, expected, actual, stats.remote_mib);
+            check(valid, "dispatch count");
+            check(stats.peers == (pass ? (backup ? 2 : 1) : 0), "parallel participants");
+            check((stats.remote_mib > 0) == (pass != 0), "resident size");
         } else if (backup) {
-            check(nagi_wifi_mib() == int((bytes+1048575)/1048576), "reassigned to second helper");
-        } else check(!nagi_wifi_mib(), "lost peer capacity");
+            check(stats.peers == 1 && stats.remote_mib > 0, "reassigned to second helper");
+        } else check(!stats.peers && !stats.remote_mib, "lost peer capacity");
         auto out = static_cast<float*>(c->data);
         for (int j = 0; j < n; ++j) {
             ggml_get_type_traits_cpu(traits->vec_dot_type)->from_float(right+j*k, packed.data(), k);
@@ -86,28 +152,40 @@ static void product(ggml_type type, bool disconnect, bool large = false, bool ba
         }
     }
     nagi_wifi_unmap(a);
-    check(!nagi_wifi_mib(), "unload releases the cache");
+    check(!nagi_wifi_stats().remote_mib, "unload releases the cache");
     munmap(raw, bytes);
 }
 
 static void capacity(const std::string& code) {
     auto peer = wifi::connectPeer(code);
     // A valid 68 MiB weight exceeds this helper's 64 MiB budget.
-    std::array<uint32_t, 6> request{0, GGML_TYPE_F32, 1024, 17408, 1, 1};
-    uint8_t status = 0xff;
+    wifi::Request request{0, GGML_TYPE_F32, 1024, 17408, 1, 1};
+    wifi::Offer offer;
     peer->write(request.data(), sizeof(request));
-    peer->read(&status, 1);
-    check(status == 0, "oversized weight should stay local");
+    peer->read(offer.data(), sizeof(offer));
+    check(offer[0] == 0, "oversized weight should stay local");
     request = {0, GGML_TYPE_F32, 32, 1, 1, 1};
     peer->write(request.data(), sizeof(request));
-    peer->read(&status, 1);
-    check(status == 1, "capacity rejection should keep the connection usable");
-    float row[32], result = 0;
+    peer->read(offer.data(), sizeof(offer));
+    check(offer[0] == 1 && offer[1] == 1, "capacity rejection should keep the connection usable");
+    float row[32];
+    std::array<float, wifi::headerFloats+1> result;
     std::fill_n(row, 32, 1.f);
     peer->write(row, sizeof(row));
     peer->write(row, sizeof(row));
-    peer->read(&result, sizeof(result));
-    check(result == 32, "smaller weight after rejection");
+    peer->read(result.data(), sizeof(result));
+    check(result.back() == 32, "smaller weight after rejection");
+    // Retire only this assignment and reuse its slot for different weights.
+    const auto release = wifi::releaseSlot(0, 1);
+    peer->write(release.data(), sizeof(release));
+    peer->write(request.data(), sizeof(request));
+    peer->read(offer.data(), sizeof(offer));
+    check(offer[0] == 1 && offer[1] == 1, "retired slot accepts fresh weights");
+    std::fill_n(row, 32, 2.f);
+    peer->write(row, sizeof(row));
+    peer->write(row, sizeof(row));
+    peer->read(result.data(), sizeof(result));
+    check(result.back() == 128, "new result after reassignment");
 }
 
 static void mappingLifecycle() {
@@ -126,12 +204,14 @@ static void mappingLifecycle() {
     auto* graph = ggml_new_graph_custom(ctx.get(), 32, false);
     ggml_build_forward_expand(graph, c);
     unsigned count = products();
-    auto run = [&](int index, int used, bool remote) {
+    auto run = [&](int index, int maxMiB, bool remote) {
         a->data = raw+index*k*m;
         check(ggml_graph_compute_with_ctx(ctx.get(), graph, 2) == GGML_STATUS_SUCCESS, "fragment graph");
         check(*static_cast<float*>(c->data) == (index+1)*k, "fragment result");
         if (remote) ++count;
-        check(nagi_wifi_mib() == used && products(used) == count, "fragment dispatch");
+        const auto stats = nagi_wifi_stats();
+        check(stats.peers == 1 && stats.remote_mib > 0 && stats.remote_mib <= maxMiB &&
+              products(stats.remote_mib) == count, "fragment dispatch");
     };
     nagi_wifi_map(a, raw, 3*bytes);
     nagi_wifi_trim(a, raw+k*m, bytes);
@@ -147,7 +227,7 @@ static void mappingLifecycle() {
     nagi_wifi_unmap(b);
     run(0, 1, true);
     nagi_wifi_unmap(a);
-    check(!nagi_wifi_mib(), "fragment cache teardown");
+    check(!nagi_wifi_stats().remote_mib, "fragment cache teardown");
     munmap(raw, 3*bytes);
 }
 
@@ -158,10 +238,25 @@ int main(int argc, char** argv) {
         return 0;
     }
     ggml_cpu_init();
+    planning();
+    check(nagiWifiControl("code") == "error", "no key when stopped");
     check(nagiWifiControl("start 127.0.0.1 0") == "error", "invalid budget");
-    auto status = nagiWifiControl("start 127.0.0.1 64");
-    auto code = status.substr(0, status.find(' '));
+    check(nagiWifiControl("start 127.0.0.1 64cpu") == "error", "malformed budget");
+    check(nagiWifiControl("start 127.0.0.1 64 invalid") == "error", "invalid compute choice");
+    check(nagiWifiControl("start ts:100.64.0.1 64 cpu") == "error", "loopback test isolation");
+    check(nagiWifiControl("start 127.0.0.1 64 cpu 0.0.0.0") == "error", "wildcard source");
+    check(nagiWifiControl("start 127.0.0.1 64 cpu 127.0.0.1 extra") == "error", "extra source");
+    check(nagiWifiControl("start 127.0.0.1 64 cpu 127.0.0.2") != "error", "restricted helper");
+    auto previous = nagiWifiControl("code");
+    check(nagiWifiControl("add "+previous) == "error", "wrong source with valid key");
+    check(nagiWifiControl("stop") == "off" && nagiWifiControl("code") == "error", "stop revokes key");
+    auto status = nagiWifiControl("start 127.0.0.1 64 cpu 127.0.0.1");
+    check(status == "127.0.0.1 64 0 0 0 0 0 0 cpu 127.0.0.1 -" && nagiWifiControl("status") == status,
+          "public CPU-only status and source filter");
+    auto code = nagiWifiControl("code");
     check(code.size() == 42, "start");
+    check(code != previous && nagiWifiControl("code extra") == "error", "explicit current code only");
+    check(nagiWifiControl("add "+previous) == "error", "old key rejected");
     auto bad = code;
     bad.back() = bad.back() == '0' ? '1' : '0';
     check(nagiWifiControl("add "+bad) == "error", "bad key");
@@ -169,7 +264,7 @@ int main(int argc, char** argv) {
     check(nagiWifiControl("add "+code) == "127.0.0.1", "valid key");
     check(nagiWifiControl("clear extra") == "error", "reject trailing arguments");
     capacity(code);
-    setenv("NAGI_WIFI", nagiWifiControl("config").c_str(), 1);
+    nagiWifiPeers() = nagiWifiControl("config");
     check(nagiWifiControl("clear").empty(), "clear");
     mappingLifecycle();
     for (auto t : {GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_BF16, GGML_TYPE_Q4_0, GGML_TYPE_Q4_1,
@@ -180,10 +275,11 @@ int main(int argc, char** argv) {
     product(GGML_TYPE_Q8_0, true);
     if (const char* second = getenv("NAGI_TEST_SECOND")) {
         status = nagiWifiControl("start 127.0.0.1 64");
-        code = status.substr(0, status.find(' '));
+        check(status.find(" auto - -") != std::string::npos, "default settings");
+        code = nagiWifiControl("code");
         check(nagiWifiControl("add "+code) == "127.0.0.1", "first helper");
         check(nagiWifiControl(std::string("add ")+second) == "127.0.0.1 127.0.0.2", "second helper");
-        setenv("NAGI_WIFI", nagiWifiControl("config").c_str(), 1);
+        nagiWifiPeers() = nagiWifiControl("config");
         product(GGML_TYPE_Q4_K, true, false, true);
     }
     puts("Wi-Fi authentication, capacity, dispatch, cache and failover OK");

@@ -1,1 +1,1 @@
-c5216cf8f71126313c1e887cec9b27875a5b058365736cdd3166902c3695cfe2  Nagi-1.5.8.2-distributed-preview1-windows-x86_64.zip
+b4d902b568ba3dc321e0db5882ab20fff4cb7ff6d21089969f1d9445f49ff583  Nagi-1.5.8.2-distributed-preview1-windows-x86_64.zip

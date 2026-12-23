@@ -2,6 +2,8 @@
 
 **Nagi 試験版 1（1.5.8.2 ベース）**（Android / Windows / Linux / macOS）
 
+Windows 試験版の配布用ビルドでは、osslsigncode を用意して NAGI_PREVIEW_KEY_DIR に試験版専用の key.pem と pass があるディレクトリを設定します。公開証明書は desktop/win/preview.crt です。設定を省いたローカルビルドは未署名です。自己署名のため Windows の信頼済み発行元にはなりません。
+
 [試験版のダウンロード](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/#preview)　試験版の安定性および正常な動作は保証できません。
 
 紫の背景に白い折り鶴と黄色い星のアイコンが目印です。Windows は `Nagi 試験版.exe`、macOS は `Nagi 試験版.app`、Linux は `./install-desktop.sh` で登録した「Nagi 試験版」から開けます。Android は「Nagi 4B 試験版」「Nagi Lite 試験版」と表示されます。

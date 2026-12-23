@@ -150,5 +150,8 @@ with open(sys.argv[3], "w", encoding="utf-8") as f:
     f.write(readme)
 PY
 
+if [[ -n "${NAGI_PREVIEW_KEY_DIR:-}" ]]; then
+  "$ROOT/desktop/sign-preview.sh" "$STAGE"
+fi
 (cd "$STAGE_PARENT" && zip -q -r "$ARCHIVE" "$PKG_NAME")
 echo "Built Windows package: $ARCHIVE"

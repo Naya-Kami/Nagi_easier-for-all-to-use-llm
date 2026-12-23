@@ -19,6 +19,8 @@ set(GGML_CCACHE OFF CACHE BOOL "" FORCE)
 set(GGML_BACKEND_DL OFF CACHE BOOL "" FORCE)
 
 if(APPLE)
+  # Metal subdirectories also compile Objective-C++ sources.
+  enable_language(OBJC OBJCXX)
   set(GGML_METAL ON CACHE BOOL "" FORCE)
   set(GGML_METAL_EMBED_LIBRARY ON CACHE BOOL "" FORCE)
 else()
@@ -98,7 +100,6 @@ if((MINGW OR CMAKE_SYSTEM_NAME STREQUAL "Linux") AND
 endif()
 
 if(APPLE)
-  enable_language(OBJCXX)
   target_sources(nagi-${ENGINE} PRIVATE metal_device.mm)
   set_source_files_properties(metal_device.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
   target_link_libraries(nagi-${ENGINE} PRIVATE "-framework Metal")

@@ -1,0 +1,45 @@
+name: Collect verified preview packages
+on:
+  push:
+    branches: [build/preview-1-packaging]
+    paths: ['.github/workflows/collect-preview.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - name: Collect only archives from these two preview runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          mkdir -p packages
+          for n in $(seq 1 110); do
+            complete=1
+            for run in 51214016711 51214622707; do
+              if [[ $(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.status') != completed ]]; then complete=0; fi
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts[]|[.id,.name,.digest]|@tsv' > "$RUNNER_TEMP/list"
+              while read -r id name hash; do
+                [[ "$name" =~ ^(nagi-macos-(arm64|x86_64)|(windows|armeabi-v7a|x86|x86_64)-(sd|llama)-(ON|OFF))$ ]]
+                f="packages/$name.zip"
+                if [[ ! -e "$f" ]]; then
+                  gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$f"
+                  echo "${hash#sha256:}  $f" | sha256sum --check -
+                  git add -- "$f"
+                fi
+              done < "$RUNNER_TEMP/list"
+            done
+            if ! git diff --cached --quiet; then
+              git commit -m 'Stage verified preview build archives for packaging'
+              git push origin HEAD:refs/heads/build/preview-1-packaging
+            fi
+            [[ $complete == 1 ]] && exit 0
+            sleep 30
+          done
+          exit 1

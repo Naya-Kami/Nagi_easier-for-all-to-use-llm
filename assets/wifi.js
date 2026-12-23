@@ -187,12 +187,20 @@ function showWifi() {
       const status = await wifiRequest('status');
       if (!valid()) return;
       renderStatus(status);
+      // A restarted helper loses its in-memory list. Keep the displayed
+      // destinations in sync without overwriting a later add/clear action.
+      const peers = await wifiRequest('peers');
+      if (!valid()) return;
+      if (peers !== wifiPeers) renderPeers(peers);
       if (!wifiSharing) {
         const ips = await wifiRequest('interfaces');
         if (valid()) renderInterfaces(ips);
       }
     } catch (err) {
-      if (valid()) report(err);
+      if (valid()) {
+        hideCode();
+        report(err);
+      }
     } finally {
       if (valid()) schedule();
     }

@@ -587,21 +587,19 @@ impl AppState {
                 a["id"] = json!(id);
                 a["time"] = json!(now);
 
-                let out = {
-                    let _g = self.disk_lock.lock().unwrap();
-                    self.call_core(a)?
-                };
+                let disk = self.disk_lock.lock().unwrap();
+                // Admission and saving the turn must be one operation. A
+                // concurrent send must not leave an orphaned history entry.
+                if self.inference_running.load(Ordering::SeqCst) {
+                    return Err("生成中です。".into());
+                }
+                if self.transfer_active.load(Ordering::SeqCst) {
+                    return Err("ファイルの保存が終わるまでお待ちください。".into());
+                }
+                let out = self.call_core(a)?;
                 if let Some(mut job) = out.get("job").cloned() {
-                    // The session keys go only to this worker, never into the saved job or UI response.
-                    job["wifi"] = json!(self.wifi.lock().unwrap().config());
-                    if self
-                        .inference_running
-                        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-                        .is_err()
-                    {
-                        return Err("生成中です。".to_string());
-                    }
                     self.inference_cancelled.store(false, Ordering::Relaxed);
+                    self.inference_running.store(true, Ordering::SeqCst);
                     let chat_id = out["view"]["chat"]["id"]
                         .as_str()
                         .unwrap_or(&id)
@@ -612,10 +610,15 @@ impl AppState {
                         code: 1,
                         text: "モデルを読み込み中".to_string(),
                     });
+                    drop(disk);
                     let me = Arc::clone(self);
-                    let entry_id = id;
-                    std::thread::spawn(move || {
+                    let entry_id = id.clone();
+                    let worker = std::thread::Builder::new().spawn(move || {
                         let _sleep_guard = me.sleep.hold();
+                        // Pairing can be slow. Wait only after accepting the
+                        // turn and releasing the disk lock. Only the private
+                        // job copy receives session keys.
+                        job["wifi"] = Value::String(me.wifi.lock().unwrap().config());
                         let handles = inference::RunnerHandles {
                             active_child: Arc::clone(&me.inference_child),
                             cancelled: Arc::clone(&me.inference_cancelled),
@@ -640,14 +643,22 @@ impl AppState {
                                 );
                             },
                             |raw_done| {
+                                // Release once. A second clear after run_job
+                                // could overwrite the following job's state.
                                 *me.active_job.lock().unwrap() = None;
                                 me.inference_running.store(false, Ordering::SeqCst);
                                 me.hub.emit("done", json!({"raw": raw_done}));
                             },
                         );
-                        *me.active_job.lock().unwrap() = None;
-                        me.inference_running.store(false, Ordering::SeqCst);
                     });
+                    if worker.is_err() {
+                        let reason = "生成用のスレッドを開始できませんでした。";
+                        let _disk = self.disk_lock.lock().unwrap();
+                        let _ = self.call_core(json!({"op":"finish", "id":id, "reason":reason}));
+                        *self.active_job.lock().unwrap() = None;
+                        self.inference_running.store(false, Ordering::SeqCst);
+                        return Err(reason.into());
+                    }
                 }
                 return Ok(out);
             }
@@ -666,10 +677,10 @@ impl AppState {
             }
             "forget" | "renameModel" | "setLoras" | "forgetLora" | "disableBuiltin"
             | "restoreBuiltin" => {
-                if self.inference_running.load(Ordering::Relaxed) {
+                let _g = self.disk_lock.lock().unwrap();
+                if self.inference_running.load(Ordering::SeqCst) {
                     return Err("生成を停止してからモデルを管理してください。".to_string());
                 }
-                let _g = self.disk_lock.lock().unwrap();
                 return self.call_core(a);
             }
             _ => return Err("操作を完了できませんでした。".to_string()),
@@ -677,14 +688,17 @@ impl AppState {
     }
 
     fn run_transfer(self: &Arc<Self>, download_4b: bool, a: Value) -> Result<Value, String> {
-        if self
-            .transfer_active
-            .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-            .is_err()
         {
-            return Err("ファイルの保存が終わるまでお待ちください。".to_string());
+            let _disk = self.disk_lock.lock().unwrap();
+            if self.inference_running.load(Ordering::SeqCst) {
+                return Err("生成中です。".into());
+            }
+            if self.transfer_active.load(Ordering::SeqCst) {
+                return Err("ファイルの保存が終わるまでお待ちください。".into());
+            }
+            self.transfer_cancelled.store(false, Ordering::Relaxed);
+            self.transfer_active.store(true, Ordering::SeqCst);
         }
-        self.transfer_cancelled.store(false, Ordering::Relaxed);
         let _sleep_guard = self.sleep.hold();
         let op = a["op"].as_str().unwrap_or("");
         let title = if op == "download4B" {

@@ -18,6 +18,9 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+// The default browser can host both editions on 127.0.0.1. Cookies are
+// shared across ports, so never replace the stable launcher's session.
+const SESSION_COOKIE: &str = "nagi_preview_token";
 const INDEX_HTML: &str = include_str!("../../assets/index.html");
 const BRIDGE_JS: &[u8] = include_bytes!("bridge.js");
 const ICON_SVG: &[u8] = include_bytes!("../icon.svg");
@@ -155,7 +158,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<AppState>, port: u16) {
         .map(|s| parse_cookies(s))
         .unwrap_or_default();
     let cookie_valid = cookies
-        .get("nagi_token")
+        .get(SESSION_COOKIE)
         .map(|v| v == &state.auth_token)
         .unwrap_or(false);
 
@@ -170,7 +173,7 @@ fn handle_client(mut stream: TcpStream, state: Arc<AppState>, port: u16) {
             send_response(&mut stream, "403 Forbidden", "text/plain; charset=utf-8", &[], b"Forbidden");
             return;
         }
-        let cookie_val = format!("nagi_token={}; HttpOnly; SameSite=Strict; Path=/", state.auth_token);
+        let cookie_val = format!("{SESSION_COOKIE}={}; HttpOnly; SameSite=Strict; Path=/", state.auth_token);
         send_response(
             &mut stream,
             "302 Found",
@@ -353,8 +356,11 @@ fn local_api_request(port: u16, method: &str, path: &str, token: &str) -> bool {
     };
     let _ = stream.set_read_timeout(Some(Duration::from_millis(1000)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(1000)));
+    // An older preview may still be running in this data directory.
+    // Keep its CLI ping/quit working during upgrades without ever setting
+    // the old cookie in a browser.
     let req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: nagi_token={token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: {SESSION_COOKIE}={token}; nagi_token={token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     );
     if stream.write_all(req.as_bytes()).is_err() || stream.flush().is_err() {
         return false;
@@ -501,6 +507,13 @@ fn main() {
 #[cfg(test)]
 mod origin_tests {
     use super::*;
+
+    #[test]
+    fn preview_session_coexists_with_stable_cookie() {
+        let cookies = parse_cookies("nagi_preview_token=preview; nagi_token=stable");
+        assert_eq!(cookies[SESSION_COOKIE], "preview");
+        assert!(!parse_cookies("nagi_token=stable").contains_key(SESSION_COOKIE));
+    }
 
     #[test]
     fn browser_commands_are_scoped_to_the_ui_port() {

@@ -2,7 +2,7 @@ use crate::platform;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -10,6 +10,34 @@ use std::time::{Duration, Instant};
 pub struct RunnerHandles {
     pub active_child: Arc<Mutex<Option<Child>>>,
     pub cancelled: Arc<AtomicBool>,
+}
+
+impl RunnerHandles {
+    // Stop can arrive while the worker is starting or reading the job pipe.
+    // Publish the child and check for that earlier stop under the same mutex
+    // that cancel_inference uses to kill an already running worker.
+    fn register(&self, mut child: Child) -> (Option<ChildStdin>, Option<ChildStdout>) {
+        let pipes = (child.stdin.take(), child.stdout.take());
+        let mut active = self.active_child.lock().unwrap();
+        if self.cancelled.load(Ordering::Relaxed) {
+            let _ = child.kill();
+        }
+        *active = Some(child);
+        pipes
+    }
+
+    fn send_failed(&self) -> &'static str {
+        let child = self.active_child.lock().unwrap().take();
+        if let Some(mut child) = child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        if self.cancelled.load(Ordering::Relaxed) {
+            "生成を停止しました。"
+        } else {
+            "推論ジョブを送信できませんでした。"
+        }
+    }
 }
 
 pub(crate) fn find_worker(exe_dir: &Path, base_name: &str) -> Result<PathBuf, String> {
@@ -292,7 +320,7 @@ pub fn run_job<S, D>(
         let out_path = data_dir.join(format!("{entry_id}.img"));
 
         let mut cmd = worker_command(&worker, mode, &job);
-        let mut child = match cmd.spawn() {
+        let child = match cmd.spawn() {
             Ok(c) => c,
             Err(_) => {
                 finish_error("推論エンジンを起動できませんでした。", &mut on_done);
@@ -300,7 +328,8 @@ pub fn run_job<S, D>(
             }
         };
 
-        if let Some(mut stdin) = child.stdin.take() {
+        let (stdin, stdout) = handles.register(child);
+        if let Some(mut stdin) = stdin {
             let write_res = (|| -> std::io::Result<()> {
                 write_field(&mut stdin, "wifi", job["wifi"].as_str().unwrap_or("").as_bytes())?;
                 write_field(&mut stdin, "out", out_path.to_string_lossy().as_bytes())?;
@@ -362,15 +391,10 @@ pub fn run_job<S, D>(
                 stdin.flush()
             })();
             if write_res.is_err() {
-                let _ = child.kill();
-                let _ = child.wait();
-                finish_error("推論ジョブを送信できませんでした。", &mut on_done);
+                finish_error(handles.send_failed(), &mut on_done);
                 return;
             }
         }
-
-        let stdout = child.stdout.take();
-        *handles.active_child.lock().unwrap() = Some(child);
 
         if let Some(out) = stdout {
             let mut reader = BufReader::new(out);
@@ -439,7 +463,7 @@ pub fn run_job<S, D>(
     };
 
     let mut cmd = worker_command(&worker, mode, &job);
-    let mut child = match cmd.spawn() {
+    let child = match cmd.spawn() {
         Ok(c) => c,
         Err(_) => {
             finish_error("推論エンジンを起動できませんでした。", &mut on_done);
@@ -447,7 +471,8 @@ pub fn run_job<S, D>(
         }
     };
 
-    if let Some(mut stdin) = child.stdin.take() {
+    let (stdin, stdout) = handles.register(child);
+    if let Some(mut stdin) = stdin {
         let write_res = (|| -> std::io::Result<()> {
             write_field(&mut stdin, "wifi", job["wifi"].as_str().unwrap_or("").as_bytes())?;
             write_field(&mut stdin, "model", model_file.to_string_lossy().as_bytes())?;
@@ -467,15 +492,10 @@ pub fn run_job<S, D>(
             stdin.flush()
         })();
         if write_res.is_err() {
-            let _ = child.kill();
-            let _ = child.wait();
-            finish_error("推論ジョブを送信できませんでした。", &mut on_done);
+            finish_error(handles.send_failed(), &mut on_done);
             return;
         }
     }
-
-    let stdout = child.stdout.take();
-    *handles.active_child.lock().unwrap() = Some(child);
 
     let mut answer_bytes: Vec<u8> = Vec::new();
     let mut last_emit = Instant::now();
@@ -546,7 +566,7 @@ pub fn run_job<S, D>(
             "LoRAを適用できません。ベースモデルに対応したGGUF形式のLoRAを選んでください。",
             &mut on_done,
         );
-    } else if code == 3 || full_reply.is_empty() {
+    } else if !matches!(code, 0 | 4) || full_reply.is_empty() {
         finish_error("返答を生成できません。軽いモデルや短い質問をお試しください。", &mut on_done);
     } else {
         finish_ok(

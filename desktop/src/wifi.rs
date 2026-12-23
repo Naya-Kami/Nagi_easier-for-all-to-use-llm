@@ -1,14 +1,28 @@
 // The helper runs separately from the local web server. Its only control
 // channel is a pair of inherited pipes. Parent exit closes stdin.
 use crate::{inference, platform};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::AtomicBool;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::Duration;
 
 struct Worker {
     child: Child,
-    output: BufReader<ChildStdout>,
+    output: Receiver<String>,
+}
+
+// Control messages are short text lines, including an empty line for no peers.
+// A crashed helper can close its pipe partway through a code or a peer list.
+fn read_reply(reader: &mut impl BufRead) -> io::Result<String> {
+    let mut reply = String::new();
+    reader.take(16 * 1024).read_line(&mut reply)?;
+    if !reply.ends_with('\n') {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    reply.truncate(reply.trim_end().len());
+    Ok(reply)
 }
 
 impl Worker {
@@ -27,18 +41,36 @@ impl Worker {
             .stderr(Stdio::null())
             .spawn()
             .map_err(|_| "端末間の共有を起動できません。")?;
-        let output = BufReader::new(child.stdout.take().unwrap());
+        // Never hold the Wi-Fi mutex indefinitely waiting for a hung driver
+        // or helper. Dropping the worker closes both sides of the reader.
+        let mut reader = BufReader::new(child.stdout.take().unwrap());
+        let (tx, output) = mpsc::sync_channel(0);
+        let pump = std::thread::Builder::new().spawn(move || {
+            while let Ok(reply) = read_reply(&mut reader) {
+                if tx.send(reply).is_err() {
+                    break;
+                }
+            }
+        });
+        if pump.is_err() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("端末間の共有を起動できません。".into());
+        }
         Ok(Self { child, output })
     }
 
     fn exchange(&mut self, line: &str) -> std::io::Result<String> {
         writeln!(self.child.stdin.as_mut().unwrap(), "{line}")?;
-        let mut reply = String::new();
-        if self.output.read_line(&mut reply)? == 0 {
-            return Err(std::io::ErrorKind::UnexpectedEof.into());
-        }
-        reply.truncate(reply.trim_end().len());
-        Ok(reply)
+        // Pairing includes a network connection and a handshake. Querying
+        // already-paired devices must also work during local-only inference.
+        let seconds = if line.starts_with("add ") { 30 } else { 8 };
+        self.output.recv_timeout(Duration::from_secs(seconds)).map_err(|e| {
+            match e {
+                RecvTimeoutError::Timeout => io::ErrorKind::TimedOut,
+                RecvTimeoutError::Disconnected => io::ErrorKind::UnexpectedEof,
+            }.into()
+        })
     }
 }
 
@@ -125,6 +157,16 @@ impl Wifi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn control_requires_a_complete_bounded_reply() {
+        let mut reader = &b"\noff\r\npartial"[..];
+        assert_eq!(read_reply(&mut reader).unwrap(), "");
+        assert_eq!(read_reply(&mut reader).unwrap(), "off");
+        assert!(read_reply(&mut reader).is_err());
+        let oversized = format!("{}\n", "x".repeat(16 * 1024));
+        assert!(read_reply(&mut oversized.as_bytes()).is_err());
+    }
 
     #[test]
     fn commands_cannot_read_peer_keys_or_inject_lines() {

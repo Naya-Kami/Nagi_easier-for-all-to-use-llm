@@ -34,7 +34,9 @@ jobs:
           codesign --verify --deep --strict "$app"
           test -s "$app/Contents/Resources/AppIcon.icns"
           test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = jp.nagi.chat.preview
-          for f in nagi nagi-llama nagi-sd; do lipo -verify_arch "${{ matrix.arch }}" "$app/Contents/MacOS/$f"; done
+          for f in nagi nagi-llama nagi-sd; do
+            lipo "$app/Contents/MacOS/$f" -verify_arch "${{ matrix.arch }}"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: nagi-macos-${{ matrix.arch }}

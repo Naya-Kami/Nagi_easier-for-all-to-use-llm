@@ -32,7 +32,6 @@ nagi_patch_source(llama "${llama_mmap_src}" nagi-llama-mmap.cpp
         int flags = MAP_SHARED;
         if (numa) { prefetch = 0; }
 #ifdef __linux__
-        mapped_fd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
         bool tight_ram = false;
         {
             uint64_t avail_bytes = 0;
@@ -77,7 +76,7 @@ if(EXISTS "${llama_mmap_copy}")
 #endif]=])
   string(REPLACE "${llama_mac_hdr_orig}" "${llama_mac_hdr_new}" llama_mmap_step1 "${llama_mmap_body}")
   if(llama_mmap_step1 STREQUAL llama_mmap_body)
-    message(WARNING "Unknown llama-mmap.cpp __APPLE__ header block. Check llama_no_swap customization.")
+    message(FATAL_ERROR "Unknown llama-mmap.cpp __APPLE__ header block. Check llama_no_swap customization.")
   endif()
 
   set(llama_mac_pf_orig [=[        if (prefetch > 0) {
@@ -102,7 +101,7 @@ if(EXISTS "${llama_mmap_copy}")
             for (const auto & range : ranges_complement(lazy_ranges, std::min(file->size(), prefetch))) {]=])
   string(REPLACE "${llama_mac_pf_orig}" "${llama_mac_pf_new}" llama_mmap_step2 "${llama_mmap_step1}")
   if(llama_mmap_step2 STREQUAL llama_mmap_step1)
-    message(WARNING "Unknown llama-mmap.cpp POSIX prefetch block. Check llama_no_swap customization.")
+    message(FATAL_ERROR "Unknown llama-mmap.cpp POSIX prefetch block. Check llama_no_swap customization.")
   endif()
 
   set(llama_posix_unmap_orig [=[        void * next_page_start = (uint8_t *) addr + first;
@@ -119,7 +118,7 @@ if(EXISTS "${llama_mmap_copy}")
         if (munmap(next_page_start, len)) {]=])
   string(REPLACE "${llama_posix_unmap_orig}" "${llama_posix_unmap_new}" llama_mmap_step3 "${llama_mmap_step2}")
   if(llama_mmap_step3 STREQUAL llama_mmap_step2)
-    message(WARNING "Unknown llama-mmap.cpp POSIX unmap_fragment block. Check llama_no_swap customization.")
+    message(FATAL_ERROR "Unknown llama-mmap.cpp POSIX unmap_fragment block. Check llama_no_swap customization.")
   endif()
 
   set(llama_posix_dtor_orig [=[    ~impl() {
@@ -148,7 +147,7 @@ if(EXISTS "${llama_mmap_copy}")
     }]=])
   string(REPLACE "${llama_posix_dtor_orig}" "${llama_posix_dtor_new}" llama_mmap_step4 "${llama_mmap_step3}")
   if(llama_mmap_step4 STREQUAL llama_mmap_step3)
-    message(WARNING "Unknown llama-mmap.cpp POSIX destructor block. Check llama_no_swap customization.")
+    message(FATAL_ERROR "Unknown llama-mmap.cpp POSIX destructor block. Check llama_no_swap customization.")
   endif()
 
   set(llama_win_pf_orig [=[        if (prefetch > 0) {
@@ -164,7 +163,7 @@ if(EXISTS "${llama_mmap_copy}")
 #if _WIN32_WINNT >= 0x602]=])
   string(REPLACE "${llama_win_pf_orig}" "${llama_win_pf_new}" llama_mmap_step5 "${llama_mmap_step4}")
   if(llama_mmap_step5 STREQUAL llama_mmap_step4)
-    message(WARNING "Unknown llama-mmap.cpp Windows PrefetchVirtualMemory block. Check llama_no_swap customization.")
+    message(FATAL_ERROR "Unknown llama-mmap.cpp Windows PrefetchVirtualMemory block. Check llama_no_swap customization.")
   endif()
 
   set(llama_win_evict_orig [=[    void unmap_fragment(size_t first, size_t last) {
@@ -190,10 +189,18 @@ if(EXISTS "${llama_mmap_copy}")
                 if (!UnmapViewOfFile(addr)) {]=])
   string(REPLACE "${llama_win_evict_orig}" "${llama_win_evict_new}" llama_mmap_step6 "${llama_mmap_step5}")
   if(llama_mmap_step6 STREQUAL llama_mmap_step5)
-    message(WARNING "Unknown llama-mmap.cpp Windows unmap/destructor block. Check llama_no_swap customization.")
+    message(FATAL_ERROR "Unknown llama-mmap.cpp Windows unmap/destructor block. Check llama_no_swap customization.")
   endif()
 
-  if(NOT llama_mmap_step6 STREQUAL llama_mmap_body)
-    file(CONFIGURE OUTPUT "${llama_mmap_copy}" CONTENT "${llama_mmap_step6}" @ONLY)
+  # impl's destructor is not called if mmap or the fragment allocation
+  # throws. Duplicate the descriptor only once construction can succeed.
+  set(llama_fragments [=[        mapped_fragments.emplace_back(0, file->size());]=])
+  string(REPLACE "${llama_fragments}" [=[        mapped_fragments.emplace_back(0, file->size());
+#ifdef __linux__
+        mapped_fd = fcntl(fd, F_DUPFD_CLOEXEC, 0);
+#endif]=] llama_mmap_final "${llama_mmap_step6}")
+  if(llama_mmap_final STREQUAL llama_mmap_step6)
+    message(FATAL_ERROR "Unknown llama-mmap.cpp fragment initialization.")
   endif()
+  file(CONFIGURE OUTPUT "${llama_mmap_copy}" CONTENT "${llama_mmap_final}" @ONLY)
 endif()

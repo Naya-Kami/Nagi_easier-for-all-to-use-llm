@@ -5,14 +5,14 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VERSION="1.5.8.2"
 export ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/linux-x86_64"
-PKG_NAME="Nagi-${VERSION}-linux-x86_64"
+PKG_NAME="Nagi-${VERSION}-distributed-preview1-linux-x86_64"
 STAGE_PARENT="$ROOT/build/release/linux"
 STAGE="$STAGE_PARENT/$PKG_NAME"
 ARCHIVE="$STAGE_PARENT/${PKG_NAME}.tar.gz"
 JOBS="${JOBS:-$(nproc 2>/dev/null || echo 4)}"
 export CMAKE_BUILD_PARALLEL_LEVEL="${CMAKE_BUILD_PARALLEL_LEVEL:-$JOBS}"
 
-if [[ ! -d "$ENGINES/llama" || ! -d "$ENGINES/sd" ]]; then
+if [[ ! -f "$ENGINES/llama/ggml/CMakeLists.txt" || ! -f "$ENGINES/sd/ggml/CMakeLists.txt" ]]; then
   "$ROOT/fetch-engines.sh"
 fi
 
@@ -52,7 +52,9 @@ fi
 chmod 755 "$STAGE/nagi" "$STAGE/nagi-llama" "$STAGE/nagi-sd"
 
 cp "$ROOT/desktop/icon.svg" "$STAGE/icon.svg"
-cp "$ROOT/LICENSE" "$STAGE/LICENSE"
+cp "$ROOT/LICENSE" "$ROOT/assets/licenses.txt" "$STAGE/"
+awk '/^## / { show = /^## Wi-Fi・Tailscale/ } show' "$ROOT/README.md" > "$STAGE/WiFi.md"
+test -s "$STAGE/WiFi.md"
 
 cat > "$STAGE/nagi.desktop" <<'EOF'
 [Desktop Entry]
@@ -60,7 +62,7 @@ Type=Application
 Name=Nagi 試験版
 Comment=Offline AI Chat & Image Generation
 Exec=__NAGI_BIN__
-Icon=__NAGI_ICON__
+Icon=nagi-preview
 Terminal=false
 Categories=Utility;Graphics;
 StartupNotify=true
@@ -74,18 +76,27 @@ APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
 mkdir -p "$APP_DIR" "$ICON_DIR"
 cp "$HERE/icon.svg" "$ICON_DIR/nagi-preview.svg"
-sed \
-  -e "s|__NAGI_BIN__|$HERE/nagi|g" \
-  -e "s|__NAGI_ICON__|$ICON_DIR/nagi-preview.svg|g" \
-  "$HERE/nagi.desktop" > "$APP_DIR/nagi-preview.desktop"
+# Desktop entries parse string escapes before the quoting rules for Exec.
+[[ $HERE != *$'\n'* && $HERE != *$'\r'* ]] || exit 1
+bin=$(printf '%s/nagi\n' "$HERE" | sed 's/["$`\\]/\\&/g; s/\\/\\\\/g; s/%/%%/g')
+while IFS= read -r line; do
+  if [[ $line == Exec=__NAGI_BIN__ ]]; then
+    printf 'Exec="%s"\n' "$bin"
+  else
+    printf '%s\n' "$line"
+  fi
+done < "$HERE/nagi.desktop" > "$APP_DIR/nagi-preview.desktop"
 chmod 644 "$APP_DIR/nagi-preview.desktop"
-command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
+fi
 echo "アプリメニューに登録しました: $APP_DIR/nagi-preview.desktop"
 EOF
 chmod 755 "$STAGE/install-desktop.sh"
 
 cat > "$STAGE/README.txt" <<'EOF'
-Nagi 1.5.8.2 for Linux (x86_64)
+Nagi 試験版 1（1.5.8.2）for Linux (x86_64)
+試験版です。動作の安定性および正常な動作は保証できません。
 
 AVX2対応のx86_64 CPUが必要です。旧版が常駐している場合は「モデル管理」→「Nagiを終了」で終了してから起動してください。
 

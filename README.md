@@ -10,11 +10,13 @@ Windows 試験版の配布用ビルドでは、osslsigncode を用意して NAGI
 
 この試験版では、チャットと画像生成の一部を複数の端末で分担できます。参加する端末にはすべて、この変更を含むNagiをインストールしてください。下記の公開済み v1.5.8.2 のファイルには未収録です。
 
+試験版は通常版とは別のアプリです。Windows は同梱の `data` フォルダ、これがなければ `%LOCALAPPDATA%\Nagi-Preview`、Linux は `$XDG_DATA_HOME/nagi-preview`（既定は `~/.local/share/nagi-preview`）、macOS は `~/Library/Application Support/Nagi-Preview` に保存します。同じ端末で両方を使う場合は別のフォルダへ展開し、保存先を共有しないでください。更新時は試験版の常駐を終了してから、モデルと履歴を引き継いでください。
+
 「生成設定」では、端末で検出したCPU・GPUを機種名の一覧から選べます。迷ったときは「自動で選ぶ」のまま使えます。端末の性能を引き出したいときは「性能を優先」をオンにしてください。
 
 Android 9以降（API 28）およびデスクトップ向けのチャット・画像生成アプリです。4B版とデスクトップ版ではモデルをダウンロードできます。Wi-Fi・Tailscaleによる端末間の分散は初期状態でオフです。オフのままなら、モデル取得後の生成はオフラインで行えます。
 
-## 公開版のダウンロード（v1.5.8.2）
+## 通常版のダウンロード（v1.5.8.2・分散機能なし）
 
 [ダウンロードページ](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/)では、お使いの端末向けのファイルを先頭に表示します。
 
@@ -30,14 +32,10 @@ Android 9以降（API 28）およびデスクトップ向けのチャット・�
 - デスクトップ版の保存先: Windows `%LOCALAPPDATA%\Nagi` / Linux `~/.local/share/nagi` / macOS `~/Library/Application Support/Nagi`（実行ファイルと同じフォルダに `data` フォルダを置くとポータブル保存になります）。
 - 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.8.2/SHA256SUMS.txt) またはダウンロードページで確認できます。
 
-## Android 版のインストールと使い方
+## Android 試験版のインストールと使い方
 
-- **Nagi 4B版**（`jp.nagi.chat`）は arm64-v8a と x86_64 に対応します。最初の候補は Qwen3.5 4B です。「ダウンロードして使う」で [Unsloth の Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) を取得できます。空きを約 3 GB 以上確保してください。中断時は再開でき、モデル管理で一時データも削除できます。自分の GGUF を選べば通信は不要です。
-- **Nagi Lite版**（`jp.nagi.chat.lite`）は別アプリです。[試験版のダウンロード](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/#preview)　試験版の安定性および正常な動作は保証できません。
-
-紫の背景に白い折り鶴と黄色い星のアイコンが目印です。Windows は `Nagi 試験版.exe`、macOS は `Nagi 試験版.app`、Linux は `./install-desktop.sh` で登録した「Nagi 試験版」から開けます。Android は「Nagi 4B 試験版」「Nagi Lite 試験版」と表示されます。
-
-この試験版では端末間の分散のためLite版にもネットワーク権限があります。手元のファイルを登録して使います。32 ビットの armeabi-v7a と x86 ではチャットのみ利用できます。4B版と履歴・設定を共有しません。
+- **Nagi 4B 試験版**（`jp.nagi.chat.preview`）は arm64-v8a と x86_64 に対応します。最初の候補は Qwen3.5 4B です。「ダウンロードして使う」で [Unsloth の Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) を取得できます。空きを約 3 GB 以上確保してください。中断時は再開でき、モデル管理で一時データも削除できます。自分の GGUF を選べば通信は不要です。
+- **Nagi Lite 試験版**（`jp.nagi.chat.lite.preview`）にも端末間の分散のためネットワーク権限があります。手元のファイルを登録して使います。32 ビットの armeabi-v7a と x86 ではチャットのみ利用できます。4B版と履歴・設定を共有しません。
 - 配布APKにモデルの重みは含まれません。いずれも16 KBページに対応しています。
 - 更新には同じパッケージ名・同じ署名で、インストール済み以上のバージョンコードが必要です。別の鍵で署名した APK は上書きできません。アンインストールすると履歴やアプリ内データが消えるので注意してください。
 
@@ -245,9 +243,19 @@ Android（4B版・Lite版）、Windows、Linux、macOSで、生成側と計算�
 
 `src/tensors.rs` は Safetensors の構造を検査し、`ImageImport.java` は端末の選択結果を部品ごとに管理します。`Inference.java` と `native/image_options.h` は `stable-diffusion.cpp`（`master-1254-25168e5`）の C API へ渡します。新しい入力や別エンジンが要る場合は、ネイティブ側の許可リストと処理も追加します。登録・生成に成功するまで `verified_on` は `None` とし、成功した構成名だけを設定すると「対応済み」と表示されます。
 
-## Linux x86-64 でのビルド
+## 試験版のビルド
 
 Android・Windows・Linuxの標準ビルドは、CPU版に加えてVulkan版の推論エンジンも同梱します。ビルドホストにVulkan SDK（Vulkan-Hpp、SPIRV-HeadersのCMake設定、glslcを含む）を用意してください。Debian 13では `libvulkan-dev spirv-headers glslc` を使用できます。llama.cppが初回ビルド時にShaderc関連のソースを取得します。Windows向けのクロスビルドではMinGWのdlltoolとKhronosのエクスポート定義を使用し、アイコンをInkscapeまたはChromiumで書き出します。CPU版だけを作る場合は、エンジンのビルドからパッケージ作成・検証まで `export NAGI_VULKAN=OFF` を設定してください。
+
+### デスクトップ
+
+- Linux と Windows のビルドは Linux x86_64 上で行います。Rust、CMake、Ninja、C/C++ コンパイラ、Git、curl、tar、pkg-config が必要です。Debian 13 のシステム版 Vulkan SDK を使う場合は `export VULKAN_SDK=/usr` を設定できます。
+- Linux は `./desktop/build-linux.sh` を実行します。
+- Windows は Python 3、MinGW-w64（`g++-mingw-w64-x86-64-posix`）、Inkscape または Chromium を用意し、`rustup target add x86_64-pc-windows-gnu` のあとに `./desktop/build-windows.sh` を実行します。署名する場合は冒頭の試験版用の設定も必要です。秘密鍵とパスワードはリポジトリの外に置いてください。
+- macOS は Apple Silicon または Intel Mac 上で、Xcode Command Line Tools、CMake、Ninja、Rust を用意し、`./desktop/build-macos.sh` を実行します。Metal を使用します。別の Mac へソースを渡す場合は `./desktop/package-macos-source.sh` でビルドキットを作成できます。
+- 成果物は `build/release/` 以下の `distributed-preview1` を含む名前のアーカイブです。Windows と Linux の CPU 専用ビルドと Vulkan 同梱ビルドは同じファイル名を使うため、両方を残す場合は別の場所にコピーしてください。
+
+### Android
 
 JDK 21、Android Platform 35、Build Tools 35、NDK r27c、Rust 1.87、CMake 3.31、Ninja、zip、curl、GNU tar、bash を利用します。署名用鍵は配布物に含めません。以下の例では各自の鍵を生成します。同じパッケージを上書き更新するには前回と同じ署名鍵が必要です。
 
@@ -259,7 +267,7 @@ export ENGINES="$PWD/build/engines-src"
 rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
 ./fetch-engines.sh
 ./engines.sh
-export KEYSTORE="$PWD/build/nagi.jks"
+export KEYSTORE="$PWD/build/nagi-preview.jks"
 read -rs -p "Keystore password " STOREPASS
 export STOREPASS
 test -f "$KEYSTORE" || keytool -genkeypair -alias nagi -keystore "$KEYSTORE" -storepass:env STOREPASS -keypass:env STOREPASS -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Nagi Android"
@@ -288,7 +296,7 @@ unset APK_7Z UNSIGNED
 
 ```bash
 for edition in 4B Lite; do
-  file="Nagi-$edition-1.5.8.2"
+  file="build/Nagi-$edition"
   zipalign -c -P 16 4 "$file-unsigned.apk" || exit 1
   apksigner sign --ks "$KEYSTORE" --out "$file.apk" "$file-unsigned.apk" || exit 1
   apksigner verify --verbose --print-certs "$file.apk" || exit 1
@@ -297,7 +305,7 @@ done
 
 署名するとファイルのSHA-256が変わります。公開時は署名後のファイルからチェックサムを作成してください。
 
-v1.5.8.2の配布ファイルは [gh-pages-assets](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages-assets/downloads/v1.5.8.2) にあります。[gh-pages](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages) の `index.html` はファイルのあるコミットを指定しています。署名済み版を公開する際は、リンク先のコミットとファイル名、署名に関する説明、`downloads/v1.5.8.2/SHA256SUMS.txt` を合わせて更新してください。
+試験版の配布先は [gh-pages-assets の専用フォルダ](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages-assets/downloads/preview/distributed-1) です。Android は署名後に `Nagi-4B-1.5.8.2-distributed-preview1.apk`、`Nagi-Lite-1.5.8.2-distributed-preview1.apk` として配布します。試験版を更新するときは、対象 OS の `SHA256SUMS.txt` と [gh-pages](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages) の試験版リンク、チェックサムを合わせて更新してください。
 
 ## 検証
 
@@ -390,7 +398,9 @@ NAGI_AUTO=1 NAGI_PROMPT='a single bright red apple on a plain white background' 
   --anima "$NAGI_ANIMA_DIR/qwen_3_06b_base.safetensors" "$NAGI_ANIMA_DIR/qwen_image_vae.safetensors"
 ```
 
-## 検証結果
+## 通常版から引き継いだ過去の検証記録
+
+以下は過去のバージョンでの記録です。今回の試験版の動作や安定性を保証するものではありません。
 
 - Rust の通常テスト 25 件、Clippy、Java のヘッダー検査・ダウンロード再開、Chromium の登録・改名・再読み込みと画面サイズのテストに合格。モデルの構成違い、欠落、破損、分割モデルの削除と復旧を含みます。
 - Linux x86_64 で SD 1.5 の実モデルから 256 × 256 px の画像を生成しました。Android 9 x86_64 エミュレーターでは旧版から更新後、同モデルの FP16 版を標準のファイル選択画面から登録し、アプリで生成・表示・PNG 保存まで確認しました。

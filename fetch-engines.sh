@@ -2,13 +2,21 @@
 # Pinned source snapshots, no repository credentials or build-time API keys.
 set -euo pipefail
 : "${ENGINES:?Set ENGINES to an absolute directory}"
+for tool in curl tar; do
+ command -v "$tool" >/dev/null || { echo "Install $tool before fetching Nagi engines." >&2; exit 1; }
+done
 mkdir -p "$ENGINES"
 fetch_source() {
  local path=$1 repo=$2 ref=$3 digest=$4
  local archive="$ENGINES/${path//\//-}.tgz"
- mkdir -p "$ENGINES/$path"
  curl -fLsS --retry 3 "https://codeload.github.com/$repo/tar.gz/$ref" -o "$archive"
- echo "$digest  $archive" | sha256sum -c -
+ if command -v sha256sum >/dev/null 2>&1; then
+  echo "$digest  $archive" | sha256sum -c -
+ else
+  # Stock macOS ships shasum.
+  echo "$digest  $archive" | shasum -a 256 -c -
+ fi
+ mkdir -p "$ENGINES/$path"
  tar xzf "$archive" --strip-components=1 -C "$ENGINES/$path"
 }
 fetch_source llama ggml-org/llama.cpp refs/tags/v1.2.0 37b7738ab4410424bc0534720c39b9cfd0157f2ee99f971b2428f512c386f895

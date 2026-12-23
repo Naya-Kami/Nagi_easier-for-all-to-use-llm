@@ -13,10 +13,10 @@ export ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/macos-$ARCH"
 STAGE_PARENT="$ROOT/build/release/macos"
 APP_BUNDLE="$STAGE_PARENT/Nagi 試験版.app"
-ARCHIVE="$STAGE_PARENT/Nagi-${VERSION}-macos-${ARCH}.zip"
+ARCHIVE="$STAGE_PARENT/Nagi-${VERSION}-distributed-preview1-macos-${ARCH}.zip"
 JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
 
-if [[ ! -d "$ENGINES/llama" || ! -d "$ENGINES/sd" ]]; then
+if [[ ! -f "$ENGINES/llama/ggml/CMakeLists.txt" || ! -f "$ENGINES/sd/ggml/CMakeLists.txt" ]]; then
   "$ROOT/fetch-engines.sh"
 fi
 
@@ -42,24 +42,27 @@ strip -x "$APP_BUNDLE/Contents/MacOS/nagi" "$APP_BUNDLE/Contents/MacOS/nagi-llam
 chmod 755 "$APP_BUNDLE/Contents/MacOS/nagi" "$APP_BUNDLE/Contents/MacOS/nagi-llama" "$APP_BUNDLE/Contents/MacOS/nagi-sd"
 
 cp "$ROOT/desktop/icon.svg" "$APP_BUNDLE/Contents/Resources/icon.svg"
-cp "$ROOT/LICENSE" "$APP_BUNDLE/Contents/Resources/LICENSE"
+cp "$ROOT/LICENSE" "$ROOT/assets/licenses.txt" "$ROOT/PREVIEW.txt" "$APP_BUNDLE/Contents/Resources/"
+awk '/^## / { show = /^## Wi-Fi・Tailscale/ } show' "$ROOT/README.md" > "$APP_BUNDLE/Contents/Resources/WiFi.md"
+test -s "$APP_BUNDLE/Contents/Resources/WiFi.md"
 
-# Generate AppIcon.icns using QuickLook + sips + iconutil when available.
+# Generate a fresh AppIcon.icns. Never reuse a thumbnail from an older build.
 ICONSET="$BUILD_DIR/AppIcon.iconset"
 rm -rf "$ICONSET"
 mkdir -p "$ICONSET"
-if command -v qlmanage >/dev/null 2>&1 && command -v sips >/dev/null 2>&1 && command -v iconutil >/dev/null 2>&1; then
-  qlmanage -t -s 1024 -o "$BUILD_DIR" "$ROOT/desktop/icon.svg" >/dev/null 2>&1 || true
-  BASE_PNG="$BUILD_DIR/icon.svg.png"
-  if [[ -f "$BASE_PNG" ]]; then
-    for sz in 16 32 128 256 512; do
-      sips -z "$sz" "$sz" "$BASE_PNG" --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
-      sz2=$((sz * 2))
-      sips -z "$sz2" "$sz2" "$BASE_PNG" --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
-    done
-    iconutil -c icns "$ICONSET" -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns" || true
-  fi
+BASE_PNG="$BUILD_DIR/icon.svg.png"
+rm -f "$BASE_PNG"
+qlmanage -t -s 1024 -o "$BUILD_DIR" "$ROOT/desktop/icon.svg" >/dev/null
+if [[ ! -s "$BASE_PNG" ]]; then
+  echo "Quick Look could not render the preview icon." >&2
+  exit 1
 fi
+for sz in 16 32 128 256 512; do
+  sips -z "$sz" "$sz" "$BASE_PNG" --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+  sz2=$((sz * 2))
+  sips -z "$sz2" "$sz2" "$BASE_PNG" --out "$ICONSET/icon_${sz}x${sz}@2x.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 
 test -s "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
 cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
@@ -86,7 +89,7 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <key>CFBundleShortVersionString</key>
   <string>${VERSION}</string>
   <key>CFBundleVersion</key>
-  <string>17</string>
+  <string>18</string>
   <key>LSMinimumSystemVersion</key>
   <string>12.0</string>
   <key>NSLocalNetworkUsageDescription</key>
@@ -99,6 +102,7 @@ EOF
 
 if command -v codesign >/dev/null 2>&1; then
   codesign --force --deep --sign - "$APP_BUNDLE"
+  codesign --verify --deep --strict "$APP_BUNDLE"
 fi
 
 if command -v ditto >/dev/null 2>&1; then

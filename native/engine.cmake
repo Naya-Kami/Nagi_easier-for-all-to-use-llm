@@ -8,8 +8,9 @@ function(nagi_patch_source target source output pattern replacement)
   file(READ "${source}" original)
   string(REPLACE "${pattern}" "${replacement}" patched "${original}")
   if(patched STREQUAL original)
-    message(WARNING "Unknown ${source}. Check ${output} customization.")
-    return()
+    # Subsequent patches read the generated copy. Never reuse one left
+    # behind by a build against another engine revision.
+    message(FATAL_ERROR "Cannot patch ${source} for ${output}. Restore the pinned sources with fetch-engines.sh.")
   endif()
   set(generated "${CMAKE_CURRENT_BINARY_DIR}/${output}")
   file(CONFIGURE OUTPUT "${generated}" CONTENT "${patched}" @ONLY)
@@ -50,6 +51,9 @@ string(REPLACE "    ggml_aligned_free(buffer->context, buffer->size);"
   "    nagi_resident::unpin(buffer->context);\n    ggml_aligned_free(buffer->context, buffer->size);" backend "${backend}")
 string(REPLACE "    return ggml_backend_buffer_init(buft, ggml_backend_cpu_buffer_i, data, size);"
   "    nagi_resident::pin(data, size);\n    return ggml_backend_buffer_init(buft, ggml_backend_cpu_buffer_i, data, size);" backend "${backend}")
+if(NOT backend MATCHES "nagi_resident::pin" OR NOT backend MATCHES "nagi_resident::unpin")
+  message(FATAL_ERROR "Cannot apply memory residency hooks to ${backend_src}. Restore the pinned sources with fetch-engines.sh.")
+endif()
 file(CONFIGURE OUTPUT "${backend_copy}" CONTENT "${backend}" @ONLY)
 
 if(GGML_AVAILABLE_BACKENDS STREQUAL "ggml-cpu")

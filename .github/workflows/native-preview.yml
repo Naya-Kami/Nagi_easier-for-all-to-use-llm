@@ -1,0 +1,58 @@
+name: Build preview inference engines
+on:
+  push:
+    branches: [build/distributed-preview-1-workers]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows, engine: llama, gpu: 'ON'}
+          - {os: windows, engine: sd, gpu: 'ON'}
+          - {os: x86_64, engine: llama, gpu: 'ON'}
+          - {os: x86_64, engine: sd, gpu: 'ON'}
+          - {os: x86_64, engine: sd, gpu: 'OFF'}
+          - {os: x86, engine: llama, gpu: 'OFF'}
+          - {os: armeabi-v7a, engine: llama, gpu: 'OFF'}
+    env:
+      ENGINES: ${{ github.workspace }}/build/engines
+      ENGINE: ${{ matrix.engine }}
+      ABI: ${{ matrix.os }}
+      GPU: ${{ matrix.gpu }}
+      CMAKE_BUILD_PARALLEL_LEVEL: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ninja-build libvulkan-dev glslc spirv-headers g++-mingw-w64-x86-64-posix
+          if [[ "$ABI" != windows ]]; then
+            sdkmanager "ndk;27.2.12479018"
+          fi
+          ./fetch-engines.sh
+      - name: Compile and link
+        run: |
+          mkdir -p dist
+          args=(-DNAGI_VULKAN="$GPU" -DENGINE="$ENGINE" -DENGINES="$ENGINES" -DCMAKE_BUILD_TYPE=Release)
+          if [[ "$ABI" == windows ]]; then
+            cmake -S desktop/native -B out -G Ninja "${args[@]}" -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc-posix -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres
+            ninja -C out -j3 nagi-$ENGINE
+            x86_64-w64-mingw32-strip -o dist/nagi-$ENGINE.exe out/nagi-$ENGINE.exe
+          else
+            ndk="$ANDROID_HOME/ndk/27.2.12479018"
+            cmake -S native -B out -G Ninja "${args[@]}" -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-28 -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON
+            ninja -C out -j3 nagi_$ENGINE
+            for f in out/libnagi*.so; do "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" -o "dist/$(basename "$f")" "$f"; done
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}-${{ matrix.engine }}-${{ matrix.gpu }}
+          path: dist/*
+          if-no-files-found: error

@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '670ecceae59c0f92b6218046a7c0be4953f4375b'
+          ref: '963d0f30ebe696a5e7d0e51816f909c72e740ab8'
           persist-credentials: false
       - run: command -v ninja || brew install ninja
       - run: ./desktop/build-macos.sh

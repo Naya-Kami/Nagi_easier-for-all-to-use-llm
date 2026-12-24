@@ -17,7 +17,9 @@ jobs:
       matrix:
         include:
           - {os: windows, engine: llama, gpu: 'ON'}
+          - {os: windows, engine: llama, gpu: 'OFF'}
           - {os: windows, engine: sd, gpu: 'ON'}
+          - {os: windows, engine: sd, gpu: 'OFF'}
           - {os: arm64-v8a, engine: llama, gpu: 'OFF'}
           - {os: arm64-v8a, engine: llama, gpu: 'ON'}
           - {os: arm64-v8a, engine: sd, gpu: 'OFF'}
@@ -38,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: '670ecceae59c0f92b6218046a7c0be4953f4375b'
+          ref: '963d0f30ebe696a5e7d0e51816f909c72e740ab8'
           persist-credentials: false
       - name: Install build dependencies
         run: |

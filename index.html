@@ -716,61 +716,61 @@ cd Nagi-1.5.8.2-macos-source
       </section>
 
       <section id="preview" class="sectionCard" aria-labelledby="previewTitle">
-        <h2 id="previewTitle"><img src="assets/preview-icon.svg" alt="" width="36" height="36" style="vertical-align:middle"> Nagi 試験版 1（修正版）　｜　Wi-Fi・Tailscale 分散処理</h2>
+        <h2 id="previewTitle"><img src="assets/preview-icon.svg" alt="" width="36" height="36" style="vertical-align:middle"> Nagi 試験版 1（build 19）　｜　Wi-Fi・Tailscale 分散処理</h2>
         <p class="previewNotice"><strong>試験版です。動作の安定性および正常な動作は保証できません。</strong><br>実機での動作は未確認です。通常版とは別に保存し、大切なデータは事前にバックアップしてください。</p>
         <p class="desc">対応する計算を複数端末のCPUとGPUで分担します。各端末の処理速度、空きメモリ、通信速度に応じて自動で割り振ります。モデルや回線によっては単体より遅くなることがあります。</p>
-        <p class="desc">修正版では、端末間の共有が途切れたときの表示と、デスクトップ版での送信・停止処理を修正しました。参加する全端末で更新してください。<a href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/670ecceae59c0f92b6218046a7c0be4953f4375b">この試験版のソースコード</a></p>
+        <p class="desc">build 19 では、6桁PIN接続・常時接続と双方向の端末情報表示・役割切替に加え、起動画面の接続ステータスボタン・チャット画面上部のライブ接続バー・設定画面のステータスバッジ・接続済み端末の優先表示など、接続状態が一目で分かるように改善しました。参加する全端末で更新してください。<a href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/963d0f30ebe696a5e7d0e51816f909c72e740ab8">この試験版のソースコード</a></p>
         <div class="previewGrid">
           <article id="preview-windows">
             <h3>Windows</h3>
             <p class="desc">Windows 10 / 11 x64・AVX2対応CPU。ZIP全体を別のフォルダーに展開し、Nagi 試験版.exe を開きます。本体と推論エンジンの全5本は試験版専用の自己署名です。Windowsで発行元の警告が出る場合があります。履歴や設定は同梱の data フォルダーに保存されます。</p>
             <div class="actions">
-              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1bfa863d22b4a360e8d59c9e08b88876d7096369/downloads/preview/distributed-1/windows/Nagi-1.5.8.2-distributed-preview1-windows-x86_64.zip" download="Nagi-1.5.8.2-distributed-preview1-windows-x86_64.zip" title="Nagi-1.5.8.2-distributed-preview1-windows-x86_64.zip"><span class="dlMain">Windows 試験版</span><span class="dlMeta">ZIP · 59.3 MiB</span></a>
+              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/c52466dc4cf6ffb71f5b4346d73cd240b1fbf296/downloads/preview/distributed-1/windows/Nagi-1.5.8.2-distributed-preview1-windows-x86_64.zip" download="Nagi-1.5.8.2-distributed-preview1-windows-x86_64.zip" title="Nagi-1.5.8.2-distributed-preview1-windows-x86_64.zip"><span class="dlMain">Windows 試験版</span><span class="dlMeta">ZIP · 59.4 MiB</span></a>
             </div>
           </article>
           <article id="preview-android">
             <h3>Android</h3>
-            <p class="desc">Android 9以降。通常版と併用できる試験版専用の署名済みAPKです。4B版は64ビット専用、Lite版は32ビットでもチャットが使えます。</p>
+            <p class="desc">Android 9以降。通常版と併用できる試験版専用の署名済みAPKです。4B版は64ビット専用、Lite版は32ビットでもチャットが使えます。build 18 から更新する場合は署名鍵の統一に伴い、旧試験版を一度アンインストールしてから入れてください（通常版には影響しません）。</p>
             <div class="actions">
-              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1bfa863d22b4a360e8d59c9e08b88876d7096369/downloads/preview/distributed-1/android/Nagi-4B-1.5.8.2-distributed-preview1.apk" download="Nagi-4B-1.5.8.2-distributed-preview1.apk" title="Nagi-4B-1.5.8.2-distributed-preview1.apk"><span class="dlMain">Android 4B 試験版</span><span class="dlMeta">APK · 93.1 MiB</span></a>
-              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1bfa863d22b4a360e8d59c9e08b88876d7096369/downloads/preview/distributed-1/android/Nagi-Lite-1.5.8.2-distributed-preview1.apk" download="Nagi-Lite-1.5.8.2-distributed-preview1.apk" title="Nagi-Lite-1.5.8.2-distributed-preview1.apk"><span class="dlMain">Android Lite 試験版</span><span class="dlMeta">APK · 98.3 MiB</span></a>
+              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/c52466dc4cf6ffb71f5b4346d73cd240b1fbf296/downloads/preview/distributed-1/android/Nagi-4B-1.5.8.2-distributed-preview1.apk" download="Nagi-4B-1.5.8.2-distributed-preview1.apk" title="Nagi-4B-1.5.8.2-distributed-preview1.apk"><span class="dlMain">Android 4B 試験版</span><span class="dlMeta">APK · 93.3 MiB</span></a>
+              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/c52466dc4cf6ffb71f5b4346d73cd240b1fbf296/downloads/preview/distributed-1/android/Nagi-Lite-1.5.8.2-distributed-preview1.apk" download="Nagi-Lite-1.5.8.2-distributed-preview1.apk" title="Nagi-Lite-1.5.8.2-distributed-preview1.apk"><span class="dlMain">Android Lite 試験版</span><span class="dlMeta">APK · 98.6 MiB</span></a>
             </div>
           </article>
           <article id="preview-macos">
             <h3>macOS</h3>
             <p class="desc">お使いのMacのチップに合うZIPを展開し、Nagi 試験版.app を開きます。Appleの公証は受けていません。</p>
             <div class="actions">
-              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1bfa863d22b4a360e8d59c9e08b88876d7096369/downloads/preview/distributed-1/macos/Nagi-1.5.8.2-distributed-preview1-macos-arm64.zip" download="Nagi-1.5.8.2-distributed-preview1-macos-arm64.zip" title="Nagi-1.5.8.2-distributed-preview1-macos-arm64.zip"><span class="dlMain">Apple Silicon 試験版</span><span class="dlMeta">ZIP · 21.4 MiB</span></a>
-              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1bfa863d22b4a360e8d59c9e08b88876d7096369/downloads/preview/distributed-1/macos/Nagi-1.5.8.2-distributed-preview1-macos-x86_64.zip" download="Nagi-1.5.8.2-distributed-preview1-macos-x86_64.zip" title="Nagi-1.5.8.2-distributed-preview1-macos-x86_64.zip"><span class="dlMain">Intel Mac 試験版</span><span class="dlMeta">ZIP · 22.5 MiB</span></a>
+              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/c52466dc4cf6ffb71f5b4346d73cd240b1fbf296/downloads/preview/distributed-1/macos/Nagi-1.5.8.2-distributed-preview1-macos-arm64.zip" download="Nagi-1.5.8.2-distributed-preview1-macos-arm64.zip" title="Nagi-1.5.8.2-distributed-preview1-macos-arm64.zip"><span class="dlMain">Apple Silicon 試験版</span><span class="dlMeta">ZIP · 21.2 MiB</span></a>
+              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/c52466dc4cf6ffb71f5b4346d73cd240b1fbf296/downloads/preview/distributed-1/macos/Nagi-1.5.8.2-distributed-preview1-macos-x86_64.zip" download="Nagi-1.5.8.2-distributed-preview1-macos-x86_64.zip" title="Nagi-1.5.8.2-distributed-preview1-macos-x86_64.zip"><span class="dlMain">Intel Mac 試験版</span><span class="dlMeta">ZIP · 22.6 MiB</span></a>
             </div>
           </article>
           <article id="preview-linux">
             <h3>Linux</h3>
             <p class="desc">x86_64・AVX2対応CPU。glibc 2.39以上、GLIBCXX_3.4.32対応のlibstdc++が必要です。展開後に ./nagi を起動します。アプリ一覧の「Nagi 試験版」を登録・更新するには ./install-desktop.sh を実行してください。</p>
             <div class="actions">
-              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/1bfa863d22b4a360e8d59c9e08b88876d7096369/downloads/preview/distributed-1/linux/Nagi-1.5.8.2-distributed-preview1-linux-x86_64.tar.gz" download="Nagi-1.5.8.2-distributed-preview1-linux-x86_64.tar.gz" title="Nagi-1.5.8.2-distributed-preview1-linux-x86_64.tar.gz"><span class="dlMain">Linux 試験版</span><span class="dlMeta">tar.gz · 58.7 MiB</span></a>
+              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/c52466dc4cf6ffb71f5b4346d73cd240b1fbf296/downloads/preview/distributed-1/linux/Nagi-1.5.8.2-distributed-preview1-linux-x86_64.tar.gz" download="Nagi-1.5.8.2-distributed-preview1-linux-x86_64.tar.gz" title="Nagi-1.5.8.2-distributed-preview1-linux-x86_64.tar.gz"><span class="dlMain">Linux 試験版</span><span class="dlMeta">tar.gz · 56.3 MiB</span></a>
             </div>
           </article>
         </div>
         <details>
           <summary>試験版の接続方法と注意点</summary>
           <ol>
-            <li>信頼する端末すべてにこの試験版を入れ、生成する端末にモデルを登録します。</li>
+            <li>信頼する端末すべてにこの試験版を入れ、ホスト側（生成する端末）にモデルを登録します。</li>
             <li>同じLANにつなぐか、各端末でTailscale公式アプリを同じネットワークに接続します。ルーターのポート開放は不要です。</li>
-            <li>提供側の「生成設定」→「Wi-Fi・Tailscale」でネットワークを選び、生成側のIPだけを許可して共有を開始します。</li>
-            <li>生成側で提供側のコードを追加します。通信は暗号化されますが、提供側はモデルの重みや入力由来の中間データを読めます。コードは公開せず、使い終えたら共有を停止してください。</li>
+            <li>提供側で起動画面の接続ステータスボタン（または「生成設定」→「Wi-Fi・Tailscale」）を開き、「リソース提供側」を選んで「提供を開始」するとIPアドレスと6桁のPINが表示されます。</li>
+            <li>ホスト側で「ホスト側」を選び、LAN検索結果またはIPアドレスと6桁PINで接続します。接続状態は起動画面・チャット上部バー・設定画面からいつでも確認できます。通信は暗号化されますが、提供側はモデルの重みや入力由来の中間データを読めます。PINは公開せず、使い終えたら提供を停止してください。</li>
           </ol>
         </details>
         <details>
           <summary>試験版のSHA-256とWindows・Androidの署名を確認する</summary>
-          <p class="desc">Windows試験版の自己署名証明書（SHA-256）<br><code style="overflow-wrap:anywhere">49e1a94193eec0e97b69ddd1c1c9135a3598826a5debdca065a79bcb5822524a</code><br>Android試験版の署名証明書（4B・Lite共通）<br><code style="overflow-wrap:anywhere;white-space:normal">3b96f27d243e8e2031ca80af38636ab9073e768fa25d16506d23db9f2007affa</code></p>
+          <p class="desc">Windows試験版の自己署名証明書（SHA-256）<br><code style="overflow-wrap:anywhere">fe4862c2ccd99499f1d44599733d452b4fccb2ddda0eca96f5ba46a83b5738fb</code><br>Android試験版の署名証明書（4B・Lite共通）<br><code style="overflow-wrap:anywhere;white-space:normal">64810e216b31fe843d5814415c82bdab4a3689009b2b3316a1727ce997f13189</code></p>
           <table class="hashTable" aria-label="試験版のファイル別SHA-256"><tbody>
-            <tr><td class="hashFile">Nagi-1.5.8.2-distributed-preview1-windows-x86_64.zip</td><td class="hashVal">0fb37a0d1ab2783a965351a16b9195268f391ce773eb523567b0f891580b0c86</td><td><button class="copyBtn" data-copy="0fb37a0d1ab2783a965351a16b9195268f391ce773eb523567b0f891580b0c86" aria-label="Windows 試験版のSHA-256をコピー">コピー</button></td></tr>
-            <tr><td class="hashFile">Nagi-4B-1.5.8.2-distributed-preview1.apk</td><td class="hashVal">0ffab4695d32cdaddfa72fa46f1dceaef9c3828b95a0d0b26ccfdfb4d00cf66d</td><td><button class="copyBtn" data-copy="0ffab4695d32cdaddfa72fa46f1dceaef9c3828b95a0d0b26ccfdfb4d00cf66d" aria-label="Android 4B 試験版のSHA-256をコピー">コピー</button></td></tr>
-            <tr><td class="hashFile">Nagi-Lite-1.5.8.2-distributed-preview1.apk</td><td class="hashVal">d24cefa7853ecfbd6143e49fa4497104dfb970360f3842662d8ea0dae644ebf1</td><td><button class="copyBtn" data-copy="d24cefa7853ecfbd6143e49fa4497104dfb970360f3842662d8ea0dae644ebf1" aria-label="Android Lite 試験版のSHA-256をコピー">コピー</button></td></tr>
-            <tr><td class="hashFile">Nagi-1.5.8.2-distributed-preview1-macos-arm64.zip</td><td class="hashVal">1f9127623e6aaaacebc3d4d5603c076e6a867c3afbb90d1050c3d5226ed599d2</td><td><button class="copyBtn" data-copy="1f9127623e6aaaacebc3d4d5603c076e6a867c3afbb90d1050c3d5226ed599d2" aria-label="Apple Silicon 試験版のSHA-256をコピー">コピー</button></td></tr>
-            <tr><td class="hashFile">Nagi-1.5.8.2-distributed-preview1-macos-x86_64.zip</td><td class="hashVal">70b6638bc8f5e58e0fcb8a79435550c25fe09687ccb3050a12da1d94fa94c44c</td><td><button class="copyBtn" data-copy="70b6638bc8f5e58e0fcb8a79435550c25fe09687ccb3050a12da1d94fa94c44c" aria-label="Intel Mac 試験版のSHA-256をコピー">コピー</button></td></tr>
-            <tr><td class="hashFile">Nagi-1.5.8.2-distributed-preview1-linux-x86_64.tar.gz</td><td class="hashVal">5df47c776632b32d6e243d1230e71a2c6eb66b830b99edbbdf8515d096eecd3a</td><td><button class="copyBtn" data-copy="5df47c776632b32d6e243d1230e71a2c6eb66b830b99edbbdf8515d096eecd3a" aria-label="Linux 試験版のSHA-256をコピー">コピー</button></td></tr>
+            <tr><td class="hashFile">Nagi-1.5.8.2-distributed-preview1-windows-x86_64.zip</td><td class="hashVal">06b10b115a05fa812aaeefed6f3eafce3496de318e721d55c618b8c6d9754804</td><td><button class="copyBtn" data-copy="06b10b115a05fa812aaeefed6f3eafce3496de318e721d55c618b8c6d9754804" aria-label="Windows 試験版のSHA-256をコピー">コピー</button></td></tr>
+            <tr><td class="hashFile">Nagi-4B-1.5.8.2-distributed-preview1.apk</td><td class="hashVal">e8b3b47f51e919f1534594191b5bf595cab6c11e6473e681826f8d07b18d40ab</td><td><button class="copyBtn" data-copy="e8b3b47f51e919f1534594191b5bf595cab6c11e6473e681826f8d07b18d40ab" aria-label="Android 4B 試験版のSHA-256をコピー">コピー</button></td></tr>
+            <tr><td class="hashFile">Nagi-Lite-1.5.8.2-distributed-preview1.apk</td><td class="hashVal">e83e5b322509078ecbe157a5fba990daddfdb7aec3f66995346eb88f6074adba</td><td><button class="copyBtn" data-copy="e83e5b322509078ecbe157a5fba990daddfdb7aec3f66995346eb88f6074adba" aria-label="Android Lite 試験版のSHA-256をコピー">コピー</button></td></tr>
+            <tr><td class="hashFile">Nagi-1.5.8.2-distributed-preview1-macos-arm64.zip</td><td class="hashVal">53dd3e87bb352b1095ed50d000116966f9dbab96c7b52d489c8215d166c0a121</td><td><button class="copyBtn" data-copy="53dd3e87bb352b1095ed50d000116966f9dbab96c7b52d489c8215d166c0a121" aria-label="Apple Silicon 試験版のSHA-256をコピー">コピー</button></td></tr>
+            <tr><td class="hashFile">Nagi-1.5.8.2-distributed-preview1-macos-x86_64.zip</td><td class="hashVal">080a54951f4a083f3fc110222f48050f251080fd265b309a703896280e39912b</td><td><button class="copyBtn" data-copy="080a54951f4a083f3fc110222f48050f251080fd265b309a703896280e39912b" aria-label="Intel Mac 試験版のSHA-256をコピー">コピー</button></td></tr>
+            <tr><td class="hashFile">Nagi-1.5.8.2-distributed-preview1-linux-x86_64.tar.gz</td><td class="hashVal">ad99f593f7dd86f5059735df44eca24399a6f532e95333a1f06cca9795402000</td><td><button class="copyBtn" data-copy="ad99f593f7dd86f5059735df44eca24399a6f532e95333a1f06cca9795402000" aria-label="Linux 試験版のSHA-256をコピー">コピー</button></td></tr>
           </tbody></table>
         </details>
       </section>

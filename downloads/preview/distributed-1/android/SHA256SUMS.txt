@@ -1,2 +1,2 @@
-0ffab4695d32cdaddfa72fa46f1dceaef9c3828b95a0d0b26ccfdfb4d00cf66d  Nagi-4B-1.5.8.2-distributed-preview1.apk
-d24cefa7853ecfbd6143e49fa4497104dfb970360f3842662d8ea0dae644ebf1  Nagi-Lite-1.5.8.2-distributed-preview1.apk
+e8b3b47f51e919f1534594191b5bf595cab6c11e6473e681826f8d07b18d40ab  Nagi-4B-1.5.8.2-distributed-preview1.apk
+e83e5b322509078ecbe157a5fba990daddfdb7aec3f66995346eb88f6074adba  Nagi-Lite-1.5.8.2-distributed-preview1.apk

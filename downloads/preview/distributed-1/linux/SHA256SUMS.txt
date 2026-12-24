@@ -1,1 +1,1 @@
-5df47c776632b32d6e243d1230e71a2c6eb66b830b99edbbdf8515d096eecd3a  Nagi-1.5.8.2-distributed-preview1-linux-x86_64.tar.gz
+ad99f593f7dd86f5059735df44eca24399a6f532e95333a1f06cca9795402000  Nagi-1.5.8.2-distributed-preview1-linux-x86_64.tar.gz

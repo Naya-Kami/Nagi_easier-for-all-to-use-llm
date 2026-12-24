@@ -5,6 +5,9 @@ let wifiPeerList = [];
 let wifiProviderStatus = null;
 let wifiPanelVersion = 0;
 let wifiBgTimer;
+let wifiLastSyncAt = 0;
+let wifiSyncedOnce = false;
+let wifiLastKey = '';
 let stopWifiRefresh = () => {};
 
 function wifiErrorMessage(value, command) {
@@ -39,64 +42,241 @@ function parseWifiJson(raw, fallback) {
   catch (_) { return fallback; }
 }
 
+function formatWifiClock(ts) {
+  if (!ts) return '';
+  const d = new Date(ts);
+  const pad = n => String(n).padStart(2, '0');
+  return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+}
+
+function wifiPeerName(peer) {
+  if (!peer) return '提供側端末';
+  const info = peer.info || {};
+  return (info.name && info.name.trim()) || peer.ip || (peer.host || '').replace(/^ts:/, '') || '提供側端末';
+}
+
+function wifiHostPeerName(st) {
+  if (!st) return 'ホスト端末';
+  const name = st.peer && st.peer.name && st.peer.name.trim();
+  return name || st.peerIp || 'ホスト端末';
+}
+
 function wifiPeerCounts() {
-  let connected = 0, reconnecting = 0, computing = 0;
+  let connected = 0, reconnecting = 0, disconnected = 0, computing = 0;
+  const connectedPeers = [];
   for (const p of wifiPeerList) {
     if (p.state === 'connected') {
       connected++;
+      connectedPeers.push(p);
       if (p.computing) computing++;
-    } else if (p.state === 'reconnecting') reconnecting++;
+    } else if (p.state === 'reconnecting') {
+      reconnecting++;
+    } else {
+      disconnected++;
+    }
   }
-  return { total: wifiPeerList.length, connected, reconnecting, computing };
+  return { total: wifiPeerList.length, connected, reconnecting, disconnected, computing, connectedPeers };
+}
+
+function wifiSummary() {
+  if (wifiProviderStatus && wifiProviderStatus.active) {
+    const hostName = wifiHostPeerName(wifiProviderStatus);
+    const peerIp = wifiProviderStatus.peerIp || '';
+    if (wifiProviderStatus.computing) {
+      return {
+        state: 'computing',
+        active: true,
+        role: 'provider',
+        homeText: '計算協力中 · ' + hostName,
+        headerText: '提供側 · 計算協力中（' + hostName + '）',
+        settingsText: '計算中 · ' + hostName,
+        stripTitle: '計算を実行中',
+        stripDetail: hostName + (peerIp && peerIp !== hostName ? '（' + peerIp + '）' : ''),
+      };
+    }
+    if (wifiProviderStatus.connected) {
+      return {
+        state: 'connected',
+        active: true,
+        role: 'provider',
+        homeText: '接続中 · ホスト（' + hostName + '）',
+        headerText: '提供側 · 接続中（' + hostName + '）',
+        settingsText: '接続中 · ' + hostName,
+        stripTitle: 'ホスト接続中',
+        stripDetail: hostName + (peerIp && peerIp !== hostName ? '（' + peerIp + '）' : ''),
+      };
+    }
+    return {
+      state: 'waiting',
+      active: true,
+      role: 'provider',
+      homeText: '提供待機中 · 未接続',
+      headerText: '提供待機中（未接続）',
+      settingsText: '未接続（待機中）',
+      stripTitle: '提供待機中（未接続）',
+      stripDetail: 'ホスト側でPINを入力すると接続します',
+    };
+  }
+
+  const c = wifiPeerCounts();
+  if (c.total > 0) {
+    const first = c.connectedPeers[0];
+    const firstName = first ? wifiPeerName(first) : '';
+    const rtt = first && Number.isFinite(Number(first.rttMs)) ? ' · ' + first.rttMs + ' ms' : '';
+    if (c.computing > 0) {
+      const target = c.connected === 1 ? firstName : c.computing + '/' + c.connected + '台';
+      return {
+        state: 'computing',
+        active: true,
+        role: 'host',
+        homeText: '分散計算中 · ' + target,
+        headerText: '分散計算中（' + target + '）',
+        settingsText: '計算中 · ' + target,
+        stripTitle: '分散計算中',
+        stripDetail: c.connected === 1 ? firstName + rtt : c.computing + '/' + c.connected + '台が処理中',
+      };
+    }
+    if (c.connected > 0) {
+      const partial = c.reconnecting > 0 || c.disconnected > 0;
+      if (partial) {
+        return {
+          state: 'reconnecting',
+          active: true,
+          role: 'host',
+          homeText: '接続中 ' + c.connected + '/' + c.total + '台（一部切断）',
+          headerText: '接続中 ' + c.connected + '/' + c.total + '台（一部切断）',
+          settingsText: '一部切断 ' + c.connected + '/' + c.total + '台',
+          stripTitle: '一部切断（' + c.connected + '/' + c.total + '台接続中）',
+          stripDetail: '切断された端末を確認してください',
+        };
+      }
+      const target = c.connected === 1 ? firstName : '提供側 ' + c.connected + '台';
+      return {
+        state: 'connected',
+        active: true,
+        role: 'host',
+        homeText: '接続中 · ' + target + (c.connected === 1 ? rtt : ''),
+        headerText: '接続中 · ' + target,
+        settingsText: '接続中 · ' + target,
+        stripTitle: c.connected === 1 ? '接続中' : '接続中（' + c.connected + '台）',
+        stripDetail: c.connected === 1 ? firstName + rtt : firstName + ' ほか' + (c.connected - 1) + '台',
+      };
+    }
+    if (c.reconnecting > 0) {
+      return {
+        state: 'reconnecting',
+        active: true,
+        role: 'host',
+        homeText: '再接続中…（応答待ち）',
+        headerText: 'ホスト · 再接続中…',
+        settingsText: '再接続中…',
+        stripTitle: '再接続中…',
+        stripDetail: '提供側との通信回復を待っています',
+      };
+    }
+    return {
+      state: 'disconnected',
+      active: true,
+      role: 'host',
+      homeText: '切断 · 接続が切れました',
+      headerText: 'ホスト · 切断',
+      settingsText: '切断',
+      stripTitle: '接続が切れました',
+      stripDetail: 'この端末のみで動作中 · 再接続してください',
+    };
+  }
+
+  return {
+    state: 'off',
+    active: false,
+    role: 'off',
+    homeText: '分散オフ · この端末で生成',
+    headerText: '',
+    settingsText: 'オフ',
+    stripTitle: '',
+    stripDetail: '',
+  };
+}
+
+function wifiStateClass() {
+  return 'is-' + wifiSummary().state;
 }
 
 function wifiMode(fallback) {
-  if (wifiProviderStatus && wifiProviderStatus.active) {
-    if (wifiProviderStatus.computing) return '提供中・計算を実行中';
-    if (wifiProviderStatus.connected) return '提供中・ホスト接続中';
-    return '提供中・待機中';
-  }
-  const c = wifiPeerCounts();
-  if (c.total > 0) {
-    if (c.connected > 0) return 'ホスト · 接続中 ' + c.connected + '台';
-    if (c.reconnecting > 0) return 'ホスト · 再接続中…';
-    return 'ホスト · 切断あり';
-  }
-  return fallback;
+  const s = wifiSummary();
+  return s.active ? s.headerText : fallback;
 }
 
 function wifiLabels() {
+  const s = wifiSummary();
+  const stateCls = 'is-' + s.state;
+
   const label = $('wifiLabel');
   if (label) {
-    if (wifiProviderStatus && wifiProviderStatus.active) {
-      label.textContent = wifiProviderStatus.computing
-        ? '提供側 · 計算中'
-        : wifiProviderStatus.connected
-          ? '提供側 · ホスト接続中'
-          : '提供側 · 待機中';
-    } else {
-      const c = wifiPeerCounts();
-      if (c.total > 0) {
-        label.textContent = c.connected > 0
-          ? 'ホスト · 接続中 ' + c.connected + '台'
-          : c.reconnecting > 0
-            ? 'ホスト · 再接続中…'
-            : 'ホスト · 切断';
-      } else {
-        label.textContent = 'オフ';
-      }
+    label.textContent = s.settingsText;
+    label.className = 'wifiStatusTag ' + stateCls;
+  }
+
+  const homeLabel = $('wifiHome');
+  if (homeLabel) homeLabel.textContent = s.homeText;
+  const homeBtn = $('wifiHomeBtn');
+  if (homeBtn) {
+    homeBtn.className = 'wifiPill ' + stateCls;
+    homeBtn.setAttribute('aria-label', 'Wi-Fi・Tailscaleの接続状態: ' + s.homeText);
+  }
+
+  const strip = $('wifiStrip');
+  if (strip) {
+    strip.hidden = !s.active;
+    strip.className = 'wifiStrip ' + stateCls;
+    const stTitle = $('wifiStripTitle');
+    const stDetail = $('wifiStripDetail');
+    if (stTitle) stTitle.textContent = s.stripTitle;
+    if (stDetail) stDetail.textContent = s.stripDetail;
+    const actionEl = strip.querySelector('.wifiStripAction');
+    if (actionEl) {
+      actionEl.textContent = (s.state === 'connected' || s.state === 'computing') ? '詳細 ›' : '確認 ›';
+    }
+    strip.setAttribute('aria-label', 'Wi-Fi・Tailscaleの接続状態: ' + s.stripTitle + (s.stripDetail ? ' ' + s.stripDetail : ''));
+  }
+
+  if (state && !inMenu()) drawHeader();
+}
+
+function notifyWifiTransition() {
+  const s = wifiSummary();
+  const key = s.role + ':' + s.state + ':' +
+    (s.role === 'provider' ? wifiHostPeerName(wifiProviderStatus) : wifiPeerCounts().connected);
+  const prev = wifiLastKey;
+  wifiLastKey = key;
+  if (!wifiSyncedOnce) {
+    wifiSyncedOnce = true;
+    return;
+  }
+  if (!prev || prev === key || $('wifiPanel')) return;
+  const prevParts = prev.split(':');
+  const prevRole = prevParts[0];
+  const prevState = prevParts[1];
+  if (s.role === 'provider') {
+    if (prevState === 'waiting' && (s.state === 'connected' || s.state === 'computing')) {
+      toast(wifiHostPeerName(wifiProviderStatus) + ' と接続しました');
+    } else if ((prevState === 'connected' || prevState === 'computing') && s.state === 'waiting') {
+      toast('ホスト端末との接続が切れました');
+    }
+  } else if (s.role === 'host' && prevRole === 'host') {
+    if (prevState !== 'disconnected' && s.state === 'disconnected') {
+      toast('提供側との接続が切れました');
+    } else if ((prevState === 'reconnecting' || prevState === 'disconnected') && s.state === 'connected') {
+      toast('提供側に再接続しました');
     }
   }
-  const homeLabel = $('wifiHome');
-  if (homeLabel) homeLabel.textContent = wifiMode('この端末で生成');
-  if (state && !inMenu()) drawHeader();
 }
 
 function scheduleWifiBg() {
   clearTimeout(wifiBgTimer);
   if (document.hidden || $('wifiPanel')) return;
   const active = (wifiProviderStatus && wifiProviderStatus.active) || wifiPeerList.length > 0;
-  if (active) wifiBgTimer = setTimeout(() => syncWifiState(), 5000);
+  if (active) wifiBgTimer = setTimeout(() => syncWifiState(), 2500);
 }
 
 async function syncWifiState() {
@@ -109,10 +289,12 @@ async function syncWifiState() {
     if (!Array.isArray(wifiPeerList)) wifiPeerList = [];
     const st = parseWifiJson(statusRaw, null);
     wifiProviderStatus = st && st.active ? st : null;
+    wifiLastSyncAt = Date.now();
     if (wifiProviderStatus) wifiRole = 'provider';
     else if (wifiPeerList.length > 0) wifiRole = 'host';
     else if (wifiRole !== 'off') wifiRole = 'off';
     wifiLabels();
+    notifyWifiTransition();
   } catch (_) {
     // Keep existing badge text if a background poll fails transiently.
   } finally {
@@ -173,7 +355,8 @@ function appendGridRow(grid, label, value) {
   grid.appendChild(dd);
 }
 
-function setBanner(el, kind, title, detail) {
+function setBanner(el, kind, stateLabel, title, detail, meta) {
+  if (!el) return;
   el.className = 'wifiBanner is-' + kind;
   el.textContent = '';
   const dot = document.createElement('i');
@@ -181,46 +364,67 @@ function setBanner(el, kind, title, detail) {
   dot.setAttribute('aria-hidden', 'true');
   el.appendChild(dot);
   const box = document.createElement('div');
+  box.className = 'wifiBannerBody';
+  const top = document.createElement('div');
+  top.className = 'wifiBannerTop';
+  if (stateLabel) {
+    const tag = document.createElement('span');
+    tag.className = 'wifiBannerState';
+    tag.textContent = stateLabel;
+    top.appendChild(tag);
+  }
   const strong = document.createElement('strong');
   strong.textContent = title;
-  box.appendChild(strong);
+  top.appendChild(strong);
+  box.appendChild(top);
   if (detail) {
     const span = document.createElement('span');
+    span.className = 'wifiBannerDetail';
     span.textContent = detail;
     box.appendChild(span);
+  }
+  if (meta) {
+    const m = document.createElement('span');
+    m.className = 'wifiBannerMeta';
+    m.textContent = meta;
+    box.appendChild(m);
   }
   el.appendChild(box);
 }
 
 function showWifi() {
   clearTimeout(wifiBgTimer);
+  const fromSettings = mode === 'settings';
   const version = ++wifiPanelVersion;
   parkStudio();
   sheet('wifi', 'Wi-Fi・Tailscale', `
     <div id="wifiPanel" class="scroll">
       <div class="wifiRoles" role="group" aria-label="この端末の役割">
         <button type="button" data-wifi-role="off" aria-pressed="true">オフ</button>
-        <button type="button" data-wifi-role="host" aria-pressed="false">ホスト側</button>
-        <button type="button" data-wifi-role="provider" aria-pressed="false">リソース提供側</button>
+        <button type="button" data-wifi-role="host" aria-pressed="false"><i class="wifiRoleDot" id="wifiHostRoleDot" aria-hidden="true"></i>ホスト側</button>
+        <button type="button" data-wifi-role="provider" aria-pressed="false"><i class="wifiRoleDot" id="wifiProviderRoleDot" aria-hidden="true"></i>リソース提供側</button>
       </div>
 
-      <section id="wifiOffView" class="ramCard">
-        <h3>役割を選択してください</h3>
-        <div class="wifiRoleDesc">
-          <div>
-            <b>ホスト側（生成する端末）</b>
-            <p class="hint">他の端末のCPU・GPU・メモリを借りて会話や画像を生成します。</p>
+      <section id="wifiOffView">
+        <div id="wifiOffBanner" class="wifiBanner is-off" role="status"></div>
+        <section class="ramCard">
+          <h3>役割を選択してください</h3>
+          <div class="wifiRoleDesc">
+            <div>
+              <b>ホスト側（生成する端末）</b>
+              <p class="hint">他の端末のCPU・GPU・メモリを借りて会話や画像を生成します。</p>
+            </div>
+            <div>
+              <b>リソース提供側（計算を貸す端末）</b>
+              <p class="hint">6桁のPINを表示し、ホスト側からの計算リクエストを処理します。</p>
+            </div>
           </div>
-          <div>
-            <b>リソース提供側（計算を貸す端末）</b>
-            <p class="hint">6桁のPINを表示し、ホスト側からの計算リクエストを処理します。</p>
-          </div>
-        </div>
-        <p class="hint">通信は暗号化されますが、信頼できる端末同士だけで使ってください。オフのときはこの端末だけで生成します。</p>
+          <p class="hint">通信は暗号化されますが、信頼できる端末同士だけで使ってください。オフのときはこの端末だけで生成します。</p>
+        </section>
       </section>
 
       <section id="wifiHostView" hidden>
-        <div id="wifiHostBanner" class="wifiBanner is-waiting" role="status"></div>
+        <div id="wifiHostBanner" class="wifiBanner is-idle" role="status"></div>
 
         <div id="wifiPeerCards"></div>
 
@@ -233,7 +437,7 @@ function showWifi() {
           <p class="hint" id="wifiDiscoveryHint">検索中…</p>
         </section>
 
-        <section class="ramCard">
+        <section class="ramCard" id="wifiConnectCard">
           <h3>提供側に接続</h3>
           <p class="hint">提供側で「リソース提供側」→「提供を開始」を選ぶと、IPアドレスと6桁のPINが表示されます（最大4台）。</p>
           <label>相手のIPアドレス
@@ -250,38 +454,53 @@ function showWifi() {
       </section>
 
       <section id="wifiProviderView" hidden>
-        <div id="wifiProviderSetup" class="ramCard">
-          <h3>計算とメモリを提供</h3>
-          <label>共有するネットワーク<select id="wifiNetwork">
-            <option value="lan">Wi-Fi（LAN）</option>
-            <option value="ts">Tailscale</option>
-          </select></label>
-          <p class="hint" id="wifiNetworkHint"></p>
-          <label>この端末のIPアドレス<select id="wifiIp"></select></label>
-          <label>提供する機器<select id="wifiCompute">
-            <option value="auto">CPUと対応GPUを自動で使う</option>
-            <option value="cpu">CPUのみ</option>
-          </select></label>
-          <label>重み用のメモリ上限（RAMとGPUの合計）<select id="wifiLimit">
-            ${[64,128,256,512,1024,2048,4096,8192].map(n =>
-              '<option value="' + n + '"' + (n === 256 ? ' selected' : '') + '>' + n + ' MiB</option>').join('')}
-          </select></label>
-          <p class="hint">計算用の一時メモリは別に必要です。GPUが使えない場合はCPUで分担します。</p>
-          <details class="wifiAdvanced">
-            <summary>詳細設定（接続元IPを限定）</summary>
-            <label>許可するホストのIPアドレス（任意）
-              <input id="wifiAllow" type="text" maxlength="45" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="1台に限定する場合に入力">
-            </label>
-            <p class="hint">空欄にすると、このネットワーク経由で接続でき、6桁のPINを知るホスト端末が接続できます。</p>
-          </details>
-          <button type="button" class="primary" id="wifiStart" disabled>提供を開始</button>
+        <div id="wifiProviderSetup">
+          <div id="wifiProviderSetupBanner" class="wifiBanner is-idle" role="status"></div>
+          <section class="ramCard">
+            <h3>計算とメモリを提供</h3>
+            <label>共有するネットワーク<select id="wifiNetwork">
+              <option value="lan">Wi-Fi（LAN）</option>
+              <option value="ts">Tailscale</option>
+            </select></label>
+            <p class="hint" id="wifiNetworkHint"></p>
+            <label>この端末のIPアドレス<select id="wifiIp"></select></label>
+            <label>提供する機器<select id="wifiCompute">
+              <option value="auto">CPUと対応GPUを自動で使う</option>
+              <option value="cpu">CPUのみ</option>
+            </select></label>
+            <label>重み用のメモリ上限（RAMとGPUの合計）<select id="wifiLimit">
+              ${[64,128,256,512,1024,2048,4096,8192].map(n =>
+                '<option value="' + n + '"' + (n === 256 ? ' selected' : '') + '>' + n + ' MiB</option>').join('')}
+            </select></label>
+            <p class="hint">計算用の一時メモリは別に必要です。GPUが使えない場合はCPUで分担します。</p>
+            <details class="wifiAdvanced">
+              <summary>詳細設定（接続元IPを限定）</summary>
+              <label>許可するホストのIPアドレス（任意）
+                <input id="wifiAllow" type="text" maxlength="45" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="1台に限定する場合に入力">
+              </label>
+              <p class="hint">空欄にすると、このネットワーク経由で接続でき、6桁のPINを知るホスト端末が接続できます。</p>
+            </details>
+            <button type="button" class="primary" id="wifiStart" disabled>提供を開始</button>
+          </section>
         </div>
 
         <div id="wifiProviderLive" hidden>
           <div id="wifiProviderBanner" class="wifiBanner is-waiting" role="status"></div>
 
-          <section class="ramCard wifiPinCard">
-            <h3>接続情報（ホスト側に入力）</h3>
+          <section class="ramCard wifiDeviceCard is-connected" id="wifiHostCard" hidden>
+            <div class="wifiCardHead">
+              <div>
+                <h3 id="wifiHostName">ホスト端末</h3>
+                <span class="wifiIpBadge" id="wifiHostPeerIp"></span>
+              </div>
+              <span class="wifiBadge is-connected" id="wifiHostBadge">接続中</span>
+            </div>
+            <dl class="wifiDeviceGrid" id="wifiHostGrid"></dl>
+            <button type="button" class="line spaced" id="wifiKick">ホストを切断</button>
+          </section>
+
+          <section class="ramCard wifiPinCard" id="wifiPinCard">
+            <h3 id="wifiPinHeading">接続情報（ホスト側に入力）</h3>
             <p id="wifiAddress"></p>
             <div class="wifiPinBox">
               <span class="wifiPinLabel">6桁PIN</span>
@@ -295,18 +514,6 @@ function showWifi() {
             <p class="hint">提供中はこのアプリを開いておいてください。提供を停止するとPINは無効になります。</p>
           </section>
 
-          <section class="ramCard wifiDeviceCard" id="wifiHostCard" hidden>
-            <div class="wifiCardHead">
-              <div>
-                <h3 id="wifiHostName">ホスト端末</h3>
-                <span class="wifiIpBadge" id="wifiHostPeerIp"></span>
-              </div>
-              <span class="wifiBadge is-connected">接続中</span>
-            </div>
-            <dl class="wifiDeviceGrid" id="wifiHostGrid"></dl>
-            <button type="button" class="line spaced" id="wifiKick">ホストを切断</button>
-          </section>
-
           <section class="ramCard">
             <h3>リソース使用状況</h3>
             <progress class="wifiBar" id="wifiUsageBar" max="100" value="0"></progress>
@@ -315,17 +522,60 @@ function showWifi() {
           </section>
         </div>
       </section>
-    </div>`, false, 'cancel');
+    </div>`, false, fromSettings ? 'cancel' : '');
 
   const root = $('wifiPanel');
   const current = () => root === $('wifiPanel') && version === wifiPanelVersion;
   let timer, pending = false, revision = 0, discovering = false;
-  let endpoints = [], rendered = '', activeHost = '', activeCode = '';
+  let endpoints = [], discoveredItems = [], rendered = '', activeHost = '', activeCode = '';
   const selected = { lan: '', ts: '' };
   const network = () => $('wifiNetwork').value;
   const isTail = host => host.startsWith('ts:');
   const address = host => host.replace(/^ts:/, '');
   const describe = host => (isTail(host) ? 'Tailscale ' : 'LAN ') + address(host);
+
+  setBanner(
+    $('wifiOffBanner'),
+    'off',
+    '分散オフ',
+    '未接続（この端末のみで生成）',
+    '上の「ホスト側」または「リソース提供側」を選ぶと、別の端末と接続できます。',
+  );
+  setBanner(
+    $('wifiProviderSetupBanner'),
+    'idle',
+    '未接続',
+    '提供は停止中です',
+    '下の「提供を開始」を押すと、ホスト側に入力するIPアドレスと6桁のPINが表示されます。',
+  );
+
+  function updateRoleDots() {
+    const hostDot = $('wifiHostRoleDot');
+    const provDot = $('wifiProviderRoleDot');
+    if (hostDot) {
+      const c = wifiPeerCounts();
+      const cls = c.total === 0
+        ? ''
+        : c.computing > 0
+          ? 'is-computing'
+          : c.connected > 0
+            ? (c.reconnecting > 0 || c.disconnected > 0 ? 'is-reconnecting' : 'is-connected')
+            : c.reconnecting > 0
+              ? 'is-reconnecting'
+              : 'is-disconnected';
+      hostDot.className = 'wifiRoleDot' + (cls ? ' ' + cls : '');
+    }
+    if (provDot) {
+      const cls = !wifiProviderStatus
+        ? ''
+        : wifiProviderStatus.computing
+          ? 'is-computing'
+          : wifiProviderStatus.connected
+            ? 'is-connected'
+            : 'is-waiting';
+      provDot.className = 'wifiRoleDot' + (cls ? ' ' + cls : '');
+    }
+  }
 
   function updateRoleButtons() {
     root.querySelectorAll('[data-wifi-role]').forEach(btn => {
@@ -334,32 +584,135 @@ function showWifi() {
     $('wifiOffView').hidden = wifiRole !== 'off';
     $('wifiHostView').hidden = wifiRole !== 'host';
     $('wifiProviderView').hidden = wifiRole !== 'provider';
+    updateRoleDots();
+  }
+
+  function renderDiscoveryItems() {
+    const list = $('wifiDiscoveryList');
+    if (!list) return;
+    list.textContent = '';
+    for (const item of discoveredItems) {
+      const row = document.createElement('div');
+      row.className = 'wifiDiscoveryItem';
+      const info = document.createElement('div');
+      const b = document.createElement('b');
+      b.textContent = item.name || item.os || 'Nagi';
+      const small = document.createElement('small');
+      small.textContent = item.ip + (item.os ? ' · ' + item.os : '');
+      info.appendChild(b);
+      info.appendChild(small);
+      const already = wifiPeerList.find(p =>
+        (p.ip === item.ip || address(p.host || '') === item.ip) && p.state === 'connected');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'line wifiSmallBtn';
+      if (already) {
+        btn.textContent = '接続済み';
+        btn.disabled = true;
+      } else {
+        btn.textContent = '選択';
+        btn.onclick = () => {
+          $('wifiHostIp').value = item.ip || '';
+          $('wifiPinInput').focus();
+        };
+      }
+      row.appendChild(info);
+      row.appendChild(btn);
+      list.appendChild(row);
+    }
   }
 
   function renderPeers(raw) {
     if (!current()) return;
     const list = parseWifiJson(raw, []);
     wifiPeerList = Array.isArray(list) ? list : [];
+    wifiLastSyncAt = Date.now();
     wifiLabels();
+    updateRoleDots();
     const counts = wifiPeerCounts();
-    if (counts.connected > 0) {
-      const detail = counts.computing > 0 ? '計算を実行中の端末 ' + counts.computing + '台' : '接続は維持されています';
-      setBanner($('wifiHostBanner'), counts.computing > 0 ? 'computing' : 'connected',
-        '提供側 ' + counts.connected + '台と接続中', detail);
+    const checked = formatWifiClock(wifiLastSyncAt);
+    const connectedNames = counts.connectedPeers.map(wifiPeerName);
+
+    if (counts.computing > 0) {
+      const summary = connectedNames.length ? connectedNames.join('・') : '提供側端末';
+      setBanner(
+        $('wifiHostBanner'),
+        'computing',
+        '計算中',
+        '提供側 ' + counts.connected + '台と接続中 · ' + counts.computing + '台で計算を実行中',
+        summary + ' がリアルタイムで計算を分担しています。',
+        checked ? '疎通確認 OK · 最終確認 ' + checked + '（2秒ごとに更新）' : '',
+      );
+    } else if (counts.connected > 0) {
+      const partial = counts.reconnecting > 0 || counts.disconnected > 0;
+      if (partial) {
+        const parts = ['接続中 ' + counts.connected + '台'];
+        if (counts.reconnecting > 0) parts.push('再接続中 ' + counts.reconnecting + '台');
+        if (counts.disconnected > 0) parts.push('切断 ' + counts.disconnected + '台');
+        setBanner(
+          $('wifiHostBanner'),
+          'reconnecting',
+          '一部切断',
+          '提供側 ' + counts.connected + '台と接続中（全' + counts.total + '台中）',
+          parts.join(' / ') + '。切断された端末は下のカードから再接続または削除できます。',
+          checked ? '最終確認 ' + checked + '（2秒ごとに更新）' : '',
+        );
+      } else {
+        const first = counts.connectedPeers[0];
+        const title = counts.connected === 1
+          ? '提供側 1台と接続中 · ' + connectedNames[0]
+          : '提供側 ' + counts.connected + '台と接続中';
+        const detail = counts.connected === 1
+          ? '通信が確立されています（応答 ' + (first.rttMs || 0) + ' ms）。次の生成から自動で計算を分散します。'
+          : connectedNames.join('・') + ' と通信が確立されています。次の生成から自動で分散します。';
+        setBanner(
+          $('wifiHostBanner'),
+          'connected',
+          '接続中',
+          title,
+          detail,
+          checked ? '疎通確認 OK · 最終確認 ' + checked + '（2秒ごとに更新）' : '',
+        );
+      }
     } else if (counts.reconnecting > 0) {
-      setBanner($('wifiHostBanner'), 'reconnecting', '提供側と再接続中…', '通信の回復を待っています');
+      setBanner(
+        $('wifiHostBanner'),
+        'reconnecting',
+        '再接続中',
+        '提供側と再接続中…',
+        '通信が一時的に途切れました。自動で復帰を試みています。',
+        checked ? '最終確認 ' + checked : '',
+      );
     } else if (counts.total > 0) {
-      setBanner($('wifiHostBanner'), 'disconnected', '提供側との接続が切れました', '切断して再度PINで接続してください');
+      setBanner(
+        $('wifiHostBanner'),
+        'disconnected',
+        '切断',
+        '提供側との接続が切れました',
+        '現在は分散オフ（この端末のみ）で動作します。下のカードから「再接続の準備」または「削除」を選んでください。',
+        checked ? '最終確認 ' + checked : '',
+      );
     } else {
-      setBanner($('wifiHostBanner'), 'waiting', '未接続', '下の検索結果またはIPアドレスと6桁PINで接続してください');
+      setBanner(
+        $('wifiHostBanner'),
+        'idle',
+        '未接続',
+        'まだ提供側と接続していません',
+        '下のLAN検索結果から選ぶか、相手のIPアドレスと6桁PINを入力して接続してください。',
+      );
     }
 
     const container = $('wifiPeerCards');
     container.textContent = '';
     for (const peer of wifiPeerList) {
       const info = peer.info || {};
+      const peerState = peer.state === 'connected'
+        ? (peer.computing ? 'computing' : 'connected')
+        : peer.state === 'reconnecting'
+          ? 'reconnecting'
+          : 'disconnected';
       const card = document.createElement('section');
-      card.className = 'ramCard wifiDeviceCard';
+      card.className = 'ramCard wifiDeviceCard is-' + peerState;
 
       const head = document.createElement('div');
       head.className = 'wifiCardHead';
@@ -374,14 +727,12 @@ function showWifi() {
       head.appendChild(titleBox);
 
       const badge = document.createElement('span');
+      badge.className = 'wifiBadge is-' + peerState;
       if (peer.state === 'connected') {
-        badge.className = 'wifiBadge ' + (peer.computing ? 'is-computing' : 'is-connected');
         badge.textContent = (peer.computing ? '計算中' : '接続中') + ' · ' + (peer.rttMs || 0) + ' ms';
       } else if (peer.state === 'reconnecting') {
-        badge.className = 'wifiBadge is-reconnecting';
         badge.textContent = '再接続中…';
       } else {
-        badge.className = 'wifiBadge is-disconnected';
         badge.textContent = '切断';
       }
       head.appendChild(badge);
@@ -402,24 +753,53 @@ function showWifi() {
         ' · 計算 ' + (peer.products || 0) + '回');
       card.appendChild(grid);
 
-      const rmBtn = document.createElement('button');
-      rmBtn.type = 'button';
-      rmBtn.className = 'line spaced';
-      rmBtn.textContent = '切断';
-      rmBtn.onclick = () => run(async () => {
-        renderPeers(await wifiRequest('remove ' + peer.host));
-      });
-      card.appendChild(rmBtn);
+      if (peer.state === 'disconnected') {
+        const actions = document.createElement('div');
+        actions.className = 'wifiActions spaced';
+        const retryBtn = document.createElement('button');
+        retryBtn.type = 'button';
+        retryBtn.className = 'line';
+        retryBtn.textContent = '再接続の準備';
+        retryBtn.onclick = () => {
+          $('wifiHostIp').value = peer.host || peer.ip || '';
+          $('wifiPinInput').value = '';
+          $('wifiConnectCard').scrollIntoView({ block: 'nearest' });
+          $('wifiPinInput').focus();
+          toast('IPを入力しました。提供側の6桁PINを入力してください');
+        };
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'line';
+        rmBtn.textContent = '削除';
+        rmBtn.onclick = () => run(async () => {
+          renderPeers(await wifiRequest('remove ' + peer.host));
+        });
+        actions.appendChild(retryBtn);
+        actions.appendChild(rmBtn);
+        card.appendChild(actions);
+      } else {
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'line spaced';
+        rmBtn.textContent = '切断';
+        rmBtn.onclick = () => run(async () => {
+          renderPeers(await wifiRequest('remove ' + peer.host));
+        });
+        card.appendChild(rmBtn);
+      }
       container.appendChild(card);
     }
     $('wifiClear').hidden = wifiPeerList.length === 0;
+    if (discoveredItems.length) renderDiscoveryItems();
   }
 
   function renderProviderStatus(raw) {
     if (!current()) return;
     const st = parseWifiJson(raw, null);
     wifiProviderStatus = st && st.active ? st : null;
+    wifiLastSyncAt = Date.now();
     wifiLabels();
+    updateRoleDots();
     const sharing = !!wifiProviderStatus;
     $('wifiProviderSetup').hidden = sharing;
     $('wifiProviderLive').hidden = !sharing;
@@ -440,12 +820,48 @@ function showWifi() {
     if (wifiProviderStatus.limit) $('wifiLimit').value = String(wifiProviderStatus.limit);
     $('wifiAllow').value = wifiProviderStatus.allowed || '';
 
-    if (wifiProviderStatus.computing) {
-      setBanner($('wifiProviderBanner'), 'computing', 'ホストの計算を実行中', '接続元: ' + (wifiProviderStatus.peerIp || ''));
-    } else if (wifiProviderStatus.connected) {
-      setBanner($('wifiProviderBanner'), 'connected', 'ホスト端末と接続中', '接続元: ' + (wifiProviderStatus.peerIp || ''));
+    const checked = formatWifiClock(wifiLastSyncAt);
+    const hostName = wifiHostPeerName(wifiProviderStatus);
+    const peerIp = wifiProviderStatus.peerIp || '';
+    const isConnected = !!wifiProviderStatus.connected;
+    const isComputing = !!wifiProviderStatus.computing;
+
+    if (isComputing) {
+      setBanner(
+        $('wifiProviderBanner'),
+        'computing',
+        '計算中',
+        'ホストの計算を実行中 · ' + hostName,
+        '接続元: ' + (peerIp || hostName) + ' · ホストの生成処理を分担しています。',
+        checked ? '疎通確認 OK · 最終確認 ' + checked + '（2秒ごとに更新）' : '',
+      );
+    } else if (isConnected) {
+      setBanner(
+        $('wifiProviderBanner'),
+        'connected',
+        '接続中',
+        hostName + ' と接続中',
+        '接続元: ' + (peerIp || hostName) + ' · 通信が確立されています。ホスト側が生成を始めると自動で計算を分担します。',
+        checked ? '疎通確認 OK · 最終確認 ' + checked + '（2秒ごとに更新）' : '',
+      );
     } else {
-      setBanner($('wifiProviderBanner'), 'waiting', 'ホストの接続を待機中', '下のIPアドレスと6桁PINをホスト側に入力してください');
+      setBanner(
+        $('wifiProviderBanner'),
+        'waiting',
+        '未接続 · 待機中',
+        'ホストの接続を待機中',
+        'まだどのホストとも接続していません。下のIPアドレスと6桁PINをホスト側のNagiに入力してください。',
+        checked ? '待機中 · 最終確認 ' + checked + '（2秒ごとに更新）' : '',
+      );
+    }
+
+    const pinCard = $('wifiPinCard');
+    if (pinCard) pinCard.classList.toggle('is-secondary', isConnected);
+    const pinHeading = $('wifiPinHeading');
+    if (pinHeading) {
+      pinHeading.textContent = isConnected
+        ? '別のホストに切り替える場合の接続情報'
+        : '接続情報（ホスト側に入力）';
     }
 
     $('wifiAddress').textContent = describe(host) + '\n' +
@@ -453,10 +869,17 @@ function showWifi() {
     $('wifiPinRotated').hidden = !wifiProviderStatus.pinRotated;
 
     const peer = wifiProviderStatus.peer;
-    if (wifiProviderStatus.connected && peer) {
-      $('wifiHostCard').hidden = false;
+    if (isConnected && peer) {
+      const hostCard = $('wifiHostCard');
+      hostCard.hidden = false;
+      hostCard.className = 'ramCard wifiDeviceCard ' + (isComputing ? 'is-computing' : 'is-connected');
       $('wifiHostName').textContent = peer.name || 'ホスト端末';
-      $('wifiHostPeerIp').textContent = wifiProviderStatus.peerIp || '';
+      $('wifiHostPeerIp').textContent = peerIp;
+      const badge = $('wifiHostBadge');
+      if (badge) {
+        badge.className = 'wifiBadge ' + (isComputing ? 'is-computing' : 'is-connected');
+        badge.textContent = isComputing ? '計算中' : '接続中';
+      }
       const grid = $('wifiHostGrid');
       grid.textContent = '';
       appendGridRow(grid, 'OS', peer.os || '取得できません');
@@ -524,35 +947,16 @@ function showWifi() {
       const raw = await wifiRequest('discover');
       if (!current()) return;
       const items = parseWifiJson(raw, []);
+      discoveredItems = Array.isArray(items) ? items : [];
       list.textContent = '';
-      if (!Array.isArray(items) || !items.length) {
+      if (!discoveredItems.length) {
         hint.textContent = '自動で見つかりませんでした。提供側で「提供を開始」しているか確認するか、下にIPアドレスを手動で入力してください。';
         return;
       }
-      hint.textContent = items.length + '台の端末が見つかりました。「選択」を押して6桁PINを入力してください。';
-      for (const item of items) {
-        const row = document.createElement('div');
-        row.className = 'wifiDiscoveryItem';
-        const info = document.createElement('div');
-        const b = document.createElement('b');
-        b.textContent = item.name || item.os || 'Nagi';
-        const small = document.createElement('small');
-        small.textContent = item.ip + (item.os ? ' · ' + item.os : '');
-        info.appendChild(b);
-        info.appendChild(small);
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'line wifiSmallBtn';
-        btn.textContent = '選択';
-        btn.onclick = () => {
-          $('wifiHostIp').value = item.ip || '';
-          $('wifiPinInput').focus();
-        };
-        row.appendChild(info);
-        row.appendChild(btn);
-        list.appendChild(row);
-      }
+      hint.textContent = discoveredItems.length + '台の端末が見つかりました。「選択」を押して6桁PINを入力してください。';
+      renderDiscoveryItems();
     } catch (_) {
+      discoveredItems = [];
       if (current()) hint.textContent = '自動検索できませんでした。下にIPアドレスを手動で入力してください。';
     } finally {
       discovering = false;
@@ -626,6 +1030,9 @@ function showWifi() {
     window.removeEventListener('online', refresh);
     window.removeEventListener('offline', refresh);
     stopWifiRefresh = () => {};
+    wifiLastKey = wifiSummary().role + ':' + wifiSummary().state + ':' +
+      (wifiSummary().role === 'provider' ? wifiHostPeerName(wifiProviderStatus) : wifiPeerCounts().connected);
+    wifiSyncedOnce = true;
     scheduleWifiBg();
   };
 
@@ -671,6 +1078,7 @@ function showWifi() {
     }
     renderProviderStatus(await wifiRequest(args.join(' ')));
     if (wifiProviderStatus) applyCode(await wifiRequest('code'));
+    if (current()) root.scrollTop = 0;
   });
   $('wifiStop').onclick = () => run(async () => {
     renderProviderStatus(await wifiRequest('stop'));
@@ -737,7 +1145,9 @@ function showWifi() {
       throw new Error('6桁のPINコードを入力してください。');
     renderPeers(await wifiRequest('add ' + host + '/' + pin));
     $('wifiPinInput').value = '';
-    toast('接続しました');
+    if (current()) root.scrollTop = 0;
+    const added = wifiPeerList.find(p => p.host === host || p.ip === address(host));
+    toast((added ? wifiPeerName(added) + ' と' : '') + '接続しました');
   });
   $('wifiClear').onclick = () => run(async () => {
     renderPeers(await wifiRequest('clear'));

@@ -40,7 +40,19 @@
           <div class="intro">
             <img src="nagi.webp" alt="" />
             <h1 id="startTitle">モデルを選択</h1>
-            <p><em></em><span id="wifiHome">この端末で生成</span></p>
+            <div class="wifiHomeWrap">
+              <button
+                type="button"
+                id="wifiHomeBtn"
+                class="wifiPill is-off"
+                data-act="wifi"
+                aria-haspopup="dialog"
+              >
+                <i class="wifiPillDot" aria-hidden="true"></i>
+                <span id="wifiHome">分散オフ · この端末で生成</span>
+                <span class="wifiPillAction" aria-hidden="true">›</span>
+              </button>
+            </div>
           </div>
           <div class="catalog">
             <div class="modelNav">
@@ -65,7 +77,7 @@
         <button data-act="history" aria-label="履歴を開く" data-icon="menu"></button>
         <button id="picker" data-act="models" aria-haspopup="dialog">
           <span><b id="model">モデルを選択</b><i data-icon="down"></i></span
-          ><small><em></em>端末内で実行</small>
+          ><small><em class="is-off"></em>端末内で実行</small>
         </button>
         <div id="chatButtons">
           <button id="starChat" data-act="starChat" hidden></button
@@ -76,6 +88,21 @@
           ></button>
         </div>
       </header>
+      <button
+        type="button"
+        id="wifiStrip"
+        class="wifiStrip is-off"
+        data-act="wifi"
+        aria-haspopup="dialog"
+        hidden
+      >
+        <span class="wifiStripMain">
+          <i class="wifiPillDot" aria-hidden="true"></i>
+          <strong id="wifiStripTitle"></strong>
+          <span id="wifiStripDetail"></span>
+        </span>
+        <span class="wifiStripAction" aria-hidden="true">確認 ›</span>
+      </button>
       <main id="main"></main>
       <footer>
         <button id="imageSummary" data-act="picture" hidden></button>

@@ -135,6 +135,15 @@ async function main() {
           }];
           value = JSON.stringify(peerList);
         }
+        if (a.command === 'add 192.168.0.10/111222') {
+          peerList = peerList.concat([{
+            host: '192.168.0.10', ip: '192.168.0.10', tail: false, state: 'disconnected',
+            rttMs: 0, computing: false, used: 0, limit: 256, gpuUsed: 0,
+            products: 0, gpuProducts: 0, threads: 4, compute: 'cpu',
+            info: mockPeerProfile('Dropped Tablet', 'Android 14', 'cpu', 256),
+          }]);
+          value = JSON.stringify(peerList);
+        }
         if (a.command.startsWith('remove ')) {
           const target = a.command.slice(7);
           peerList = peerList.filter(p => p.host !== target);
@@ -262,6 +271,14 @@ async function main() {
     };
     await page.goto('https://nagi.invalid/index.html');
     await page.waitForSelector('[data-act="begin"]');
+    assert.match(await page.locator('#wifiHomeBtn').getAttribute('class'), /\bis-off\b/);
+    assert.match(await page.textContent('#wifiHome'), /分散オフ/);
+    // Clicking the home status pill opens Wi-Fi directly without a back button.
+    await page.click('#wifiHomeBtn');
+    await wait('wifi');
+    assert.equal(await page.locator('#panel .panelHead [data-act="cancel"]').count(), 0);
+    assert.match(await page.textContent('#wifiOffBanner'), /分散オフ/);
+    await click('close');
     await shot('Menu');
     await click('picture');
     await wait('settings');
@@ -283,6 +300,7 @@ async function main() {
     // Switch to Provider role.
     await page.click('[data-wifi-role="provider"]');
     await page.waitForSelector('#wifiProviderSetup', { state: 'visible' });
+    assert.match(await page.textContent('#wifiProviderSetupBanner'), /未接続/);
     await page.waitForFunction(() => document.getElementById('wifiIp').options.length === 1);
     assert.equal(await page.isDisabled('#wifiStart'), true);
     wifiConnected = true;
@@ -290,9 +308,15 @@ async function main() {
     await page.waitForFunction(() => !document.getElementById('wifiStart').disabled);
     await page.click('#wifiStart');
     await page.waitForSelector('#wifiProviderLive', { state: 'visible' });
-    // 6-digit PIN is immediately visible without any reveal click.
+    // 6-digit PIN is immediately visible without any reveal click, and connected host card appears above PIN card.
     assert.equal(await page.textContent('#wifiPinValue'), '123-456');
     assert.equal(await page.isVisible('#wifiHostCard'), true);
+    const hostCardBox = await page.locator('#wifiHostCard').boundingBox();
+    const pinCardBox = await page.locator('#wifiPinCard').boundingBox();
+    assert(hostCardBox.y < pinCardBox.y, 'connected host card should appear above PIN card');
+    assert.match(await page.locator('#wifiPinCard').getAttribute('class'), /\bis-secondary\b/);
+    assert.match(await page.locator('#wifiHomeBtn').getAttribute('class'), /\bis-connected\b/);
+    assert.match(await page.textContent('#wifiHome'), /Host Laptop/);
     assert.match(await page.textContent('#wifiHostName'), /Host Laptop/);
     assert.match(await page.textContent('#wifiHostGrid'), /Ryzen 7/);
     assert.match(await page.textContent('#wifiHostGrid'), /RTX 4060/);
@@ -303,6 +327,11 @@ async function main() {
     await page.waitForFunction(() => document.getElementById('wifiPinValue').textContent === '654-321');
     await page.click('#wifiKick');
     await page.waitForSelector('#wifiHostCard', { state: 'hidden' });
+    assert.match(await page.locator('#wifiProviderBanner').getAttribute('class'), /\bis-waiting\b/);
+    assert.match(await page.textContent('#wifiProviderBanner'), /未接続 · 待機中/);
+    assert.match(await page.locator('#wifiHomeBtn').getAttribute('class'), /\bis-waiting\b/);
+    assert.match(await page.textContent('#wifiHome'), /提供待機中 · 未接続/);
+    assert.doesNotMatch(await page.locator('#wifiPinCard').getAttribute('class'), /\bis-secondary\b/);
     // An older status response arriving late must not undo the stop.
     holdStatus = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -328,6 +357,7 @@ async function main() {
     assert.match(await page.textContent('#wifiAddress'), new RegExp(tailPeer));
     assert.equal(await page.isVisible('#wifiPinRotated'), true);
     assert.match(await page.textContent('#wifiProviderBanner'), /ホストの計算を実行中/);
+    assert.equal(await page.textContent('#wifiHostBadge'), '計算中');
     // Switching role to Host automatically stops Provider and runs LAN discovery.
     await page.click('[data-wifi-role="host"]');
     await page.waitForSelector('#wifiHostView', { state: 'visible' });
@@ -340,12 +370,34 @@ async function main() {
     await page.click('#wifiAdd');
     await page.waitForSelector('#wifiPeerCards .wifiDeviceCard');
     assert.match(await page.textContent('#wifiHostBanner'), /提供側 1台と接続中/);
+    assert.match(await page.textContent('#wifiHostBanner'), /Pixel 9/);
+    assert.match(await page.locator('#wifiHomeBtn').getAttribute('class'), /\bis-connected\b/);
+    assert.match(await page.textContent('#wifiHome'), /Pixel 9/);
+    assert.match(await page.locator('#wifiStrip').getAttribute('class'), /\bis-connected\b/);
+    assert.equal(await page.isDisabled('.wifiDiscoveryItem button'), true);
+    assert.equal(await page.textContent('.wifiDiscoveryItem button'), '接続済み');
     assert.match(await page.textContent('#wifiPeerCards'), /Pixel 9/);
     assert.match(await page.textContent('#wifiPeerCards'), /Snapdragon 8 Gen 3/);
     assert.match(await page.textContent('#wifiPeerCards'), /4 ms/);
     await layouts('wifi-host');
-    // Remove single peer.
-    await page.click('#wifiPeerCards .wifiDeviceCard button');
+    // Partial disconnect (1 connected + 1 disconnected) warns clearly and offers retry prep / delete.
+    await page.fill('#wifiHostIp', '192.168.0.10');
+    await page.fill('#wifiPinInput', '111-222');
+    await page.click('#wifiAdd');
+    await page.waitForFunction(() => document.querySelectorAll('#wifiPeerCards .wifiDeviceCard').length === 2);
+    assert.match(await page.locator('#wifiHostBanner').getAttribute('class'), /\bis-reconnecting\b/);
+    assert.match(await page.textContent('#wifiHostBanner'), /一部切断/);
+    assert.match(await page.textContent('#wifiHome'), /一部切断/);
+    await page.locator('#wifiPeerCards .wifiDeviceCard.is-disconnected button', { hasText: '再接続の準備' }).click();
+    assert.equal(await page.inputValue('#wifiHostIp'), '192.168.0.10');
+    // Remove connected peer so only disconnected peer remains -> red disconnected state.
+    await page.locator('#wifiPeerCards .wifiDeviceCard.is-connected button', { hasText: '切断' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('#wifiPeerCards .wifiDeviceCard').length === 1);
+    assert.match(await page.locator('#wifiHostBanner').getAttribute('class'), /\bis-disconnected\b/);
+    assert.match(await page.locator('#wifiHomeBtn').getAttribute('class'), /\bis-disconnected\b/);
+    assert.match(await page.locator('#wifiStrip').getAttribute('class'), /\bis-disconnected\b/);
+    // Delete the disconnected peer card.
+    await page.locator('#wifiPeerCards .wifiDeviceCard.is-disconnected button', { hasText: '削除' }).click();
     await page.waitForSelector('#wifiPeerCards .wifiDeviceCard', { state: 'detached' });
     // Smart paste combined Tailscale address and PIN.
     await page.fill('#wifiHostIp', tailIPv6 + '/654321');
@@ -353,12 +405,21 @@ async function main() {
     await page.waitForSelector('#wifiClear', { state: 'visible' });
     assert.match(await page.textContent('#wifiPeerCards'), /Remote Box/);
     assert.match(await page.textContent('#wifiPeerCards'), new RegExp('Tailscale ' + tailIPv6.slice(3)));
+    // Verify Settings shows color-coded connected pill before clearing.
+    await back();
+    await wait('settings');
+    assert.match(await page.locator('#wifiLabel').getAttribute('class'), /\bwifiStatusTag\b/);
+    assert.match(await page.locator('#wifiLabel').getAttribute('class'), /\bis-connected\b/);
+    assert.match(await page.textContent('#wifiLabel'), /Remote Box/);
+    await click('wifi');
+    await wait('wifi');
     await page.click('#wifiClear');
     await page.waitForSelector('#wifiClear', { state: 'hidden' });
     await page.click('[data-wifi-role="off"]');
     await page.waitForSelector('#wifiOffView', { state: 'visible' });
     await back();
     await wait('settings');
+    assert.match(await page.locator('#wifiLabel').getAttribute('class'), /\bis-off\b/);
     assert.equal(await page.isChecked('#highPerformance'), true);
     await click('hardware');
     await wait('hardware');

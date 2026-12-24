@@ -286,7 +286,7 @@ function settings(kind, entry) {
         ${icon('chip')}<b>端末情報</b><span>CPU・GPU・メモリ</span>${icon('next')}
       </button>
       <button class="hardwareLink" data-act="wifi" aria-haspopup="dialog">
-        ${icon('chip')}<b>Wi-Fi・Tailscale</b><span id="wifiLabel">オフ</span>${icon('next')}
+        ${icon('chip')}<b>Wi-Fi・Tailscale</b><span id="wifiLabel" class="wifiStatusTag is-off">オフ</span>${icon('next')}
       </button>
       <div id="imagePanel">
         ${cover}

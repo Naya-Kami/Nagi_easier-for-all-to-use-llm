@@ -138,7 +138,7 @@ function drawHeader() {
   updatePictureShortcut(model);
   $('model').textContent = model.name;
   picker.querySelector('small').innerHTML = model.id
-    ? '<em></em>' + wifiMode('端末内で実行') +
+    ? '<em class="' + wifiStateClass() + '"></em>' + esc(wifiMode('端末内で実行')) +
       (model.loras && model.loras.length ? ' · LoRA ' + model.loras.length + '件' : '')
     : state.chat ? '以前のモデルは未登録です' : '端末内のファイルを選択';
   input.placeholder = model.type === 'image' ? '描きたい画像を入力' : 'メッセージを入力';
@@ -304,6 +304,9 @@ window.done = (raw) => {
     draw(state, stick);
     toast(reason);
   }
+  if (typeof syncWifiState === 'function' && (wifiPeerList.length > 0 || wifiProviderStatus)) {
+    syncWifiState();
+  }
 };
 function resize() {
   input.style.height = 'auto';
@@ -366,6 +369,9 @@ async function send() {
     }
     draw(out.view, true);
     if (!sidebar.hidden) page(true).catch(report);
+    if (typeof syncWifiState === 'function' && (wifiPeerList.length > 0 || wifiProviderStatus)) {
+      setTimeout(() => { if (!$('wifiPanel')) syncWifiState(); }, 600);
+    }
   } finally {
     submitting = false;
   }

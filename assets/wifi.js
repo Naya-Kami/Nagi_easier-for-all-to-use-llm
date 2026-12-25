@@ -4,7 +4,7 @@ let wifiRole = 'off';
 let wifiPeerList = [];
 let wifiProviderStatus = null;
 let wifiPanelVersion = 0;
-let wifiBgTimer;
+let wifiBgTimer, wifiSyncRevision = 0;
 let wifiLastSyncAt = 0;
 let wifiSyncedOnce = false;
 let wifiLastKey = '';
@@ -282,10 +282,12 @@ function scheduleWifiBg() {
 
 async function syncWifiState() {
   clearTimeout(wifiBgTimer);
+  if (document.hidden || $('wifiPanel')) return;
+  const request = ++wifiSyncRevision;
   const startVer = wifiPanelVersion;
   try {
     const [peersRaw, statusRaw] = await Promise.all([wifiRequest('peers'), wifiRequest('status')]);
-    if (wifiPanelVersion !== startVer || $('wifiPanel')) return;
+    if (request !== wifiSyncRevision || wifiPanelVersion !== startVer || $('wifiPanel')) return;
     wifiPeerList = parseWifiJson(peersRaw, []);
     if (!Array.isArray(wifiPeerList)) wifiPeerList = [];
     const st = parseWifiJson(statusRaw, null);
@@ -299,7 +301,7 @@ async function syncWifiState() {
   } catch (_) {
     // Keep existing badge text if a background poll fails transiently.
   } finally {
-    scheduleWifiBg();
+    if (request === wifiSyncRevision) scheduleWifiBg();
   }
 }
 
@@ -532,7 +534,15 @@ function showWifi() {
 
   const root = $('wifiPanel');
   const current = () => root === $('wifiPanel') && version === wifiPanelVersion;
+  // A native operation may finish after this sheet has been closed or reopened.
+  // Never apply its result to another sheet or run its follow-up actions there.
+  async function panelRequest(command) {
+    const value = await wifiRequest(command);
+    if (!current()) throw new Error('接続画面が閉じられました。');
+    return value;
+  }
   let timer, pending = false, revision = 0, discovering = false;
+  let renderedPeers = '';
   let endpoints = [], discoveredItems = [], rendered = '', activeHost = '', activeCode = '';
   const selected = { lan: '', ts: '' };
   const network = () => $('wifiNetwork').value;
@@ -708,6 +718,9 @@ function showWifi() {
       );
     }
 
+    // Preserve keyboard focus and avoid rebuilding identical cards every poll.
+    if (raw === renderedPeers) return;
+    renderedPeers = raw;
     const container = $('wifiPeerCards');
     container.textContent = '';
     for (const peer of wifiPeerList) {
@@ -778,7 +791,7 @@ function showWifi() {
         rmBtn.className = 'line';
         rmBtn.textContent = '削除';
         rmBtn.onclick = () => run(async () => {
-          renderPeers(await wifiRequest('remove ' + peer.host));
+          renderPeers(await panelRequest('remove ' + peer.host));
         });
         actions.appendChild(retryBtn);
         actions.appendChild(rmBtn);
@@ -789,7 +802,7 @@ function showWifi() {
         rmBtn.className = 'line spaced';
         rmBtn.textContent = '切断';
         rmBtn.onclick = () => run(async () => {
-          renderPeers(await wifiRequest('remove ' + peer.host));
+          renderPeers(await panelRequest('remove ' + peer.host));
         });
         card.appendChild(rmBtn);
       }
@@ -950,7 +963,7 @@ function showWifi() {
     const list = $('wifiDiscoveryList');
     hint.textContent = '同じLANの提供側を検索中…';
     try {
-      const raw = await wifiRequest('discover');
+      const raw = await panelRequest('discover');
       if (!current()) return;
       const items = parseWifiJson(raw, []);
       discoveredItems = Array.isArray(items) ? items : [];
@@ -991,7 +1004,8 @@ function showWifi() {
     finally {
       pending = false;
       root.removeAttribute('aria-busy');
-      schedule();
+      if (current()) schedule();
+      else window.syncWifiBackground();
     }
   }
 
@@ -1001,18 +1015,18 @@ function showWifi() {
     const valid = () => current() && revision === request;
     try {
       if (wifiRole === 'provider') {
-        const statusRaw = await wifiRequest('status');
+        const statusRaw = await panelRequest('status');
         if (!valid()) return;
         renderProviderStatus(statusRaw);
         if (wifiProviderStatus) {
-          const code = await wifiRequest('code');
+          const code = await panelRequest('code');
           if (valid()) applyCode(code);
         } else {
-          const ips = await wifiRequest('interfaces');
+          const ips = await panelRequest('interfaces');
           if (valid()) renderInterfaces(ips);
         }
       } else if (wifiRole === 'host') {
-        const peersRaw = await wifiRequest('peers');
+        const peersRaw = await panelRequest('peers');
         if (!valid()) return;
         renderPeers(peersRaw);
       }
@@ -1039,7 +1053,9 @@ function showWifi() {
     wifiLastKey = wifiSummary().role + ':' + wifiSummary().state + ':' +
       (wifiSummary().role === 'provider' ? wifiHostPeerName(wifiProviderStatus) : wifiPeerCounts().connected);
     wifiSyncedOnce = true;
-    scheduleWifiBg();
+    // The caller removes the sheet synchronously, after this callback.
+    // Until then scheduleWifiBg sees the old panel and skips the timer.
+    Promise.resolve().then(scheduleWifiBg);
   };
 
   root.querySelectorAll('[data-wifi-role]').forEach(btn => {
@@ -1048,18 +1064,18 @@ function showWifi() {
       if (target === wifiRole) return;
       run(async () => {
         if (wifiProviderStatus && target !== 'provider') {
-          renderProviderStatus(await wifiRequest('stop'));
+          renderProviderStatus(await panelRequest('stop'));
         }
         if (wifiPeerList.length > 0 && target !== 'host') {
-          renderPeers(await wifiRequest('clear'));
+          renderPeers(await panelRequest('clear'));
         }
         wifiRole = target;
         updateRoleButtons();
         if (target === 'provider' && !wifiProviderStatus) {
           rendered = '';
-          renderInterfaces(await wifiRequest('interfaces'));
+          renderInterfaces(await panelRequest('interfaces'));
         } else if (target === 'host') {
-          renderPeers(await wifiRequest('peers'));
+          renderPeers(await panelRequest('peers'));
           runDiscover();
         }
       });
@@ -1088,25 +1104,25 @@ function showWifi() {
         throw new Error('ホスト側のIPを同じ種類（IPv4またはIPv6）で1つ入力してください。');
       args.push(allowed);
     }
-    renderProviderStatus(await wifiRequest(args.join(' ')));
-    if (wifiProviderStatus) applyCode(await wifiRequest('code'));
+    renderProviderStatus(await panelRequest(args.join(' ')));
+    if (wifiProviderStatus) applyCode(await panelRequest('code'));
     if (current()) root.scrollTop = 0;
   });
   $('wifiStop').onclick = () => run(async () => {
-    renderProviderStatus(await wifiRequest('stop'));
+    renderProviderStatus(await panelRequest('stop'));
     if (current()) {
       rendered = '';
-      renderInterfaces(await wifiRequest('interfaces'));
+      renderInterfaces(await panelRequest('interfaces'));
     }
   });
   $('wifiRegen').onclick = () => run(async () => {
-    const code = await wifiRequest('regen');
+    const code = await panelRequest('regen');
     applyCode(code);
     $('wifiPinRotated').hidden = true;
     toast('PINを更新しました');
   });
   $('wifiKick').onclick = () => run(async () => {
-    renderProviderStatus(await wifiRequest('kick'));
+    renderProviderStatus(await panelRequest('kick'));
     toast('ホストとの接続を解除しました');
   });
 
@@ -1120,7 +1136,7 @@ function showWifi() {
     }
   }
   $('wifiCopy').onclick = () => run(async () => {
-    const code = await wifiRequest('code');
+    const code = await panelRequest('code');
     applyCode(code);
     await copyCode(code);
   });
@@ -1150,19 +1166,22 @@ function showWifi() {
       $('wifiHostIp').value = host;
       $('wifiPinInput').value = pinRaw;
     }
-    const pin = pinRaw.replace(/[^0-9]/g, '');
+    const pin = pinRaw.replace(/[ -]/g, '');
     if (!/^(?:(?:[0-9]{1,3}\.){3}[0-9]{1,3}|ts:[a-f0-9:.]{2,45})$/.test(host))
       throw new Error('IPアドレスを正しく入力してください（Tailscaleは「ts:」を付けてください）。');
+    if (host.includes('.') && !host.includes(':', 3) &&
+        address(host).split('.').some(n => !/^(0|[1-9][0-9]{0,2})$/.test(n) || Number(n) > 255))
+      throw new Error('IPアドレスを正しく入力してください。');
     if (!/^[0-9]{6}$/.test(pin))
       throw new Error('6桁のPINコードを入力してください。');
-    renderPeers(await wifiRequest('add ' + host + '/' + pin));
+    renderPeers(await panelRequest('add ' + host + '/' + pin));
     $('wifiPinInput').value = '';
     if (current()) root.scrollTop = 0;
     const added = wifiPeerList.find(p => p.host === host || p.ip === address(host));
     toast((added ? wifiPeerName(added) + ' と' : '') + '接続しました');
   });
   $('wifiClear').onclick = () => run(async () => {
-    renderPeers(await wifiRequest('clear'));
+    renderPeers(await panelRequest('clear'));
     toast('すべての接続を解除しました');
   });
 
@@ -1171,15 +1190,11 @@ function showWifi() {
     if (!current()) return;
     renderPeers(peersRaw);
     renderProviderStatus(statusRaw);
-    if (wifiProviderStatus) {
-      wifiRole = 'provider';
-      applyCode(await wifiRequest('code'));
-    } else if (wifiPeerList.length > 0) {
-      wifiRole = 'host';
-    }
+    wifiRole = wifiProviderStatus ? 'provider' : wifiPeerList.length ? 'host' : 'off';
     updateRoleButtons();
+    if (wifiProviderStatus) applyCode(await panelRequest('code'));
     if (wifiRole === 'provider' && !wifiProviderStatus) {
-      renderInterfaces(await wifiRequest('interfaces'));
+      renderInterfaces(await panelRequest('interfaces'));
     } else if (wifiRole === 'host') {
       runDiscover();
     }

@@ -35,7 +35,7 @@ async function main() {
       hasTouch: true,
       deviceScaleFactor: +process.env.ART_SCALE || 1,
     });
-    page.setDefaultTimeout(5000);
+    page.setDefaultTimeout(Number(process.env.NAGI_TEST_TIMEOUT) || 5000);
     let modelReads = 0, memoryReads = 0, availableGiB = 3;
     let hardware = {
       cpu: 'Qualcomm Snapdragon 8 Gen 3',
@@ -379,6 +379,23 @@ async function main() {
     assert.match(await page.textContent('#wifiPeerCards'), /Pixel 9/);
     assert.match(await page.textContent('#wifiPeerCards'), /Snapdragon 8 Gen 3/);
     assert.match(await page.textContent('#wifiPeerCards'), /4 ms/);
+    // Polling unchanged data must not replace the focused disconnect button.
+    await page.evaluate(async () => {
+      const button = document.querySelector('#wifiPeerCards button');
+      button.focus();
+      const synced = wifiLastSyncAt;
+      window.dispatchEvent(new Event('online'));
+      await new Promise((resolve, reject) => {
+        const started = Date.now();
+        const check = () => {
+          if (wifiLastSyncAt !== synced) return resolve();
+          if (Date.now() - started > 10000) return reject(new Error('No Wi-Fi refresh'));
+          requestAnimationFrame(check);
+        };
+        check();
+      });
+      if (document.activeElement !== button) throw new Error('Wi-Fi refresh lost focus');
+    });
     await layouts('wifi-host');
     // Partial disconnect (1 connected + 1 disconnected) warns clearly and offers retry prep / delete.
     await page.fill('#wifiHostIp', '192.168.0.10');
@@ -411,6 +428,10 @@ async function main() {
     assert.match(await page.locator('#wifiLabel').getAttribute('class'), /\bwifiStatusTag\b/);
     assert.match(await page.locator('#wifiLabel').getAttribute('class'), /\bis-connected\b/);
     assert.match(await page.textContent('#wifiLabel'), /Remote Box/);
+    // Leaving the sheet must resume polling, including on return to settings.
+    peerList[0].info.name = 'Renamed Box';
+    await page.waitForFunction(() => document.getElementById('wifiLabel').textContent.includes('Renamed Box'),
+        null, { timeout: 15000 });
     await click('wifi');
     await wait('wifi');
     await page.click('#wifiClear');

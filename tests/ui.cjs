@@ -24,7 +24,7 @@ async function main() {
   });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
-    page.setDefaultTimeout(4000);
+    page.setDefaultTimeout(Number(process.env.NAGI_TEST_TIMEOUT) || 4000);
     const errors = [];
     page.on('pageerror', (err) => {
       console.error(err);

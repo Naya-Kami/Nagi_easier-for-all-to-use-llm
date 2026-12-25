@@ -421,6 +421,14 @@ int main(int argc, char** argv) {
 
     auto oldSession = nagiWifiControl("config");
     check(!oldSession.empty(), "config returns session key");
+    std::atomic<bool> cancelled{true};
+    bool stopped = false;
+    try {
+        wifi::connectSession(oldSession, wifi::modeCompute, &cancelled);
+    } catch (...) {
+        stopped = true;
+    }
+    check(stopped, "cancelled reconnect must not open a new compute session");
     capacity(oldSession);
 
     // Kick disconnects host and invalidates old session key.

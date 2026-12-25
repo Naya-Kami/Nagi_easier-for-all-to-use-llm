@@ -28,7 +28,7 @@ async function run() {
   });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
-    page.setDefaultTimeout(7000);
+    page.setDefaultTimeout(Number(process.env.NAGI_TEST_TIMEOUT) || 7000);
     let pick, recorded;
     const errors = [],
       picked = new Map();

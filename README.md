@@ -1,41 +1,29 @@
 # Nagi-easier-for-all-to-use
 
-**Nagi 試験版 1（1.5.8.2 ベース）**（Android / Windows / Linux / macOS）
+**Nagi 2.0.0**（Android / Windows / Linux / macOS）
 
-Windows 試験版の配布用ビルドでは、osslsigncode を用意して NAGI_PREVIEW_KEY_DIR に試験版専用の key.pem と pass があるディレクトリを設定します。公開証明書は desktop/win/preview.crt です。設定を省いたローカルビルドは未署名です。自己署名のため Windows の信頼済み発行元にはなりません。
+2.0.0 ではチャットと画像生成の計算を Wi-Fi・Tailscale 経由で最大4台の提供側と分担できます。分散は初期状態でオフです。使う端末をすべて 2.0.0 に更新し、[接続方法](#nagiの設定)を確認してください。
 
-[試験版のダウンロード](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/#preview)　試験版の安定性および正常な動作は保証できません。
+[ダウンロードとチェックサム](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/) ・ [ソースコード](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/v2.0.0)
 
-紫の背景に白い折り鶴と黄色い星のアイコンが目印です。Windows は `Nagi 試験版.exe`、macOS は `Nagi 試験版.app`、Linux は `./install-desktop.sh` で登録した「Nagi 試験版」から開けます。Android は「Nagi 4B 試験版」「Nagi Lite 試験版」と表示されます。
+## 更新時の注意
 
-この試験版では、チャットと画像生成の一部を複数の端末で分担できます。参加する端末にはすべて、この変更を含むNagiをインストールしてください。下記の公開済み v1.5.8.2 のファイルには未収録です。
+通常版と同じアプリIDと保存先を使用します。デスクトップ版は「モデル管理」→「Nagiを終了」で常駐を終了し、新しいフォルダに展開します。Windows は `Nagi.exe`、Linux は `./nagi`、macOS は `Nagi.app` から起動してください。
 
-試験版は通常版とは別のアプリです。Windows は同梱の `data` フォルダ、これがなければ `%LOCALAPPDATA%\Nagi-Preview`、Linux は `$XDG_DATA_HOME/nagi-preview`（既定は `~/.local/share/nagi-preview`）、macOS は `~/Library/Application Support/Nagi-Preview` に保存します。同じ端末で両方を使う場合は別のフォルダへ展開し、保存先を共有しないでください。更新時は試験版の常駐を終了してから、モデルと履歴を引き継いでください。
+試験版の履歴やモデルは自動移行しません。デスクトップで試験版のデータを使う場合は両方を終了し、試験版の保存フォルダをバックアップして、コピーしたフォルダを `--data-dir` で指定してください。既存の通常版のデータに上書きしないでください。Android は試験版と別のアプリです。必要な画像やモデルを確認するまで旧アプリを削除しないでください。
 
 「生成設定」では、端末で検出したCPU・GPUを機種名の一覧から選べます。迷ったときは「自動で選ぶ」のまま使えます。端末の性能を引き出したいときは「性能を優先」をオンにしてください。
 
 Android 9以降（API 28）およびデスクトップ向けのチャット・画像生成アプリです。4B版とデスクトップ版ではモデルをダウンロードできます。Wi-Fi・Tailscaleによる端末間の分散は初期状態でオフです。オフのままなら、モデル取得後の生成はオフラインで行えます。
 
-## 通常版のダウンロード（v1.5.8.2・分散機能なし）
-
-[ダウンロードページ](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/)では、お使いの端末向けのファイルを先頭に表示します。
-
-| OS | 配布ファイル | 使い方 |
-| --- | --- | --- |
-| **Android** | [4B版](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/android/Nagi-4B-1.5.8.2.apk) / [Lite版](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/android/Nagi-Lite-1.5.8.2.apk) | 署名済み・16 KBページ対応（CPU＋Vulkan） |
-| **Windows** (x86_64) | [Nagi-1.5.8.2-windows-x86_64.zip](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/windows/Nagi-1.5.8.2-windows-x86_64.zip) | フォルダ全体を展開して `Nagi.exe` を開く（CPU＋Vulkan） |
-| **Linux** (x86_64) | [Nagi-1.5.8.2-linux-x86_64.tar.gz](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/linux/Nagi-1.5.8.2-linux-x86_64.tar.gz) | 展開して `./nagi` を実行（CPU＋Vulkan・`./install-desktop.sh` でメニュー登録） |
-| **macOS** (Apple Silicon / Intel) | [Nagi-1.5.8.2-macos-source.tar.gz](https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/macos/Nagi-1.5.8.2-macos-source.tar.gz) / [README-macOS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.8.2/macos/README-macOS.txt) | Mac 上で展開して `./build-macos-app.sh` を実行し、`Nagi.app` を生成 |
-
-- Windows・Linuxの配布版にはAVX2に対応したx86_64 CPUが必要です。Linux版はglibc 2.39以降と、GLIBCXX_3.4.32に対応するlibstdc++が必要です。
-- デスクトップ版の更新時は、旧版の「モデル管理」→「Nagiを終了」で常駐を終了してから新しいフォルダのアプリを起動してください。
+## 動作環境と保存先
+- Windows 10 / 11 と Linux の x86_64 版は AVX2 対応 CPU が必要です。Linux は配布ページ記載の glibc と libstdc++ を確認してください。macOS は Apple Silicon または Intel Mac 向けです。
 - デスクトップ版の保存先: Windows `%LOCALAPPDATA%\Nagi` / Linux `~/.local/share/nagi` / macOS `~/Library/Application Support/Nagi`（実行ファイルと同じフォルダに `data` フォルダを置くとポータブル保存になります）。
-- 各ファイルの SHA-256 チェックサムは [SHA256SUMS.txt](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/downloads/v1.5.8.2/SHA256SUMS.txt) またはダウンロードページで確認できます。
 
-## Android 試験版のインストールと使い方
+## Android 版のインストールと使い方
 
-- **Nagi 4B 試験版**（`jp.nagi.chat.preview`）は arm64-v8a と x86_64 に対応します。最初の候補は Qwen3.5 4B です。「ダウンロードして使う」で [Unsloth の Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) を取得できます。空きを約 3 GB 以上確保してください。中断時は再開でき、モデル管理で一時データも削除できます。自分の GGUF を選べば通信は不要です。
-- **Nagi Lite 試験版**（`jp.nagi.chat.lite.preview`）にも端末間の分散のためネットワーク権限があります。手元のファイルを登録して使います。32 ビットの armeabi-v7a と x86 ではチャットのみ利用できます。4B版と履歴・設定を共有しません。
+- **Nagi 4B**（`jp.nagi.chat`）は arm64-v8a と x86_64 に対応します。最初の候補は Qwen3.5 4B です。「ダウンロードして使う」で [Unsloth の Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-4B-GGUF) を取得できます。空きを約 3 GB 以上確保してください。中断時は再開でき、モデル管理で一時データも削除できます。自分の GGUF を選べば通信は不要です。
+- **Nagi Lite**（`jp.nagi.chat.lite`）にも端末間の分散のためネットワーク権限があります。手元のファイルを登録して使います。32 ビットの armeabi-v7a と x86 ではチャットのみ利用できます。4B版と履歴・設定を共有しません。
 - 配布APKにモデルの重みは含まれません。いずれも16 KBページに対応しています。
 - 更新には同じパッケージ名・同じ署名で、インストール済み以上のバージョンコードが必要です。別の鍵で署名した APK は上書きできません。アンインストールすると履歴やアプリ内データが消えるので注意してください。
 
@@ -80,17 +68,17 @@ Android（4B版・Lite版）、Windows、Linux、macOSで、生成側と計算�
 
 ### Nagiの設定
 
-1. 全端末で「生成設定」→「Wi-Fi・Tailscale」を開きます。
-2. **提供側**で「共有するネットワーク」と自分のIPを選びます。Tailscaleを使うときは公式アプリで確認したIPと一致するか確かめます。「許可する生成側のIPアドレス」には、同じネットワークの**生成側**のIPを1つ入力することをおすすめします。IPv4同士またはIPv6同士で指定します。空欄なら、このアドレスに到達でき、接続コードを知る対象範囲内の端末が計算を依頼できます。
-3. CPUと対応GPUの自動使用、またはCPUのみを選び、重み用の上限を決めて「共有を開始」を押します。初期値はRAMとGPUの合計256 MiBです。計算・通信・アプリ自体のメモリは別に必要です。提供側はアプリを開いたままにします。「コードを表示」か「コードをコピー」で生成側に安全に渡します。
-4. **生成側**で「相手の接続コード」にコード全体を入れ、「接続を確認して追加」を押します。接続方式はコードから決まります。Tailscaleは `ts:100.101.102.103/…` や `ts:fd7a:115c:a1e0::1234/…`、LANは `192.168.1.10/…` の形式です。提供側は最大4台、1台の提供側が同時に受け付ける生成は1件です。
+1. 起動画面の分散状態ボタンか「生成設定」→「Wi-Fi・Tailscale」を開きます。
+2. **リソース提供側**を選び、ネットワークと自分のIPを選択します。Tailscaleでは公式アプリのIPと一致するか確認してください。「詳細設定」で接続元をホストのIPに限定できます。IPv4同士またはIPv6同士で指定します。
+3. 提供する機器と重み用メモリ上限（初期値はRAMとGPUの合計1,024 MiB）を選び、「提供を開始」を押します。計算用の一時メモリは別に必要です。表示されたIPと6桁のPINをホストに安全に伝えます。
+4. **ホスト側**でLAN検索結果から提供側を選ぶかIPを入力し、6桁のPINを入れて「接続する」を押します。IPとPINは `192.168.1.10/123456` の形式でも貼り付けられます。TailscaleではIPの先頭に `ts:` を付けてください。提供側は最大4台で、1台が同時に受け付ける生成は1件です。
 5. 生成側で「生成に使う機器」を保存し、モデルを選んで送信します。「自動で選ぶ」かGPUの機種名を選ぶと生成側でも対応GPUを使えます。CPUを選んでも提供側のGPU設定は変わりません。進捗の「分散 2台 128 MiB」は提供側2台に合計128 MiBの重みを預けた例です。生成側のGPUの使用量は「自端末GPU」に別表示します。提供側には認証済みの接続元IP、CPUの最大スレッド数、計算回数、GPUの併用回数、保持中の重みの容量を表示します。
-6. 終了時は提供側で「共有を停止」、生成側で「接続先をすべて解除」を押します。接続先の変更は次の生成から有効です。デスクトップはウィンドウを閉じても常駐するため、完全終了には「モデル管理」→「Nagiを終了」を使います。
+6. 終了時は提供側で「提供を停止」、生成側で「すべて切断」を押します。接続先の変更は次の生成から有効です。デスクトップはウィンドウを閉じても常駐するため、完全終了には「モデル管理」→「Nagiを終了」を使います。
 
 ### セキュリティと接続時の注意
 
 - **信頼できる端末だけを追加してください。** モデルの重みと入力内容を反映した中間データは提供側で復号されます。相手がデータを保存したり、誤った計算結果を返したりする可能性があります。生成側からは提供側のCPU・GPU・メモリを消費できます。Tailscaleを使う場合もこの点は同じです。モデルの利用条件も確認してください。
-- 共有ごとに作るランダムな128ビットの鍵が接続コードに含まれます。両方の接続方式でNagiは相互認証と通信の暗号化にMonocypher 4.0.2のBLAKE2bとXChaCha20-Poly1305を使います。IP制限は補助機能です。コードは履歴やジョブファイル、環境変数、通常の状態応答に入れません。画面表示は30秒で隠れますが、コピー履歴やクリップボード同期には残り得ます。漏れた場合はすぐ共有を停止し、再開始して新しいコードを登録してください。
+- PINは接続画面に表示されます。クリップボードの履歴や同期先に残る可能性があります。第三者に知られた場合は「提供を停止」し、再開後に新しいPINで接続してください。PINを更新するだけでは既存の接続は切れません。
 - Tailscaleでは数値IP（IPv4 `100.64.0.0/10` またはIPv6 `fd7a:115c:a1e0::/48` の端末用アドレス）を指定します。NagiはOS上の仮想アダプターと通信経路を確認します。アダプター名やIPだけでは端末の身元を証明できません。MagicDNS名や、OSに仮想アダプターがない構成には対応していません。AndroidやmacOSなどで汎用のトンネル名の場合、同じトンネルにTailscaleのIPv6アドレスも必要です。携帯回線の100.xアドレスだけでは共有できません。
 - 携帯回線などと同じIPが割り当てられた場合は、そのIPを候補から外します。別のTailscaleのIPがあればそちらを選べます。Tailscaleの経路を確認できなくなると、その接続を打ち切ります。同じコードでLANには切り替えません。残りの端末と生成側で計算を続けます。待ち受けIPが消えた場合は、再接続後に共有状態を確認し、停止していれば新しいコードで設定し直してください。中継経由では遅くなることがあり、モバイル回線では重みの転送が大きな通信量になることがあります。
 - 接続できない場合は、両端末のNagiの版、IP、接続元の制限、最新のコード、OSのローカルネットワーク許可、TCP 45762番の受信許可を確認します。TailscaleではVPNの接続とアクセス制御、LANではルーターの端末間通信制限を確認してください。
@@ -100,7 +88,7 @@ Android（4B版・Lite版）、Windows、Linux、macOSで、生成側と計算�
 - 最初の対象演算で、各端末のCPUと対応GPUで小さな行列積を計算し、処理速度を見積もります。各接続の往復時間・転送速度、空きRAM、空きGPUメモリ、提供側の上限も考慮し、1つの行列の出力行を生成側と提供側に分けます。各端末の複数のCPUコアが小さな範囲を順に取り、対応GPUがあれば別の範囲を並行して処理します。
 - GPUは各端末で最大1台です。64ビットのAndroid・Windows・LinuxではVulkan、macOSではMetalを使います。GPUが使えない場合や、対応しない形式、小さな分担、空き容量が少ない場合はCPUを使います。内蔵GPUの共有メモリはRAMと重複して数えません。提供側でGPUの計算に失敗した場合は、その範囲の重みを送り直して同じ端末のCPUで一度再試行します。RAMが足りなければ別の端末に移します。
 - 実際のCPU・GPUの計算時間と通信時間を次の行列の分配に反映します。割り当て済みの重みは再利用します。繰り返し使う行列で大きな偏りが続いた場合は分配を見直し、担当が変わった範囲だけ重みを転送します。大きな入力は列ごとに分けて一時メモリを抑えます。接続切れや容量不足で計算できなかった範囲は、別の提供側か生成側のCPUで再計算します。提供側の重みは接続終了時に解放します。
-- 分担できるのは読み取り専用でマッピングした重みを使う、対応形式・サイズの連続した2次元行列積です。特別な倍率や精度が指定された演算、KVキャッシュ、出力の組み立ては生成側のエンジンが処理します。画像生成では分散時の自動量子化をメモリ不足後の再試行まで保留します。モデルや通信環境によっては分担されず、または単体より遅くなる場合があります。
+- 分担できるのは読み取り専用でマッピングした重みを使う、対応形式・サイズの行列積（対応する3次元のバッチ処理を含む）です。特別な倍率や精度が指定された演算、KVキャッシュ、出力の組み立ては生成側のエンジンが処理します。画像生成では分散時の自動量子化をメモリ不足後の再試行まで保留します。モデルや通信環境によっては分担されず、または単体より遅くなる場合があります。
 - 生成側は転送済みのページを解放できるようOSに通知します。分散用の一時ファイルをSSDに作りません。モデルファイルの読み込みや再読み込み、OSによるスワップは起こり得ます。すべての端末で空きメモリが不足した場合やOSがプロセスを終了させた場合は、生成が完了しないことがあります。
 
 ## 生成に使う機器の選び方
@@ -243,7 +231,7 @@ Android（4B版・Lite版）、Windows、Linux、macOSで、生成側と計算�
 
 `src/tensors.rs` は Safetensors の構造を検査し、`ImageImport.java` は端末の選択結果を部品ごとに管理します。`Inference.java` と `native/image_options.h` は `stable-diffusion.cpp`（`master-1254-25168e5`）の C API へ渡します。新しい入力や別エンジンが要る場合は、ネイティブ側の許可リストと処理も追加します。登録・生成に成功するまで `verified_on` は `None` とし、成功した構成名だけを設定すると「対応済み」と表示されます。
 
-## 試験版のビルド
+## 2.0.0 のビルド
 
 Android・Windows・Linuxの標準ビルドは、CPU版に加えてVulkan版の推論エンジンも同梱します。ビルドホストにVulkan SDK（Vulkan-Hpp、SPIRV-HeadersのCMake設定、glslcを含む）を用意してください。Debian 13では `libvulkan-dev spirv-headers glslc` を使用できます。llama.cppが初回ビルド時にShaderc関連のソースを取得します。Windows向けのクロスビルドではMinGWのdlltoolとKhronosのエクスポート定義を使用し、アイコンをInkscapeまたはChromiumで書き出します。CPU版だけを作る場合は、エンジンのビルドからパッケージ作成・検証まで `export NAGI_VULKAN=OFF` を設定してください。
 
@@ -251,9 +239,9 @@ Android・Windows・Linuxの標準ビルドは、CPU版に加えてVulkan版の�
 
 - Linux と Windows のビルドは Linux x86_64 上で行います。Rust、CMake、Ninja、C/C++ コンパイラ、Git、curl、tar、pkg-config が必要です。Debian 13 のシステム版 Vulkan SDK を使う場合は `export VULKAN_SDK=/usr` を設定できます。
 - Linux は `./desktop/build-linux.sh` を実行します。
-- Windows は Python 3、MinGW-w64（`g++-mingw-w64-x86-64-posix`）、Inkscape または Chromium を用意し、`rustup target add x86_64-pc-windows-gnu` のあとに `./desktop/build-windows.sh` を実行します。署名する場合は冒頭の試験版用の設定も必要です。秘密鍵とパスワードはリポジトリの外に置いてください。
+- Windows は Python 3、MinGW-w64（`g++-mingw-w64-x86-64-posix`）、Inkscape または Chromium を用意し、`rustup target add x86_64-pc-windows-gnu` のあとに `./desktop/build-windows.sh` を実行します。Windows 版は未署名です。
 - macOS は Apple Silicon または Intel Mac 上で、Xcode Command Line Tools、CMake、Ninja、Rust を用意し、`./desktop/build-macos.sh` を実行します。Metal を使用します。別の Mac へソースを渡す場合は `./desktop/package-macos-source.sh` でビルドキットを作成できます。
-- 成果物は `build/release/` 以下の `distributed-preview1` を含む名前のアーカイブです。Windows と Linux の CPU 専用ビルドと Vulkan 同梱ビルドは同じファイル名を使うため、両方を残す場合は別の場所にコピーしてください。
+- 成果物は `build/release/` 以下の `2.0.0` を含む名前のアーカイブです。Windows と Linux の CPU 専用ビルドと Vulkan 同梱ビルドは同じファイル名を使うため、両方を残す場合は別の場所にコピーしてください。
 
 ### Android
 
@@ -267,7 +255,7 @@ export ENGINES="$PWD/build/engines-src"
 rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
 ./fetch-engines.sh
 ./engines.sh
-export KEYSTORE="$PWD/build/nagi-preview.jks"
+export KEYSTORE="$PWD/build/nagi.jks"
 read -rs -p "Keystore password " STOREPASS
 export STOREPASS
 test -f "$KEYSTORE" || keytool -genkeypair -alias nagi -keystore "$KEYSTORE" -storepass:env STOREPASS -keypass:env STOREPASS -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Nagi Android"
@@ -305,7 +293,7 @@ done
 
 署名するとファイルのSHA-256が変わります。公開時は署名後のファイルからチェックサムを作成してください。
 
-試験版の配布先は [gh-pages-assets の専用フォルダ](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages-assets/downloads/preview/distributed-1) です。Android は署名後に `Nagi-4B-1.5.8.2-distributed-preview1.apk`、`Nagi-Lite-1.5.8.2-distributed-preview1.apk` として配布します。試験版を更新するときは、対象 OS の `SHA256SUMS.txt` と [gh-pages](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/gh-pages) の試験版リンク、チェックサムを合わせて更新してください。
+未署名のファイルには `-unsigned.apk` を付けます。未署名のままでは Android にインストールできません。
 
 ## 検証
 
@@ -400,7 +388,7 @@ NAGI_AUTO=1 NAGI_PROMPT='a single bright red apple on a plain white background' 
 
 ## 通常版から引き継いだ過去の検証記録
 
-以下は過去のバージョンでの記録です。今回の試験版の動作や安定性を保証するものではありません。
+以下は過去のバージョンでの記録です。2.0.0 の検証結果とは異なります。
 
 - Rust の通常テスト 25 件、Clippy、Java のヘッダー検査・ダウンロード再開、Chromium の登録・改名・再読み込みと画面サイズのテストに合格。モデルの構成違い、欠落、破損、分割モデルの削除と復旧を含みます。
 - Linux x86_64 で SD 1.5 の実モデルから 256 × 256 px の画像を生成しました。Android 9 x86_64 エミュレーターでは旧版から更新後、同モデルの FP16 版を標準のファイル選択画面から登録し、アプリで生成・表示・PNG 保存まで確認しました。

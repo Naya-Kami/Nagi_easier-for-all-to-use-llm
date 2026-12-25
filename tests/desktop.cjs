@@ -54,7 +54,7 @@ async function test() {
     const page = await browser.newPage({ viewport: { width: 1080, height: 760 }, reducedMotion: 'reduce' });
     const errors = [];
     page.on('pageerror', (error) => errors.push(error));
-    page.setDefaultTimeout(5000);
+    page.setDefaultTimeout(Number(process.env.NAGI_TEST_TIMEOUT) || 5000);
     const click = (selector) => page.locator(selector).first().click();
     const resize = async (width, height) => {
       await page.setViewportSize({ width, height });

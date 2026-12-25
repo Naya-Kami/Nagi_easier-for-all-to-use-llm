@@ -18,7 +18,7 @@ const dispatch = data=>new Promise(resolve=>{
 async function main(){
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium',args:['--no-sandbox']});
   const page=await browser.newPage({viewport:{width:390,height:844},hasTouch:true});
-  page.setDefaultTimeout(5500);
+  page.setDefaultTimeout(Number(process.env.NAGI_TEST_TIMEOUT) || 5500);
   const errors=[];
   page.on('pageerror',e=>{errors.push(e.message);console.error(e)});
   const setup={total:2740937888,bytes:0,free:8200000000,reserve:64000000,ram:8100000000};

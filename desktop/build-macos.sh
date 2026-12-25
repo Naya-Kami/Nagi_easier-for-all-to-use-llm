@@ -7,13 +7,13 @@ if [[ "$(uname -s)" != "Darwin" ]]; then
 fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="1.5.8.2"
+VERSION="2.0.0"
 ARCH="$(uname -m)"
 export ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/macos-$ARCH"
 STAGE_PARENT="$ROOT/build/release/macos"
-APP_BUNDLE="$STAGE_PARENT/Nagi 試験版.app"
-ARCHIVE="$STAGE_PARENT/Nagi-${VERSION}-distributed-preview1-macos-${ARCH}.zip"
+APP_BUNDLE="$STAGE_PARENT/Nagi.app"
+ARCHIVE="$STAGE_PARENT/Nagi-${VERSION}-macos-${ARCH}.zip"
 JOBS="${JOBS:-$(sysctl -n hw.ncpu 2>/dev/null || echo 4)}"
 
 if [[ ! -f "$ENGINES/llama/ggml/CMakeLists.txt" || ! -f "$ENGINES/sd/ggml/CMakeLists.txt" ]]; then
@@ -42,7 +42,7 @@ strip -x "$APP_BUNDLE/Contents/MacOS/nagi" "$APP_BUNDLE/Contents/MacOS/nagi-llam
 chmod 755 "$APP_BUNDLE/Contents/MacOS/nagi" "$APP_BUNDLE/Contents/MacOS/nagi-llama" "$APP_BUNDLE/Contents/MacOS/nagi-sd"
 
 cp "$ROOT/desktop/icon.svg" "$APP_BUNDLE/Contents/Resources/icon.svg"
-cp "$ROOT/LICENSE" "$ROOT/assets/licenses.txt" "$ROOT/PREVIEW.txt" "$APP_BUNDLE/Contents/Resources/"
+cp "$ROOT/LICENSE" "$ROOT/assets/licenses.txt" "$APP_BUNDLE/Contents/Resources/"
 awk '/^## / { show = /^## Wi-Fi・Tailscale/ } show' "$ROOT/README.md" > "$APP_BUNDLE/Contents/Resources/WiFi.md"
 test -s "$APP_BUNDLE/Contents/Resources/WiFi.md"
 
@@ -54,7 +54,7 @@ BASE_PNG="$BUILD_DIR/icon.svg.png"
 rm -f "$BASE_PNG"
 qlmanage -t -s 1024 -o "$BUILD_DIR" "$ROOT/desktop/icon.svg" >/dev/null
 if [[ ! -s "$BASE_PNG" ]]; then
-  echo "Quick Look could not render the preview icon." >&2
+  echo "Quick Look could not render the app icon." >&2
   exit 1
 fi
 for sz in 16 32 128 256 512; do
@@ -77,19 +77,19 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<EOF
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
-  <string>jp.nagi.chat.preview</string>
+  <string>jp.nagi.chat</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleDisplayName</key>
-  <string>Nagi 試験版</string>
+  <string>Nagi</string>
   <key>CFBundleName</key>
-  <string>Nagi 試験版</string>
+  <string>Nagi</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
   <string>${VERSION}</string>
   <key>CFBundleVersion</key>
-  <string>18</string>
+  <string>20</string>
   <key>LSMinimumSystemVersion</key>
   <string>12.0</string>
   <key>NSLocalNetworkUsageDescription</key>
@@ -108,7 +108,7 @@ fi
 if command -v ditto >/dev/null 2>&1; then
   ditto -c -k --keepParent "$APP_BUNDLE" "$ARCHIVE"
 else
-  (cd "$STAGE_PARENT" && zip -q -r "$ARCHIVE" "Nagi 試験版.app")
+  (cd "$STAGE_PARENT" && zip -q -r "$ARCHIVE" "Nagi.app")
 fi
 
 echo "Built macOS app bundle: $APP_BUNDLE"

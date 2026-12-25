@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="jp.nagi.chat.preview" android:versionName="1.5.8.2-preview1" android:versionCode="19">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="jp.nagi.chat" android:versionName="2.0.0" android:versionCode="20">
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
@@ -6,7 +6,7 @@
  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
  <uses-permission android:name="android.permission.WAKE_LOCK"/>
  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
- <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="Nagi 4B 試験版" android:icon="@drawable/icon" android:theme="@style/Nagi" android:supportsRtl="true">
+ <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="Nagi 4B" android:icon="@drawable/icon" android:theme="@style/Nagi" android:supportsRtl="true">
   <service android:name="jp.nagi.chat.Inference" android:exported="false" android:process=":inference" android:foregroundServiceType="specialUse">
    <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="on_device_ai_inference"/>
   </service>

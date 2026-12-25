@@ -8,9 +8,9 @@ code=$(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' AndroidManifest.xml)
 for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
  apk="build/$name.apk"
  case $name in
-  Nagi-4B|Nagi) pkg=jp.nagi.chat.preview; label='Nagi 4B 試験版' ;;
-  Nagi-Lite) pkg=jp.nagi.chat.lite.preview; label='Nagi Lite 試験版' ;;
-  *) echo "Unknown preview edition: $name" >&2; exit 1 ;;
+  Nagi-4B|Nagi) pkg=jp.nagi.chat; label='Nagi 4B' ;;
+  Nagi-Lite) pkg=jp.nagi.chat.lite; label='Nagi Lite' ;;
+  *) echo "Unknown edition: $name" >&2; exit 1 ;;
  esac
  if [[ ${UNSIGNED:-0} == 1 ]]; then
   apk="${apk%.apk}-unsigned.apk"
@@ -26,7 +26,7 @@ for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
  unzip -tq "$apk"
  info=$(aapt dump badging "$apk")
  grep -E '^(package|sdkVersion|targetSdkVersion|native-code|launchable-activity)' <<< "$info"
- # Both preview packages use a different application ID while all Java
+ # Lite uses a different application ID while all Java
  # classes and JNI symbols remain in jp.nagi.chat.
  grep -Fq "package: name='$pkg' versionCode='$code' versionName='$version'" <<< "$info" || {
   echo "Expected $pkg $version ($code) in $apk" >&2; exit 1

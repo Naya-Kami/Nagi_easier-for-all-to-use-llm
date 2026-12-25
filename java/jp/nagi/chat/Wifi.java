@@ -19,7 +19,7 @@ final class Wifi {
 
     private static String providerSummary(String statusJson) {
         if (statusJson == null || statusJson.equals("off")) return "";
-        if (statusJson.contains("\"computing\":true")) return "Wi-Fi分散 · ホスト端末の計算を協力中";
+        if (statusJson.contains("\"computing\":true")) return "Wi-Fi分散 · ホスト端末の計算を分担中";
         if (statusJson.contains("\"connected\":true")) return "Wi-Fi分散 · ホスト端末と接続中";
         return "Wi-Fi分散のリソースを提供中（接続待機中）";
     }
@@ -34,13 +34,13 @@ final class Wifi {
             Notifications.releaseWifiLock(hostWifiLock);
             hostWifiLock = null;
         }
-        if (sharing) {
+        if (sharing && statusJson != null) {
             String label = providerSummary(statusJson);
             if (!label.equals(lastProviderLabel)) {
                 lastProviderLabel = label;
                 WifiService.sync(app, true, label);
             }
-        } else if (!lastProviderLabel.isEmpty()) {
+        } else if (!sharing && !lastProviderLabel.isEmpty()) {
             lastProviderLabel = "";
             WifiService.sync(app, false, "");
         }
@@ -78,7 +78,8 @@ final class Wifi {
                     || command.equals("clear") || command.equals("peers"))) {
                 String config = Inference.wifi("config");
                 peers = config == null || config.equals("error") || config.startsWith("error:") ? "" : config;
-                syncLocksAndService(context, sharing ? lastProviderLabel : "off");
+                // A peer update has no provider status. Keep the current notification.
+                syncLocksAndService(context, null);
             }
             if (ok && (command.startsWith("start ") || command.equals("stop")
                     || command.equals("status") || command.equals("kick"))) {

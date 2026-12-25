@@ -197,10 +197,10 @@ pub fn default_data_dir(exe_dir: &Path) -> PathBuf {
     #[cfg(target_os = "windows")]
     {
         if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
-            return PathBuf::from(dir).join("Nagi-Preview");
+            return PathBuf::from(dir).join("Nagi");
         }
         if let Some(dir) = std::env::var_os("APPDATA") {
-            return PathBuf::from(dir).join("Nagi-Preview");
+            return PathBuf::from(dir).join("Nagi");
         }
         return portable;
     }
@@ -210,17 +210,17 @@ pub fn default_data_dir(exe_dir: &Path) -> PathBuf {
             return PathBuf::from(home)
                 .join("Library")
                 .join("Application Support")
-                .join("Nagi-Preview");
+                .join("Nagi");
         }
         return portable;
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
         if let Some(xdg) = std::env::var_os("XDG_DATA_HOME").filter(|s| !s.is_empty()) {
-            return PathBuf::from(xdg).join("nagi-preview");
+            return PathBuf::from(xdg).join("nagi");
         }
         if let Some(home) = std::env::var_os("HOME") {
-            return PathBuf::from(home).join(".local").join("share").join("nagi-preview");
+            return PathBuf::from(home).join(".local").join("share").join("nagi");
         }
         portable
     }

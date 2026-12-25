@@ -2,10 +2,10 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="1.5.8.2"
+VERSION="2.0.0"
 export ENGINES="${ENGINES:-$ROOT/build/engines-src}"
 BUILD_DIR="$ROOT/build/desktop/linux-x86_64"
-PKG_NAME="Nagi-${VERSION}-distributed-preview1-linux-x86_64"
+PKG_NAME="Nagi-${VERSION}-linux-x86_64"
 STAGE_PARENT="$ROOT/build/release/linux"
 STAGE="$STAGE_PARENT/$PKG_NAME"
 ARCHIVE="$STAGE_PARENT/${PKG_NAME}.tar.gz"
@@ -59,10 +59,10 @@ test -s "$STAGE/WiFi.md"
 cat > "$STAGE/nagi.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
-Name=Nagi 試験版
+Name=Nagi
 Comment=Offline AI Chat & Image Generation
 Exec=__NAGI_BIN__
-Icon=nagi-preview
+Icon=nagi
 Terminal=false
 Categories=Utility;Graphics;
 StartupNotify=true
@@ -75,7 +75,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
 mkdir -p "$APP_DIR" "$ICON_DIR"
-cp "$HERE/icon.svg" "$ICON_DIR/nagi-preview.svg"
+cp "$HERE/icon.svg" "$ICON_DIR/nagi.svg"
 # Desktop entries parse string escapes before the quoting rules for Exec.
 [[ $HERE != *$'\n'* && $HERE != *$'\r'* ]] || exit 1
 bin=$(printf '%s/nagi\n' "$HERE" | sed 's/["$`\\]/\\&/g; s/\\/\\\\/g; s/%/%%/g')
@@ -85,18 +85,17 @@ while IFS= read -r line; do
   else
     printf '%s\n' "$line"
   fi
-done < "$HERE/nagi.desktop" > "$APP_DIR/nagi-preview.desktop"
-chmod 644 "$APP_DIR/nagi-preview.desktop"
+done < "$HERE/nagi.desktop" > "$APP_DIR/nagi.desktop"
+chmod 644 "$APP_DIR/nagi.desktop"
 if command -v update-desktop-database >/dev/null 2>&1; then
   update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
 fi
-echo "アプリメニューに登録しました: $APP_DIR/nagi-preview.desktop"
+echo "アプリメニューに登録しました: $APP_DIR/nagi.desktop"
 EOF
 chmod 755 "$STAGE/install-desktop.sh"
 
 cat > "$STAGE/README.txt" <<'EOF'
-Nagi 試験版 1（1.5.8.2）for Linux (x86_64)
-試験版です。動作の安定性および正常な動作は保証できません。
+Nagi 2.0.0 for Linux (x86_64)
 
 AVX2対応のx86_64 CPUが必要です。旧版が常駐している場合は「モデル管理」→「Nagiを終了」で終了してから起動してください。
 
@@ -120,7 +119,7 @@ AVX2対応のx86_64 CPUが必要です。旧版が常駐している場合は「
 - 会話モデル（.gguf）および画像モデル（.safetensors）の形式・登録欄は Android 版と共通です。
 
 【データの保存先】
-- 通常時: `~/.local/share/nagi-preview`（`$XDG_DATA_HOME` が設定されていれば `$XDG_DATA_HOME/nagi-preview`）
+- 通常時: `~/.local/share/nagi`（`$XDG_DATA_HOME` が設定されていれば `$XDG_DATA_HOME/nagi`）
 - ポータブル運用: `./nagi` と同じフォルダ内に `data` フォルダを作成しておくと、その中に保存します。
 - `--data-dir <フォルダ>` で保存先を指定することもできます。
 

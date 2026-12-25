@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="1.5.8.2"
-PKG_NAME="Nagi-${VERSION}-distributed-preview1-macos-source"
+VERSION="2.0.0"
+PKG_NAME="Nagi-${VERSION}-macos-source"
 OUT_DIR="$ROOT/build/release/macos"
 STAGE="$OUT_DIR/$PKG_NAME"
 ARCHIVE="$OUT_DIR/${PKG_NAME}.tar.gz"
@@ -12,7 +12,7 @@ GUIDE="$OUT_DIR/README-macOS.txt"
 rm -rf "$STAGE" "$ARCHIVE"
 mkdir -p "$STAGE"
 
-cp "$ROOT/Cargo.toml" "$ROOT/Cargo.lock" "$ROOT/LICENSE" "$ROOT/README.md" "$ROOT/PREVIEW.txt" "$ROOT/fetch-engines.sh" "$STAGE/"
+cp "$ROOT/Cargo.toml" "$ROOT/Cargo.lock" "$ROOT/LICENSE" "$ROOT/README.md" "$ROOT/fetch-engines.sh" "$STAGE/"
 chmod 755 "$STAGE/fetch-engines.sh"
 
 for dir in src native assets res; do
@@ -21,13 +21,13 @@ done
 
 mkdir -p "$STAGE/desktop"
 cp "$ROOT/desktop/Cargo.toml" "$ROOT/desktop/Cargo.lock" "$ROOT/desktop/build.rs" "$ROOT/desktop/icon.svg" \
-   "$ROOT/desktop/build-macos.sh" "$ROOT/desktop/build-linux.sh" "$ROOT/desktop/build-windows.sh" "$ROOT/desktop/sign-preview.sh" \
+   "$ROOT/desktop/build-macos.sh" "$ROOT/desktop/build-linux.sh" "$ROOT/desktop/build-windows.sh" \
    "$STAGE/desktop/"
-chmod 755 "$STAGE/desktop/build-macos.sh" "$STAGE/desktop/build-linux.sh" "$STAGE/desktop/build-windows.sh" "$STAGE/desktop/sign-preview.sh"
+chmod 755 "$STAGE/desktop/build-macos.sh" "$STAGE/desktop/build-linux.sh" "$STAGE/desktop/build-windows.sh"
 cp -R "$ROOT/desktop/src" "$STAGE/desktop/src"
 cp -R "$ROOT/desktop/native" "$STAGE/desktop/native"
 mkdir -p "$STAGE/desktop/win" "$STAGE/tests"
-cp "$ROOT"/desktop/win/{nagi.rc,nagi.manifest,worker.rc,preview.crt} "$STAGE/desktop/win/"
+cp "$ROOT"/desktop/win/{nagi.rc,nagi.manifest,worker.rc} "$STAGE/desktop/win/"
 # CMake resolves sources of EXCLUDE_FROM_ALL targets at configure time too.
 cp "$ROOT"/tests/{arm_dotprod,chat,matmul,sd}.cpp "$STAGE/tests/"
 
@@ -47,11 +47,10 @@ EOF
 chmod 755 "$STAGE/build-macos-app.sh"
 
 cat > "$GUIDE" <<'EOF'
-試験版です。動作の安定性および正常な動作は保証できません。
 
-Nagi 1.5.8.2 for macOS（Apple Silicon / Intel Mac 向けビルドキット）
+Nagi 2.0.0 for macOS（Apple Silicon / Intel Mac 向けビルドキット）
 
-このフォルダには、Mac 上で Metal GPU 対応の `Nagi 試験版.app` を 1 コマンドで作成できるソース一式が入っています。
+このフォルダには、Mac 上で Metal GPU 対応の `Nagi.app` を 1 コマンドで作成できるソース一式が入っています。
 （Linux ビルド環境には Apple の macOS SDK が含まれないため、Mac 実機上でビルドしてください。）
 
 【事前準備（初回のみ）】
@@ -62,15 +61,15 @@ Nagi 1.5.8.2 for macOS（Apple Silicon / Intel Mac 向けビルドキット）
 3. Rust を入れる（未導入の場合）:
    curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
-【Nagi 試験版.app の作成手順】
-1. `Nagi-1.5.8.2-distributed-preview1-macos-source.tar.gz` を展開し、そのフォルダへ移動します:
-   tar -xzf Nagi-1.5.8.2-distributed-preview1-macos-source.tar.gz
-   cd Nagi-1.5.8.2-distributed-preview1-macos-source
+【Nagi.app の作成手順】
+1. `Nagi-2.0.0-macos-source.tar.gz` を展開し、そのフォルダへ移動します:
+   tar -xzf Nagi-2.0.0-macos-source.tar.gz
+   cd Nagi-2.0.0-macos-source
 2. ビルドスクリプトを実行します:
    ./build-macos-app.sh
 3. 完了すると以下にアプリと ZIP が生成されます:
-   - `build/release/macos/Nagi 試験版.app`
-   - `build/release/macos/Nagi-1.5.8.2-distributed-preview1-macos-<arm64 または x86_64>.zip`
+   - `build/release/macos/Nagi.app`
+   - `build/release/macos/Nagi-2.0.0-macos-<arm64 または x86_64>.zip`
 
 【生成に使う機器とメモリ】
 「生成設定」→「生成に使う機器」で「自動で選ぶ」か、一覧にある機器を選びます。Apple Silicon の GPU は「内蔵GPU」です。Metal ではシステム既定の GPU を使います。
@@ -78,11 +77,11 @@ Nagi 1.5.8.2 for macOS（Apple Silicon / Intel Mac 向けビルドキット）
 「端末情報」で機種名と端末全体のメモリ使用量を確認できます。生成中は返答欄からも開けます。
 
 【起動方法】
-- 生成された `Nagi 試験版.app` を「アプリケーション」フォルダへコピーして開きます。
+- 生成された `Nagi.app` を「アプリケーション」フォルダへコピーして開きます。
 - 初回起動時に警告が出る場合は、Control キーを押しながらクリック →「開く」を選んでください。
-- データの保存先は `~/Library/Application Support/Nagi-Preview` です（`Contents/MacOS/data` を作成するとポータブル保存にも対応します）。
-- ウィンドウを閉じてもバックグラウンドで動作（生成・ダウンロード継続）します。もう一度 `Nagi 試験版.app` を開くと画面に再接続できます。
-- 完全に終了する場合は「モデル管理」→「Nagiを終了」、または `"Nagi 試験版.app/Contents/MacOS/nagi" --quit` を実行してください（`--exit-on-close` で自動終了に切り替えられます）。
+- データの保存先は `~/Library/Application Support/Nagi` です（`Contents/MacOS/data` を作成するとポータブル保存にも対応します）。
+- ウィンドウを閉じてもバックグラウンドで動作（生成・ダウンロード継続）します。もう一度 `Nagi.app` を開くと画面に再接続できます。
+- 完全に終了する場合は「モデル管理」→「Nagiを終了」、または `"Nagi.app/Contents/MacOS/nagi" --quit` を実行してください（`--exit-on-close` で自動終了に切り替えられます）。
 EOF
 
 cp "$GUIDE" "$STAGE/README-macOS.txt"

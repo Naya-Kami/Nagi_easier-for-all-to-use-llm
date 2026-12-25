@@ -4,24 +4,24 @@
 1 24 "nagi.manifest"
 
 #if defined(NAGI_ENGINE_LLAMA)
-#define NAGI_WORKER_DESC     "Nagi 試験版 Chat Inference Engine (llama.cpp)\0"
+#define NAGI_WORKER_DESC     "Nagi Chat Inference Engine (llama.cpp)\0"
 #define NAGI_WORKER_INTERNAL "nagi-llama\0"
 #define NAGI_WORKER_ORIGINAL "nagi-llama.exe\0"
 #elif defined(NAGI_ENGINE_SD)
-#define NAGI_WORKER_DESC     "Nagi 試験版 Image Generation Engine (stable-diffusion.cpp)\0"
+#define NAGI_WORKER_DESC     "Nagi Image Generation Engine (stable-diffusion.cpp)\0"
 #define NAGI_WORKER_INTERNAL "nagi-sd\0"
 #define NAGI_WORKER_ORIGINAL "nagi-sd.exe\0"
 #else
-#define NAGI_WORKER_DESC     "Nagi 試験版 Inference Engine\0"
+#define NAGI_WORKER_DESC     "Nagi Inference Engine\0"
 #define NAGI_WORKER_INTERNAL "nagi-worker\0"
 #define NAGI_WORKER_ORIGINAL "nagi-worker.exe\0"
 #endif
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 1,5,8,2
- PRODUCTVERSION 1,5,8,2
+ FILEVERSION 2,0,0,0
+ PRODUCTVERSION 2,0,0,0
  FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
- FILEFLAGS VS_FF_PRERELEASE
+ FILEFLAGS 0x0L
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
  FILESUBTYPE VFT2_UNKNOWN
@@ -32,12 +32,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "Naya-Kami\0"
             VALUE "FileDescription", NAGI_WORKER_DESC
-            VALUE "FileVersion", "1.5.8.2\0"
+            VALUE "FileVersion", "2.0.0\0"
             VALUE "InternalName", NAGI_WORKER_INTERNAL
             VALUE "LegalCopyright", "Copyright (c) 2026 Naya-Kami\0"
             VALUE "OriginalFilename", NAGI_WORKER_ORIGINAL
-            VALUE "ProductName", "Nagi 試験版\0"
-            VALUE "ProductVersion", "1.5.8.2\0"
+            VALUE "ProductName", "Nagi\0"
+            VALUE "ProductVersion", "2.0.0\0"
         END
     END
     BLOCK "VarFileInfo"

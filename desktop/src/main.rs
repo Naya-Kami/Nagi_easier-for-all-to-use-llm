@@ -19,8 +19,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 // The default browser can host both editions on 127.0.0.1. Cookies are
-// shared across ports, so never replace the stable launcher's session.
-const SESSION_COOKIE: &str = "nagi_preview_token";
+// shared across ports, so never replace the preview launcher's session.
+const SESSION_COOKIE: &str = "nagi_token";
 const INDEX_HTML: &str = include_str!("../../assets/index.html");
 const BRIDGE_JS: &[u8] = include_bytes!("bridge.js");
 const ICON_SVG: &[u8] = include_bytes!("../icon.svg");
@@ -356,11 +356,8 @@ fn local_api_request(port: u16, method: &str, path: &str, token: &str) -> bool {
     };
     let _ = stream.set_read_timeout(Some(Duration::from_millis(1000)));
     let _ = stream.set_write_timeout(Some(Duration::from_millis(1000)));
-    // An older preview may still be running in this data directory.
-    // Keep its CLI ping/quit working during upgrades without ever setting
-    // the old cookie in a browser.
     let req = format!(
-        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: {SESSION_COOKIE}={token}; nagi_token={token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: {SESSION_COOKIE}={token}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     );
     if stream.write_all(req.as_bytes()).is_err() || stream.flush().is_err() {
         return false;
@@ -393,11 +390,11 @@ fn remove_server_file_if_owned(path: &Path, token: &str) {
 fn main() {
     let args = parse_args();
     if args.show_version {
-        println!("Nagi 試験版 Desktop 1.5.8.2");
+        println!("Nagi Desktop 2.0.0");
         return;
     }
     if args.show_help {
-        println!("Nagi 試験版 Desktop 1.5.8.2\n  --data-dir <dir>   データの保存先を指定\n  --port <port>      ローカル待受ポートを指定\n  --no-browser       自動でウィンドウを開かない\n  --keep-alive       ウィンドウを閉じても終了しない（既定）\n  --exit-on-close    ウィンドウを閉じたあと自動終了する\n  --quit             バックグラウンドのNagiを終了する");
+        println!("Nagi Desktop 2.0.0\n  --data-dir <dir>   データの保存先を指定\n  --port <port>      ローカル待受ポートを指定\n  --no-browser       自動でウィンドウを開かない\n  --keep-alive       ウィンドウを閉じても終了しない（既定）\n  --exit-on-close    ウィンドウを閉じたあと自動終了する\n  --quit             バックグラウンドのNagiを終了する");
         return;
     }
 
@@ -509,10 +506,10 @@ mod origin_tests {
     use super::*;
 
     #[test]
-    fn preview_session_coexists_with_stable_cookie() {
+    fn stable_session_coexists_with_preview_cookie() {
         let cookies = parse_cookies("nagi_preview_token=preview; nagi_token=stable");
-        assert_eq!(cookies[SESSION_COOKIE], "preview");
-        assert!(!parse_cookies("nagi_token=stable").contains_key(SESSION_COOKIE));
+        assert_eq!(cookies[SESSION_COOKIE], "stable");
+        assert!(!parse_cookies("nagi_preview_token=preview").contains_key(SESSION_COOKIE));
     }
 
     #[test]

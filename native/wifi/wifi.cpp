@@ -866,6 +866,10 @@ struct Client {
                 peers[i]->lane.submit(pending[i], jobs[i]);
                 peerCount = i+1;
             }
+            // Start the cooldown after the slowest dial finishes. Otherwise
+            // a timeout longer than the interval blocks the very next matrix.
+            for (auto& ticket : pending) ticket.wait();
+            nextReconnect = Clock::now() + seconds(3);
             return;
         }
         if (Clock::now() < nextReconnect) return;
@@ -873,7 +877,6 @@ struct Client {
         for (unsigned i = 0; i < peerCount; ++i)
             if (peers[i] && !peers[i]->channel) anyDropped = true;
         if (!anyDropped) return;
-        nextReconnect = Clock::now() + seconds(3);
         struct Reconnect {
             Peer* peer = nullptr;
             bool operator()() {
@@ -903,6 +906,7 @@ struct Client {
                 for (auto& s : kv.second.slices)
                     if (s.peer == i && s.slot != maxSlots) s.slot = maxSlots;
         }
+        nextReconnect = Clock::now() + seconds(3);
     }
 
     void release(uint32_t id) {
@@ -1359,8 +1363,7 @@ struct PeerSession {
                     if (stopping) return;
                     try {
                         const std::string cfg = configString();
-                        auto re = connectSession(cfg, modeControlReconnect);
-                        re->stop = &stopping;
+                        auto re = connectSession(cfg, modeControlReconnect, &stopping);
                         re->writeFrame(frameInfo, currentProfile("host", "host", 0).toJson());
                         uint8_t tag = 0;
                         std::string payload;
@@ -1418,7 +1421,7 @@ struct PeerSession {
 
     bool activeForConfig() {
         std::lock_guard<std::mutex> lock(mutex);
-        return state != "disconnected";
+        return state == "connected";
     }
 
     std::string toJson() {

@@ -181,6 +181,7 @@ struct Stream {
     }
 
     void dial(const Endpoint& target) {
+        require(!stop || !stop->load());
         remote = target;
         if (remote.tail) {
             const auto source = tailSource(remote);
@@ -196,7 +197,14 @@ struct Stream {
             const int err = errno;
             if (err != EINPROGRESS) throwDialError(err);
 #endif
-            requireCode(ready(true, remote.tail ? 5000 : 1500), "timeout");
+            // Let a user disconnect even while a tunnel is unreachable.
+            const auto deadline = Clock::now() + milliseconds(remote.tail ? 5000 : 1500);
+            for (;;) {
+                require(!stop || !stop->load());
+                auto left = duration_cast<milliseconds>(deadline - Clock::now()).count();
+                requireCode(left > 0, "timeout");
+                if (ready(true, std::min(100, int(left)))) break;
+            }
             int soErr = 0;
             socklen_t len = sizeof(soErr);
             require(getsockopt(fd, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&soErr), &len) == 0);
@@ -447,7 +455,8 @@ struct Channel : Stream {
     }
 };
 
-inline std::unique_ptr<Channel> connectSession(std::string_view code, uint8_t mode) {
+inline std::unique_ptr<Channel> connectSession(std::string_view code, uint8_t mode,
+                                               const std::atomic<bool>* cancel = nullptr) {
     initSockets();
     auto sep = code.find('/');
     require(sep <= 3+INET6_ADDRSTRLEN && code.size() == sep + 65);
@@ -457,7 +466,7 @@ inline std::unique_ptr<Channel> connectSession(std::string_view code, uint8_t mo
 #endif
     SessionKey key;
     require(parseHex(code.substr(sep + 1), key.bytes.data(), key.bytes.size()));
-    auto c = std::make_unique<Channel>(Stream(socket(addr.family(), SOCK_STREAM, 0)));
+    auto c = std::make_unique<Channel>(Stream(socket(addr.family(), SOCK_STREAM, 0), cancel));
     c->dial(addr);
     c->transfer(true, &mode, 1, Clock::now() + seconds(3));
     c->handshakeSession(key, false);

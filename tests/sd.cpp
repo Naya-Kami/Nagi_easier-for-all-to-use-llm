@@ -60,8 +60,13 @@ int main(int argc, char** argv) {
         }
     }
     NagiPicture p{512, 288, 4, 0, 0, 7.f, "auto", "auto", "watercolor blue origami crane", "blurry"};
-    for (const auto sampler : {"auto","euler","euler_a","dpm++2m","dpm++2m_sde","heun"}) {
-        for (const auto schedule : {"auto","discrete","karras","exponential"}) {
+    for (const auto sampler : {"auto","euler","euler_a","dpm++2m","dpm++2mv2","dpm++2m_sde",
+                               "dpm++2m_sde_bt","dpm++2s_a","dpm2","heun","res_multistep",
+                               "res_2s","er_sde","euler_a_cfg_pp","euler_cfg_pp","euler_ge",
+                               "lcm","tcd","ddim_trailing","ipndm","ipndm_v","lms"}) {
+        for (const auto schedule : {"auto","discrete","karras","exponential","simple",
+                                    "sgm_uniform","beta","smoothstep","kl_optimal",
+                                    "bong_tangent","gits","lcm","flux","flux2","logit_normal"}) {
             Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
             p.sampler = sampler;
             p.schedule = schedule;

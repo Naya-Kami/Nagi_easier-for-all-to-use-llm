@@ -55,13 +55,13 @@ struct Device {
             constexpr size_t width = 512, cols = 16;
             std::vector<float> data(width*width, 0.01f), out(width*cols);
             const auto* weights = reinterpret_cast<const uint8_t*>(data.data());
-            auto measure = [](auto product, double fallback) {
+            auto measure = [](size_t w, size_t c, auto product, double fallback) {
                 if (!product()) return fallback;
                 const auto start = Clock::now();
                 if (!product()) return fallback;
-                return std::max(1., width*width*cols/micros(start));
+                return std::max(1., double(w)*w*c/micros(start));
             };
-            cpuRate = measure([&] {
+            cpuRate = measure(width, cols, [&] {
                 return cpu.multiply(GGML_TYPE_F32, width, width, cols, weights,
                                     data.data(), out.data(), width);
             }, cpuRate);
@@ -69,15 +69,19 @@ struct Device {
             gpu.start(mode, ram);
             const auto room = gpu.room(ram);
             if (!room) return;
-            auto block = gpu.allocate(GGML_TYPE_F32, width, width, cols, room);
+            const size_t gpuWidth = room >= (16ull << 20) ? 1024 : width;
+            const size_t gpuCols = room >= (16ull << 20) ? 32 : cols;
+            std::vector<float> gpuData(gpuWidth*gpuWidth, 0.01f), gpuOut(gpuWidth*gpuCols);
+            const auto* gpuWeights = reinterpret_cast<const uint8_t*>(gpuData.data());
+            auto block = gpu.allocate(GGML_TYPE_F32, uint32_t(gpuWidth), uint32_t(gpuWidth), uint32_t(gpuCols), room);
             if (!block) {
                 // A backend may support the actual model type but not F32.
                 gpuRate = cpuRate;
                 return;
             }
-            block->write(weights, 0, data.size()*sizeof(float));
-            gpuRate = measure([&] {
-                return gpu.multiply(*block, data.data(), out.data(), width, cols, batchValues(ram));
+            block->write(gpuWeights, 0, gpuData.size()*sizeof(float));
+            gpuRate = measure(gpuWidth, gpuCols, [&] {
+                return gpu.multiply(*block, gpuData.data(), gpuOut.data(), gpuWidth, gpuCols, batchValues(ram));
             }, 0);
         } catch (...) {
             // CPU execution remains available if sampling or the driver fails.
@@ -85,7 +89,7 @@ struct Device {
         }
     }
 
-    Capacity capacity(uint64_t budget = 8192*nagiMiB, bool fresh = false) {
+    Capacity capacity(uint64_t budget = 16384*nagiMiB, bool fresh = false) {
         refresh(fresh);
         if (gpu.integrated()) budget = std::min(budget, ram);
         const uint64_t video = gpuRate && !low ? gpu.room(ram) : 0;

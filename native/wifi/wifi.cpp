@@ -20,7 +20,11 @@ static bool supported(uint32_t type) {
         case GGML_TYPE_Q4_0: case GGML_TYPE_Q4_1: case GGML_TYPE_Q5_0:
         case GGML_TYPE_Q5_1: case GGML_TYPE_Q8_0: case GGML_TYPE_Q2_K:
         case GGML_TYPE_Q3_K: case GGML_TYPE_Q4_K: case GGML_TYPE_Q5_K:
-        case GGML_TYPE_Q6_K: return true;
+        case GGML_TYPE_Q6_K: case GGML_TYPE_IQ2_XXS: case GGML_TYPE_IQ2_XS:
+        case GGML_TYPE_IQ3_XXS: case GGML_TYPE_IQ1_S: case GGML_TYPE_IQ4_NL:
+        case GGML_TYPE_IQ3_S: case GGML_TYPE_IQ2_S: case GGML_TYPE_IQ4_XS:
+        case GGML_TYPE_IQ1_M: case GGML_TYPE_TQ1_0: case GGML_TYPE_TQ2_0:
+        case GGML_TYPE_MXFP4: return true;
         default: return false;
     }
 }
@@ -114,7 +118,7 @@ struct Server {
     Server(const Endpoint& bindTo, uint32_t mib, bool accelerate, const std::optional<Endpoint>& allowed)
         : host(assignedAddress(bindTo)), only(allowed), allowGpu(accelerate), limit(mib),
           listener(socket(host.family(), SOCK_STREAM, 0)) {
-        require(limit >= 32 && limit <= 8192);
+        require(limit >= 32 && limit <= 16384);
         if (only) require(only->tail == host.tail && only->family() == host.family());
         int one = 1;
 #ifdef _WIN32
@@ -256,7 +260,7 @@ struct Server {
             uint8_t tag = 0;
             std::string payload;
             while (!stop && (!c.stop || !c.stop->load())) {
-                c.readFrame(tag, payload, 8);
+                c.readFrame(tag, payload, 15);
                 if (tag == framePing) {
                     const uint32_t hostAvail = jsonU32(payload, "ramAvail");
                     {
@@ -599,7 +603,7 @@ struct Server {
 struct Slice {
     uint32_t first = 0, rows = 0, peer = maxPeers, slot = maxSlots;
     uint32_t cpuRows = 0;
-    bool done = false;
+    bool done = false, discarded = false;
 };
 struct Operation {
     Request request;
@@ -608,6 +612,7 @@ struct Operation {
     const float* x;
     float* y;
     uint64_t values;
+    bool lowRam = false;
     uint32_t pitch() const { return request[3]; }
     const uint8_t* at(uint32_t row) const { return weights+row*stride; }
 };
@@ -638,12 +643,17 @@ static void discard(const uint8_t* data, size_t bytes) {
 
 struct Peer {
     Lane lane;
+    std::string code;
     std::unique_ptr<Channel> channel;
     std::bitset<maxSlots> slots{};
     uint64_t assigned = 0;
     uint64_t rejectedSize = maxWeight+1;
     Candidate node;
     Clock::time_point nextRefresh{};
+
+    ~Peer() {
+        crypto_wipe(code.data(), code.size());
+    }
 
     void query(bool initial) {
         auto& c = *channel;
@@ -680,7 +690,7 @@ struct Peer {
 
     void forget(const Slice& slice, size_t stride, uint32_t id) {
         slots.reset(slice.slot);
-        assigned -= slice.rows*stride;
+        assigned -= std::min<uint64_t>(assigned, uint64_t(slice.rows)*stride);
         if (!channel) return;
         try {
             const auto command = releaseSlot(slice.slot, id);
@@ -721,10 +731,12 @@ struct Peer {
             r[4] = uint32_t(std::min<uint64_t>(limit, cols-col));
             const bool first = !col && upload;
             const auto start = Clock::now();
-            c.write(r.data(), sizeof(r));
+            const size_t sent = sizeof(float)*k*r[4];
+            const size_t received = sizeof(Report)+sizeof(float)*rows*r[4];
             if (first) {
+                c.write(r.data(), sizeof(r));
                 Offer offer;
-                c.read(offer.data(), sizeof(offer));
+                c.read(offer.data(), sizeof(offer), 15);
                 if (!offer[0]) {
                     rejectedSize = std::min<uint64_t>(rejectedSize, bytes);
                     return Result::declined;
@@ -735,11 +747,11 @@ struct Peer {
                 const auto* data = op.at(slice.first);
                 c.write(data, cpuBytes);
                 if (bytes > cpuBytes) c.write(data+cpuBytes, bytes-cpuBytes);
+                c.write(op.x+col*k, sent);
+            } else {
+                c.writePair(r.data(), sizeof(r), op.x+col*k, sent);
             }
-            const size_t sent = sizeof(float)*k*r[4];
-            const size_t received = sizeof(Report)+sizeof(float)*rows*r[4];
-            c.write(op.x+col*k, sent);
-            c.read(reply.data(), received);
+            c.read(reply.data(), received, 30);
             Report report;
             std::memcpy(&report, reply.data(), sizeof(report));
             node.capacity = capacityFrom(report);
@@ -747,7 +759,7 @@ struct Peer {
                 require(report.retryCpu == 1 && !report.gpuRate && slice.cpuRows < rows);
                 if (!upload) {
                     slots.reset(slice.slot);
-                    assigned -= bytes;
+                    assigned -= std::min<uint64_t>(assigned, uint64_t(bytes));
                     slice.slot = maxSlots;
                 }
                 return Result::retryCpu;
@@ -765,7 +777,10 @@ struct Peer {
             slice.slot = r[0];
             slots.set(r[0]);
             assigned += bytes;
-            discard(op.at(slice.first), bytes);
+            if (op.lowRam) {
+                discard(op.at(slice.first), bytes);
+                slice.discarded = true;
+            }
         }
         return Result::complete;
     }
@@ -796,71 +811,128 @@ struct Client {
     std::map<uintptr_t, Mapping> mappings;
     uint32_t serial = 0;
     std::unique_ptr<Device> device;
+    std::string activeComputeMode;
+    std::string activePeers;
     std::map<Identity, Plan> placed;
     std::array<std::unique_ptr<Peer>, maxPeers> peers;
     unsigned peerCount = 0;
     Clock::time_point nextMove{};
+    Clock::time_point nextReconnect{};
 
-    void connectAll(unsigned threads) {
-        struct Connect {
+    ~Client() {
+        crypto_wipe(activePeers.data(), activePeers.size());
+    }
+
+    void resetPeers() {
+        placed.clear();
+        for (auto& peer : peers) peer.reset();
+        peerCount = 0;
+        nextMove = {};
+        nextReconnect = {};
+        crypto_wipe(activePeers.data(), activePeers.size());
+        activePeers.clear();
+    }
+
+    void ensureConnected(unsigned threads) {
+        const char* mode = nagiComputeMode();
+        if (!device || activeComputeMode != mode) {
+            placed.clear();
+            activeComputeMode = mode;
+            device = std::make_unique<Device>(mode, true, threads);
+        }
+        const std::string& wanted = nagiWifiPeers();
+        if (activePeers != wanted) {
+            resetPeers();
+            activePeers = wanted;
+            struct Connect {
+                Peer* peer = nullptr;
+                bool operator()() {
+                    try {
+                        peer->channel = connectSession(peer->code, modeCompute);
+                        peer->query(true);
+                        return true;
+                    } catch (...) { peer->channel.reset(); return false; }
+                }
+            };
+            std::array<Connect, maxPeers> jobs;
+            std::array<Lane::Ticket, maxPeers> pending;
+            std::string_view codes(activePeers);
+            for (unsigned i = 0; i < maxPeers && !codes.empty(); ++i) {
+                const auto end = codes.find(' ');
+                peers[i] = std::make_unique<Peer>();
+                peers[i]->code = std::string(codes.substr(0, end));
+                codes.remove_prefix(end == codes.npos ? codes.size() : end+1);
+                jobs[i].peer = peers[i].get();
+                peers[i]->lane.submit(pending[i], jobs[i]);
+                peerCount = i+1;
+            }
+            return;
+        }
+        if (Clock::now() < nextReconnect) return;
+        bool anyDropped = false;
+        for (unsigned i = 0; i < peerCount; ++i)
+            if (peers[i] && !peers[i]->channel) anyDropped = true;
+        if (!anyDropped) return;
+        nextReconnect = Clock::now() + seconds(3);
+        struct Reconnect {
             Peer* peer = nullptr;
-            std::string_view code;
             bool operator()() {
                 try {
-                    peer->channel = connectSession(code, modeCompute);
+                    auto ch = connectSession(peer->code, modeCompute);
+                    peer->slots.reset();
+                    peer->assigned = 0;
+                    peer->channel = std::move(ch);
                     peer->query(true);
                     return true;
                 } catch (...) { peer->channel.reset(); return false; }
             }
         };
-        std::array<Connect, maxPeers> jobs;
+        std::array<Reconnect, maxPeers> jobs;
         std::array<Lane::Ticket, maxPeers> pending;
-        // The immutable job configuration outlives all tickets. Avoid making
-        // more in-memory copies of the session keys in worker threads.
-        std::string_view codes(nagiWifiPeers());
-        for (unsigned i = 0; i < maxPeers && !codes.empty(); ++i) {
-            const auto end = codes.find(' ');
-            jobs[i].code = codes.substr(0, end);
-            codes.remove_prefix(end == codes.npos ? codes.size() : end+1);
-            peers[i] = std::make_unique<Peer>();
+        std::array<bool, maxPeers> tried{};
+        for (unsigned i = 0; i < peerCount; ++i) {
+            if (!peers[i] || peers[i]->channel) continue;
+            tried[i] = true;
             jobs[i].peer = peers[i].get();
             peers[i]->lane.submit(pending[i], jobs[i]);
-            peerCount = i+1;
         }
-        device = std::make_unique<Device>(nagiComputeMode(), true, threads);
+        for (unsigned i = 0; i < peerCount; ++i) {
+            if (!tried[i]) continue;
+            pending[i].wait();
+            for (auto& kv : placed)
+                for (auto& s : kv.second.slices)
+                    if (s.peer == i && s.slot != maxSlots) s.slot = maxSlots;
+        }
     }
 
     void release(uint32_t id) {
-        if (mappings.empty()) {
-            placed.clear();
-            for (auto& peer : peers) peer.reset();
-            peerCount = 0;
-            nextMove = {};
-            device.reset();
-            return;
-        }
         std::array<bool, maxPeers> notify{};
         auto it = placed.lower_bound(Identity{id, 0, 0, 0, 0});
         while (it != placed.end() && std::get<0>(it->first) == id) {
             const auto& plan = it->second;
             for (const auto& s : plan.slices) {
-                if (s.slot == maxSlots) continue;
+                if (s.slot == maxSlots || s.peer >= peerCount || !peers[s.peer]) continue;
                 auto& peer = *peers[s.peer];
                 peer.slots.reset(s.slot);
-                peer.assigned -= s.rows*plan.stride;
+                peer.assigned -= std::min<uint64_t>(peer.assigned, uint64_t(s.rows)*plan.stride);
                 notify[s.peer] = true;
             }
             it = placed.erase(it);
         }
         const auto request = releaseMapping(id);
         for (unsigned i = 0; i < peerCount; ++i) {
+            if (!peers[i]) continue;
             auto& peer = *peers[i];
             if (!notify[i] || !peer.channel) continue;
             try {
                 peer.channel->write(request.data(), sizeof(request));
                 peer.nextRefresh = {};
-            } catch (...) { peer.channel.reset(); }
+            } catch (...) {
+                peer.channel.reset();
+                nextReconnect = Clock::now() + seconds(3);
+            }
         }
+        if (mappings.empty()) nextMove = {};
     }
 
     // New matrices use the latest samples. Reconsider cached ones only
@@ -930,7 +1002,7 @@ struct Client {
         if (plan.local.rows == rows[0]) next.local.gpu = std::move(plan.local.gpu);
         plan = std::move(next);
         if (plan.local.gpu) return;
-        device->prepare(plan.local, r[4], cached ? device->capacity(8192*nagiMiB, true) : nodes[0].capacity);
+        device->prepare(plan.local, r[4], cached ? device->capacity(16384*nagiMiB, true) : nodes[0].capacity);
         if (plan.local.gpu) {
             const auto gpuStart = first+plan.local.cpuRows();
             const auto size = (op.pitch()-gpuStart)*op.stride;
@@ -942,6 +1014,36 @@ struct Client {
     }
 
     bool execute(const Operation& op, Plan& plan) {
+        const auto n = op.request[4];
+        if (plan.count && !op.lowRam && n <= 8) {
+            bool allCachedAndResident = true;
+            double worstRemoteUs = 0;
+            for (unsigned j = 0; j < plan.count; ++j) {
+                const auto& s = plan.slices[j];
+                if (s.slot == maxSlots || s.discarded || s.peer >= peerCount ||
+                    !peers[s.peer] || !peers[s.peer]->channel) {
+                    allCachedAndResident = false;
+                    break;
+                }
+                const auto& node = peers[s.peer]->node;
+                if (node.link.bandwidth <= 0 || node.capacity.rate() <= 0) {
+                    allCachedAndResident = false;
+                    break;
+                }
+                const double rate = std::max(1., effectiveRate(node.capacity, s.rows, op.stride));
+                const double remoteUs = node.link.latency +
+                    4. * n * (op.request[2] + s.rows) / node.link.bandwidth +
+                    double(op.request[2]) * s.rows * n / rate;
+                worstRemoteUs = std::max(worstRemoteUs, remoteUs);
+            }
+            if (allCachedAndResident &&
+                fasterLocalOnly(op.request[2], op.request[3], n, op.stride, device->capacity(), worstRemoteUs)) {
+                Part fullLocal{plan.local.type, plan.local.k, op.pitch(), std::move(plan.local.gpu)};
+                const bool localOk = device->multiply(fullLocal, op.weights, op.x, op.y, op.pitch(), n);
+                plan.local.gpu = std::move(fullLocal.gpu);
+                return localOk;
+            }
+        }
         struct Job {
             unsigned index;
             Peer* peer;
@@ -968,7 +1070,6 @@ struct Client {
         // Remote transfers, remote products, the local CPU team and the
         // local GPU all have independent work. Never return with writes in flight.
         const uint32_t first = op.pitch()-plan.local.rows;
-        const auto n = op.request[4];
         bool ok = device->multiply(plan.local, op.at(first), op.x, op.y+first, op.pitch(), n);
         for (auto& ticket : pending) ok &= ticket.wait();
         if (!ok) return false;
@@ -978,6 +1079,7 @@ struct Client {
             // Recompute only an incomplete interval, including any columns
             // received before failure. Successes in other intervals stay valid.
             const auto lost = s.peer;
+            nextReconnect = Clock::now() + seconds(3);
             if (s.slot != maxSlots) peers[lost]->forget(s, op.stride, op.request[5]);
             s.slot = maxSlots;
             s.peer = maxPeers;
@@ -998,30 +1100,41 @@ struct Client {
         auto a = dst->src[0], b = dst->src[1];
         // The wire operation is a plain product. Preserve explicit precision
         // requirements and either operand's scale in the original engine.
+        // Contiguous 3D/4D activations against a 2D weight matrix (such as CFG
+        // and multi-batch diffusion steps) are identical in memory to a 2D
+        // matrix of width ne[1] * ne[2] * ne[3].
         if (dst->src[2] || dst->src[3] || ggml_prec_get_acc(dst) != GGML_PREC_UNDEFINED ||
             ggml_prec_get_src(dst, 1) != GGML_PREC_UNDEFINED ||
             dst->type != GGML_TYPE_F32 || b->type != GGML_TYPE_F32 ||
-            !ggml_is_matrix(a) || !ggml_is_matrix(b) || !ggml_is_matrix(dst) ||
+            !ggml_is_matrix(a) ||
             !ggml_is_contiguous(a) || !ggml_is_contiguous(b) || !ggml_is_contiguous(dst) ||
-            a->ne[0] != b->ne[0] || a->ne[1] != dst->ne[0] || b->ne[1] != dst->ne[1] ||
-            a->ne[0] > 65536 || a->ne[1] > 262144 || b->ne[1] < 1 || b->ne[1] > 65536) return false;
+            b->ne[1] < 1 || b->ne[2] < 1 || b->ne[3] < 1 ||
+            a->ne[0] != b->ne[0] || a->ne[1] != dst->ne[0] ||
+            b->ne[1] != dst->ne[1] || b->ne[2] != dst->ne[2] || b->ne[3] != dst->ne[3] ||
+            a->ne[0] > 65536 || a->ne[1] > 262144) return false;
+        if (uint64_t(b->ne[1]) > 131072 / uint64_t(b->ne[2]) ||
+            uint64_t(b->ne[1]) * uint64_t(b->ne[2]) > 131072 / uint64_t(b->ne[3])) return false;
+        const uint32_t cols = uint32_t(uint64_t(b->ne[1]) * uint64_t(b->ne[2]) * uint64_t(b->ne[3]));
+        if (cols < 1 || cols > 131072) return false;
         Request r{0, uint32_t(a->type), uint32_t(a->ne[0]), uint32_t(a->ne[1]), 1, 0};
         const auto bytes = weightBytes(r, true);
         if (bytes < 256ull*1024 || bytes != ggml_nbytes(a) ||
-            uint64_t(std::max(r[2], r[3]))*b->ne[1] > SIZE_MAX/sizeof(float)) return false;
+            uint64_t(std::max(r[2], r[3]))*cols > SIZE_MAX/sizeof(float)) return false;
         std::lock_guard<std::mutex> lock(mutex);
         const auto ptr = reinterpret_cast<uintptr_t>(a->data);
         auto it = mappings.upper_bound(ptr);
         if (it == mappings.begin()) return false;
         --it;
         if (ptr >= it->second.end || bytes > it->second.end-ptr) return false;
-        r[4] = uint32_t(b->ne[1]);
+        r[4] = cols;
         r[5] = it->second.id;
-        if (!device) connectAll(threads);
+        ensureConnected(threads);
         device->refresh();
 
+        const bool lowRam = device->low || device->ram < (1024ull << 20);
         Operation op{r, ggml_row_size(a->type, r[2]), static_cast<const uint8_t*>(a->data),
-                     static_cast<const float*>(b->data), static_cast<float*>(dst->data), batchValues(device->ram)};
+                     static_cast<const float*>(b->data), static_cast<float*>(dst->data),
+                     batchValues(device->ram), lowRam};
         Identity id{r[5], ptr, r[1], r[2], r[3]};
         auto found = placed.find(id);
         if (found == placed.end()) {
@@ -1043,8 +1156,7 @@ static Client& client() {
 } // namespace wifi
 
 extern "C" bool nagi_wifi_enabled() {
-    static const bool enabled = nagiDistributed();
-    return enabled;
+    return nagiDistributed();
 }
 extern "C" NagiWifiStats nagi_wifi_stats() {
     if (!nagi_wifi_enabled()) return {-1, 0, 0};
@@ -1172,7 +1284,7 @@ struct PeerSession {
         c.writeFrame(framePing, pingPayload);
         uint8_t tag = 0;
         std::string pong;
-        c.readFrame(tag, pong, 6);
+        c.readFrame(tag, pong, 10);
         require(tag == framePong);
         const auto elapsedMs = uint32_t(std::max<int64_t>(0, duration_cast<milliseconds>(Clock::now() - start).count()));
         const uint32_t pAvail = jsonU32(pong, "ramAvail");
@@ -1234,37 +1346,66 @@ struct PeerSession {
                     state = "reconnecting";
                     computing = false;
                 }
-                {
-                    std::unique_lock<std::mutex> lock(waitMutex);
-                    cv.wait_for(lock, milliseconds(500), [&] { return stopping.load(); });
-                }
-                if (stopping) return;
-                try {
-                    const std::string cfg = configString();
-                    auto re = connectSession(cfg, modeControlReconnect);
-                    re->stop = &stopping;
-                    re->writeFrame(frameInfo, currentProfile("host", "host", 0).toJson());
-                    uint8_t tag = 0;
-                    std::string payload;
-                    re->readFrame(tag, payload, 5);
-                    require(tag == frameInfo);
-                    DeviceProfile updated = DeviceProfile::fromJson(payload);
+                unsigned failures = 0;
+                unsigned handshakeRejects = 0;
+                while (!stopping && !c) {
+                    const int delayMs = failures == 0 ? 400
+                                      : failures < 6  ? int(std::min(4000u, 600u * failures))
+                                                      : 5000;
                     {
-                        std::lock_guard<std::mutex> lock(mutex);
-                        info = std::move(updated);
-                        if (info.limit > 0) limit = info.limit;
-                        if (!info.compute.empty()) compute = info.compute;
-                        if (info.threads > 0) threads = info.threads;
+                        std::unique_lock<std::mutex> lock(waitMutex);
+                        cv.wait_for(lock, milliseconds(delayMs), [&] { return stopping.load(); });
                     }
-                    doPing(*re);
-                    c = std::move(re);
-                } catch (...) {
-                    std::lock_guard<std::mutex> lock(mutex);
-                    state = "disconnected";
-                    computing = false;
-                    used = 0;
-                    gpuUsed = 0;
-                    return;
+                    if (stopping) return;
+                    try {
+                        const std::string cfg = configString();
+                        auto re = connectSession(cfg, modeControlReconnect);
+                        re->stop = &stopping;
+                        re->writeFrame(frameInfo, currentProfile("host", "host", 0).toJson());
+                        uint8_t tag = 0;
+                        std::string payload;
+                        re->readFrame(tag, payload, 5);
+                        require(tag == frameInfo);
+                        DeviceProfile updated = DeviceProfile::fromJson(payload);
+                        {
+                            std::lock_guard<std::mutex> lock(mutex);
+                            info = std::move(updated);
+                            if (info.limit > 0) limit = info.limit;
+                            if (!info.compute.empty()) compute = info.compute;
+                            if (info.threads > 0) threads = info.threads;
+                        }
+                        doPing(*re);
+                        c = std::move(re);
+                    } catch (const WifiError& e) {
+                        ++failures;
+                        const bool networkDown = (e.code == "timeout" || e.code == "refused" || e.code == "route");
+                        if (!networkDown) ++handshakeRejects;
+                        else handshakeRejects = 0;
+                        if (e.code == "auth" || e.code == "version" || handshakeRejects >= 2) {
+                            std::lock_guard<std::mutex> lock(mutex);
+                            state = "disconnected";
+                            computing = false;
+                            used = 0;
+                            gpuUsed = 0;
+                            return;
+                        }
+                        if (failures >= 6) {
+                            std::lock_guard<std::mutex> lock(mutex);
+                            state = "disconnected";
+                            computing = false;
+                            used = 0;
+                            gpuUsed = 0;
+                        }
+                    } catch (...) {
+                        ++failures;
+                        if (failures >= 6) {
+                            std::lock_guard<std::mutex> lock(mutex);
+                            state = "disconnected";
+                            computing = false;
+                            used = 0;
+                            gpuUsed = 0;
+                        }
+                    }
                 }
             }
         }

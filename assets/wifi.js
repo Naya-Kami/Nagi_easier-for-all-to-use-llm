@@ -8,6 +8,7 @@ let wifiBgTimer;
 let wifiLastSyncAt = 0;
 let wifiSyncedOnce = false;
 let wifiLastKey = '';
+let wifiSavedLimit = 1024;
 let stopWifiRefresh = () => {};
 
 function wifiErrorMessage(value, command) {
@@ -306,6 +307,10 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearTimeout(wifiBgTimer);
   else if (!$('wifiPanel')) syncWifiState();
 });
+window.syncWifiBackground = () => {
+  if ($('wifiPanel')) window.dispatchEvent(new Event('online'));
+  else syncWifiState();
+};
 
 function formatPinDisplay(pin) {
   const digits = String(pin || '').replace(/[^0-9]/g, '');
@@ -469,8 +474,9 @@ function showWifi() {
               <option value="cpu">CPUのみ</option>
             </select></label>
             <label>重み用のメモリ上限（RAMとGPUの合計）<select id="wifiLimit">
-              ${[64,128,256,512,1024,2048,4096,8192].map(n =>
-                '<option value="' + n + '"' + (n === 256 ? ' selected' : '') + '>' + n + ' MiB</option>').join('')}
+              ${[64,128,256,512,1024,2048,4096,8192,16384].map(n =>
+                '<option value="' + n + '"' + (n === wifiSavedLimit ? ' selected' : '') + '>' +
+                (n >= 1024 ? n + ' MiB（' + (n / 1024) + ' GiB）' : n + ' MiB') + '</option>').join('')}
             </select></label>
             <p class="hint">計算用の一時メモリは別に必要です。GPUが使えない場合はCPUで分担します。</p>
             <details class="wifiAdvanced">
@@ -1061,6 +1067,10 @@ function showWifi() {
   });
 
   $('wifiNetwork').onchange = () => renderInterfaces();
+  $('wifiLimit').onchange = () => {
+    const val = Number($('wifiLimit').value);
+    if (Number.isFinite(val) && val >= 64) wifiSavedLimit = val;
+  };
   $('wifiIp').onchange = () => {
     selected[network()] = $('wifiIp').value;
     $('wifiStart').disabled = !$('wifiIp').value;
@@ -1069,6 +1079,8 @@ function showWifi() {
     const host = $('wifiIp').value;
     if (!host || !endpoints.includes(host) || isTail(host) !== (network() === 'ts'))
       throw new Error('共有するIPアドレスを選んでください。');
+    const limitVal = Number($('wifiLimit').value);
+    if (Number.isFinite(limitVal) && limitVal >= 64) wifiSavedLimit = limitVal;
     const allowed = $('wifiAllow').value.trim();
     const args = ['start', host, $('wifiLimit').value, $('wifiCompute').value];
     if (allowed) {

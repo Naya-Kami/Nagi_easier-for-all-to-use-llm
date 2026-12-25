@@ -8,7 +8,7 @@
 namespace wifi {
 constexpr unsigned maxPeers = 4;
 constexpr uint32_t maxSlots = 8192;
-constexpr uint64_t maxWeight = 128ull << 20;
+constexpr uint64_t maxWeight = 512ull << 20;
 constexpr uint64_t maxValues = 2ull << 20;
 
 // Float elements per input or result buffer, after reserving OS headroom.
@@ -80,6 +80,18 @@ inline double effectiveRate(const Capacity& c, uint32_t rows, size_t stride) {
     return rows/std::max(cpuTime, video/c.gpu);
 }
 
+// When remote weights are already cached and the host still holds its clean
+// file mapping with ample spare RAM, skip network dispatch on tiny-batch (e.g.
+// single-token decode) steps whose round-trip latency exceeds local execution
+// of the entire matrix.
+inline bool fasterLocalOnly(uint32_t k, uint32_t m, uint32_t n, size_t stride,
+                            const Capacity& local, double worstRemoteUs) {
+    if (n > 8 || worstRemoteUs <= 0) return false;
+    const double rate = std::max(1., effectiveRate(local, m, stride));
+    const double localUs = double(k) * double(m) * double(n) / rate;
+    return worstRemoteUs > localUs * 1.25 && (worstRemoteUs - localUs) > 500.;
+}
+
 struct Candidate {
     Capacity capacity;
     Link link;
@@ -104,8 +116,7 @@ inline Division divide(uint32_t k, uint32_t m, uint32_t n, size_t stride,
                        const std::array<Candidate, maxPeers+1>& nodes) {
     // Estimate each helper's cost for one equal share. The activation is
     // broadcast, only that share's output travels back. Amortize the initial
-    // weight upload across 64 uses. Dampen network penalties because moving
-    // immutable weights off the initiating device also saves resident memory.
+    // weight upload across 64 uses.
     unsigned active = 1;
     for (unsigned i = 1; i <= maxPeers; ++i)
         if (nodes[i].uploadRoom() >= 16*stride) ++active;
@@ -120,13 +131,13 @@ inline Division divide(uint32_t k, uint32_t m, uint32_t n, size_t stride,
         caps[i] = i ? uint32_t(std::min<uint64_t>(m, room/stride)/16*16) : m;
         const auto sampleRows = std::min(caps[i], std::max(16u, uint32_t(share)/16*16));
         const double rate = std::max(1., effectiveRate(cap, sampleRows, stride));
-        const double memory = std::clamp(room/(share*stride), 0.125, 1.);
+        const double memory = std::clamp(room/(share*stride), i ? 0.125 : 0.25, 1.);
         score[i] = rate * memory;
         if (i) {
             const double network = node.link.latency +
                 (4.*n*(k+share) + share*stride/64.)/node.link.bandwidth;
             const double compute = k*share*n/rate;
-            score[i] /= std::sqrt(1.+network/std::max(1., compute));
+            score[i] /= 1. + network/std::max(1., compute);
         }
     }
     // Reserve a small local tile and redistribute each capped share among

@@ -30,14 +30,42 @@ const samplers = {
   euler_a: 'Euler a',
   euler: 'Euler',
   'dpm++2m': 'DPM++ 2M',
+  'dpm++2mv2': 'DPM++ 2M v2',
   'dpm++2m_sde': 'DPM++ 2M SDE',
+  'dpm++2m_sde_bt': 'DPM++ 2M SDE (Brownian)',
+  'dpm++2s_a': 'DPM++ 2S a',
+  dpm2: 'DPM2',
   heun: 'Heun',
+  res_multistep: 'RES Multistep',
+  res_2s: 'RES 2S',
+  er_sde: 'ER-SDE',
+  euler_a_cfg_pp: 'Euler a CFG++',
+  euler_cfg_pp: 'Euler CFG++',
+  euler_ge: 'Euler GE',
+  lcm: 'LCM',
+  tcd: 'TCD',
+  ddim_trailing: 'DDIM Trailing',
+  ipndm: 'iPNDM',
+  ipndm_v: 'iPNDM-v',
+  lms: 'LMS',
 };
+const twoStepSamplers = new Set(['heun', 'dpm2', 'dpm++2s_a', 'res_2s']);
 const schedules = {
   auto: '自動',
   discrete: 'Discrete',
   karras: 'Karras',
   exponential: 'Exponential',
+  simple: 'Simple',
+  sgm_uniform: 'SGM Uniform',
+  beta: 'Beta',
+  smoothstep: 'SmoothStep',
+  kl_optimal: 'KL Optimal',
+  bong_tangent: 'Bong Tangent',
+  gits: 'GITS',
+  lcm: 'LCM',
+  flux: 'Flux',
+  flux2: 'Flux2',
+  logit_normal: 'Logit-Normal',
 };
 const clipSkips = { 0: '自動', 1: '1', 2: '2' };
 const imageDefaults = {
@@ -540,7 +568,7 @@ function refreshStudio() {
     (changed ? '　調整あり' : '');
   const effSteps = stepsValid ? o.steps : 1;
   const area = Math.ceil(o.width / 64) * Math.ceil(o.height / 64);
-  const load = area * effSteps * (o.sampler === 'heun' ? 2 : 1);
+  const load = area * effSteps * (twoStepSamplers.has(o.sampler) ? 2 : 1);
   const grade = !dimValid || !stepsValid
     ? 'invalid'
     : area > 96 || load > 2400

@@ -104,6 +104,56 @@ static void planning() {
     check(gpuRows(c, 64, stride) == 64, "dedicated GPU without CPU weight storage");
     c.vram = 0;
     check(!gpuRows(c, 1024, stride), "CPU only");
+
+    Capacity fastHost{maxWeight, 0, maxWeight, 50000, 0};
+    check(fasterLocalOnly(2560, 2560, 1, stride, fastHost, 3500.), "tiny n=1 matrix avoids high Wi-Fi RTT");
+    check(!fasterLocalOnly(2560, 2560, 1, stride, fastHost, 180.), "low-latency loopback still dispatches");
+    check(!fasterLocalOnly(2560, 151936, 1, stride, {maxWeight, 0, maxWeight, 8000, 0}, 9000.),
+          "large n=1 vocabulary head still dispatches to faster helper");
+    check(!fasterLocalOnly(2560, 2560, 64, stride, fastHost, 3500.), "prefill and diffusion batches dispatch");
+}
+
+static void batched3dProduct() {
+    constexpr int k = 1024, m = 512, seq = 12, batch = 2;
+    const auto type = GGML_TYPE_Q4_K;
+    const auto bytes = ggml_row_size(type, k) * m;
+    auto* raw = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    check(raw != MAP_FAILED, "3d map");
+    std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(
+        ggml_init({8 * 1024 * 1024, nullptr, false}), ggml_free);
+    auto* a = ggml_new_tensor_2d(ctx.get(), type, k, m);
+    auto* b = ggml_new_tensor_3d(ctx.get(), GGML_TYPE_F32, k, seq, batch);
+    a->data = raw;
+    auto* c = ggml_mul_mat(ctx.get(), a, b);
+    auto* graph = ggml_new_graph_custom(ctx.get(), 32, false);
+    ggml_build_forward_expand(graph, c);
+    std::vector<float> row(k), weights(k, 1.f);
+    auto* left = static_cast<unsigned char*>(a->data);
+    auto* right = static_cast<float*>(b->data);
+    for (int i = 0; i < m; ++i) {
+        for (int j = 0; j < k; ++j) row[j] = ((i * 29 + j * 19) % 97 - 48) / 140.f;
+        ggml_quantize_chunk(type, row.data(), left + i * a->nb[1], 0, 1, k, weights.data());
+    }
+    for (int j = 0; j < k * seq * batch; ++j) right[j] = ((j * 11) % 89 - 44) / 100.f;
+    check(!mprotect(raw, bytes, PROT_READ), "3d protect");
+    const unsigned before = products();
+    nagi_wifi_map(a, raw, bytes);
+    check(ggml_graph_compute_with_ctx(ctx.get(), graph, 2) == GGML_STATUS_SUCCESS, "3d graph");
+    check(products() == before + 1 && nagi_wifi_stats().remote_mib > 0, "3d CFG batched linear dispatched");
+    auto traits = ggml_get_type_traits_cpu(type);
+    std::vector<unsigned char> packed(ggml_row_size(traits->vec_dot_type, k));
+    auto* out = static_cast<float*>(c->data);
+    for (int col = 0; col < seq * batch; ++col) {
+        ggml_get_type_traits_cpu(traits->vec_dot_type)->from_float(right + col * k, packed.data(), k);
+        for (int i = 0; i < m; ++i) {
+            float expected = NAN;
+            traits->vec_dot(k, &expected, 0, left + i * a->nb[1], 0, packed.data(), 0, 1);
+            check(std::abs(expected - out[col * m + i]) < 1e-3f, "3d matrix result");
+        }
+    }
+    nagi_wifi_unmap(a);
+    check(!nagi_wifi_stats().remote_mib, "3d unload releases cache");
+    munmap(raw, bytes);
 }
 
 static void product(ggml_type type, bool disconnect, bool large = false, bool backup = false) {
@@ -268,12 +318,16 @@ int main(int argc, char** argv) {
         return 0;
     }
     ggml_cpu_init();
+    check(!nagi_wifi_enabled(), "disabled before peers configured");
     planning();
 
     check(nagiWifiControl("code") == "error", "no code when stopped");
     check(nagiWifiControl("regen") == "error", "no regen when stopped");
     check(nagiWifiControl("kick") == "error", "no kick when stopped");
     check(nagiWifiControl("start 127.0.0.1 0") == "error", "invalid budget");
+    check(nagiWifiControl("start 127.0.0.1 16385") == "error", "budget above 16 GiB rejected");
+    check(nagiWifiControl("start 127.0.0.1 16384").find("\"limit\":16384") != std::string::npos, "16 GiB budget accepted");
+    check(nagiWifiControl("stop") == "off", "stop 16 GiB helper");
     check(nagiWifiControl("start 127.0.0.1 64cpu") == "error", "malformed budget");
     check(nagiWifiControl("start 127.0.0.1 64 invalid") == "error", "invalid compute choice");
     check(nagiWifiControl("start ts:100.64.0.1 64 cpu") == "error", "loopback test isolation");
@@ -396,10 +450,12 @@ int main(int argc, char** argv) {
     // Re-pair and keep persistent control channel alive for compute tests.
     check(nagiWifiControl("add " + code).find("\"state\":\"connected\"") != std::string::npos, "pair for compute");
     nagiWifiPeers() = nagiWifiControl("config");
+    check(nagi_wifi_enabled(), "dynamically enabled once peers configured");
     mappingLifecycle();
+    batched3dProduct();
     for (auto t : {GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_BF16, GGML_TYPE_Q4_0, GGML_TYPE_Q4_1,
                    GGML_TYPE_Q5_0, GGML_TYPE_Q5_1, GGML_TYPE_Q2_K, GGML_TYPE_Q3_K, GGML_TYPE_Q4_K,
-                   GGML_TYPE_Q5_K, GGML_TYPE_Q6_K})
+                   GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_IQ4_NL, GGML_TYPE_IQ4_XS})
         product(t, false);
     product(GGML_TYPE_F32, false, true);
     product(GGML_TYPE_Q8_0, true);

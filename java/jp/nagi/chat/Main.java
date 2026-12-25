@@ -198,13 +198,20 @@ public final class Main extends Activity {
 
     @Override
     protected void onDestroy() {
-        // Do NOT cancel active inference or transfers: foreground services keep
-        // them running in the background across Activity recreation/destruction.
-        Wifi.close();
+        // Do NOT cancel active inference, transfers, or background Wi-Fi provider/sessions
+        // across Activity recreation or backgrounding.
+        if (isFinishing() && !Wifi.sharing && Wifi.peers.isEmpty()) {
+            Wifi.close(getApplicationContext());
+        }
         BackgroundState.detach(this);
         web.removeJavascriptInterface("Native");
         web.destroy();
         super.onDestroy();
+    }
+
+    void refreshWifiUi() {
+        refreshKeepScreen();
+        js("window.syncWifiBackground && window.syncWifiBackground()");
     }
 
     public final class Bridge {
@@ -229,6 +236,7 @@ public final class Main extends Activity {
             String op = a.getString("op");
             if ("wifi".equals(op)) {
                 String command = a.getString("command");
+                if (command.startsWith("start ")) maybeRequestNotifications();
                 Wifi.queue.execute(() -> {
                     String value = Wifi.handle(getApplicationContext(), command);
                     refreshKeepScreen();

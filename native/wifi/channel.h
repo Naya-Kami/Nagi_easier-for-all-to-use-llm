@@ -209,14 +209,18 @@ struct Stream {
         while (size) {
             require((!stop || !stop->load()) && Clock::now() < end);
             checkRoute();
-            if (!ready(write, 100)) continue;
             int flags = 0;
 #ifdef MSG_NOSIGNAL
             flags = MSG_NOSIGNAL;
 #endif
             auto data = reinterpret_cast<char*>(p);
-            int n = write ? send(fd, data, int(size), flags) : recv(fd, data, int(size), 0);
-            if (n < 0 && retryable()) continue;
+            const int step = int(std::min<size_t>(size, 1u << 30));
+            int n = write ? send(fd, data, step, flags) : recv(fd, data, step, 0);
+            if (n < 0 && retryable()) {
+                require((!stop || !stop->load()) && Clock::now() < end);
+                ready(write, 100);
+                continue;
+            }
             require(n > 0);
             p += n;
             size -= n;
@@ -228,7 +232,7 @@ struct Stream {
 // records bind direction, contents and position to this one connection.
 struct Channel : Stream {
     crypto_aead_ctx tx{}, rx{};
-    std::array<uint8_t, chunk + 16> packet;
+    std::array<uint8_t, chunk + 16 + 80> packet;
     explicit Channel(Stream&& stream) : Stream(std::move(stream)) {}
     ~Channel() { crypto_wipe(&tx, sizeof(tx)); crypto_wipe(&rx, sizeof(rx)); }
 
@@ -370,7 +374,7 @@ struct Channel : Stream {
 
     void write(const void* data, size_t size) {
         auto p = static_cast<const uint8_t*>(data);
-        auto end = Clock::now() + seconds(8);
+        auto end = Clock::now() + seconds(12);
         // Allow slow Wi-Fi, but don't extend a transfer indefinitely for
         // a peer that only accepts one record just before each timeout.
         const auto deadline = end + seconds(size >> 20);
@@ -380,20 +384,40 @@ struct Channel : Stream {
             transfer(true, packet.data(), n+16, end);
             p += n;
             size -= n;
-            end = std::min(deadline, Clock::now() + seconds(8));
+            end = std::min(deadline, Clock::now() + seconds(12));
         }
     }
-    void read(void* data, size_t size, int timeout = 8) {
+
+    // Coalesce a small header record and the first payload record into one TCP
+    // segment while keeping identical AEAD record boundaries on the wire.
+    void writePair(const void* head, size_t headSize, const void* body, size_t bodySize) {
+        if (!bodySize || headSize > 64) {
+            if (headSize) write(head, headSize);
+            if (bodySize) write(body, bodySize);
+            return;
+        }
+        const auto* h = static_cast<const uint8_t*>(head);
+        const auto* b = static_cast<const uint8_t*>(body);
+        const size_t n0 = std::min(bodySize, chunk);
+        crypto_aead_write(&tx, packet.data()+16, packet.data(), nullptr, 0, h, headSize);
+        uint8_t* second = packet.data() + headSize + 16;
+        crypto_aead_write(&tx, second+16, second, nullptr, 0, b, n0);
+        transfer(true, packet.data(), headSize + 16 + n0 + 16, Clock::now() + seconds(12));
+        if (bodySize > n0) write(b + n0, bodySize - n0);
+    }
+
+    void read(void* data, size_t size, int timeout = 12) {
         auto p = static_cast<uint8_t*>(data);
         auto end = Clock::now() + seconds(timeout);
         const auto deadline = end + seconds(size >> 20);
+        const int stepTimeout = std::max(8, timeout);
         while (size) {
             auto n = std::min(size, chunk);
             transfer(false, packet.data(), n+16, end);
             requireCode(crypto_aead_read(&rx, p, packet.data(), nullptr, 0, packet.data()+16, n) == 0, "auth");
             p += n;
             size -= n;
-            end = std::min(deadline, Clock::now() + seconds(8));
+            end = std::min(deadline, Clock::now() + seconds(stepTimeout));
         }
     }
 
@@ -407,11 +431,11 @@ struct Channel : Stream {
             uint8_t((len >> 16) & 0xff),
             uint8_t((len >> 24) & 0xff)
         };
-        write(hdr, sizeof(hdr));
-        if (!payload.empty()) write(payload.data(), payload.size());
+        if (!payload.empty()) writePair(hdr, sizeof(hdr), payload.data(), payload.size());
+        else write(hdr, sizeof(hdr));
     }
 
-    void readFrame(uint8_t& tag, std::string& payload, int timeout = 8) {
+    void readFrame(uint8_t& tag, std::string& payload, int timeout = 12) {
         uint8_t hdr[5]{};
         read(hdr, sizeof(hdr), timeout);
         tag = hdr[0];

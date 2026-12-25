@@ -124,7 +124,6 @@ public:
             if (!ctx) return false;
             auto* input = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, k, n);
             auto* out = ggml_mul_mat(ctx.get(), block.tensor, input);
-            if (!ggml_backend_supports_op(backend.get(), out)) return false;
             ggml_set_input(input);
             ggml_set_output(out);
             auto* graph = ggml_new_graph_custom(ctx.get(), 8, false);
@@ -132,13 +131,20 @@ public:
             if (!ggml_gallocr_alloc_graph(scratch.get(), graph)) return false;
             ggml_backend_tensor_set(input, x+first*k, 0, n*k*sizeof(float));
             if (ggml_backend_graph_compute(backend.get(), graph) != GGML_STATUS_SUCCESS) return false;
-            output.resize(n*m);
-            ggml_backend_tensor_get(out, output.data(), 0, output.size()*sizeof(float));
-            for (size_t j = 0; j < n; ++j) {
-                const float* row = output.data()+j*m;
-                for (size_t i = 0; i < m; ++i)
-                    if (!(row[i] >= -1e30f && row[i] <= 1e30f)) return false;
-                std::copy_n(row, m, dst+(first+j)*pitch);
+            if (pitch == m) {
+                float* direct = dst + first*pitch;
+                ggml_backend_tensor_get(out, direct, 0, n*m*sizeof(float));
+                for (size_t idx = 0, total = n*m; idx < total; ++idx)
+                    if (!(direct[idx] >= -1e30f && direct[idx] <= 1e30f)) return false;
+            } else {
+                if (output.size() < n*m) output.resize(n*m);
+                ggml_backend_tensor_get(out, output.data(), 0, n*m*sizeof(float));
+                for (size_t j = 0; j < n; ++j) {
+                    const float* row = output.data()+j*m;
+                    for (size_t i = 0; i < m; ++i)
+                        if (!(row[i] >= -1e30f && row[i] <= 1e30f)) return false;
+                    std::copy_n(row, m, dst+(first+j)*pitch);
+                }
             }
         }
         return true;

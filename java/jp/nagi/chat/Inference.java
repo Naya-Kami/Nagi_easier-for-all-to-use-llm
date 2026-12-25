@@ -42,6 +42,7 @@ public final class Inference extends Service {
     private final AtomicBoolean finished = new AtomicBoolean(false);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakeLock;
+    private android.net.wifi.WifiManager.WifiLock wifiLock;
     private long lastStream;
     private long lastNotify;
     private long lastMarker;
@@ -74,6 +75,8 @@ public final class Inference extends Service {
         String jobId = msg.getData().getString("id");
         String payload = msg.getData().getString("job");
         if (jobId != null && payload != null) {
+            String peers = msg.getData().getString("wifiPeers");
+            wifiPeers = peers == null ? "" : peers;
             beginForeground(false, "モデルを読み込み中");
             startWorker(jobId, jobId, payload.contains("\"image\":true"), payload);
         }
@@ -138,6 +141,9 @@ public final class Inference extends Service {
         lastKind = 1;
         lastText = "モデルを読み込み中";
         wakeLock = Notifications.acquireWakeLock(this, "Nagi:Inference");
+        if (!wifiPeers.isEmpty()) {
+            wifiLock = Notifications.acquireWifiLock(this, "Nagi:InferenceWifi");
+        }
         writeActiveMarker(true);
         // Tokenizer regexes and image graphs can require a deeper native stack.
         new Thread(null, () -> runJob(payload), "NagiInference", 16L * 1024 * 1024).start();
@@ -275,6 +281,8 @@ public final class Inference extends Service {
                 : isImage ? "画像の生成が完了しました。" : "返答の生成が完了しました。";
             Notifications.postDone(this, Notifications.ID_DONE_INFERENCE, summary);
         }
+        Notifications.releaseWifiLock(wifiLock);
+        wifiLock = null;
         Notifications.releaseWakeLock(wakeLock);
         wakeLock = null;
         Notifications.stopForegroundCompat(this);
@@ -283,6 +291,8 @@ public final class Inference extends Service {
     }
 
     private void releaseAndStop() {
+        Notifications.releaseWifiLock(wifiLock);
+        wifiLock = null;
         Notifications.releaseWakeLock(wakeLock);
         wakeLock = null;
         Notifications.stopForegroundCompat(this);

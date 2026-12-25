@@ -34,7 +34,7 @@ for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
  grep -Fqx "application-label:'$label'" <<< "$info"
  grep -Fq "launchable-activity: name='jp.nagi.chat.Main'" <<< "$info"
  manifest=$(aapt dump xmltree "$apk" AndroidManifest.xml)
- for service in Inference TransferService; do
+ for service in Inference TransferService WifiService; do
   grep -Fq "=\"jp.nagi.chat.$service\"" <<< "$manifest"
  done
  for asset in assets/{index.html,app.js,images.js,transfers.js,wifi.js,hardware.js,studio.js,lora.js,style.css,studio.css,images.css,nagi.webp,licenses.txt}; do

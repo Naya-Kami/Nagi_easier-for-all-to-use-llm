@@ -366,6 +366,12 @@ fn legacy_picture_preferences_and_atomic_validation() {
     v["height"] = json!(1024);
     v["steps"] = json!(50);
     v["cfg"] = json!(5.5);
+    v["sampler"] = json!("er_sde");
+    v["schedule"] = json!("beta");
+    a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
+    v["sampler"] = json!("res_multistep");
+    v["schedule"] = json!("sgm_uniform");
+    a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
     v["sampler"] = json!("dpm++2m");
     v["schedule"] = json!("karras");
     v["negative"] = json!("文字・ロゴ");

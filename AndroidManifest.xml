@@ -10,6 +10,9 @@
   <service android:name="jp.nagi.chat.Inference" android:exported="false" android:process=":inference" android:foregroundServiceType="specialUse">
    <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="on_device_ai_inference"/>
   </service>
+  <service android:name="jp.nagi.chat.WifiService" android:exported="false" android:foregroundServiceType="specialUse">
+   <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="on_device_ai_inference"/>
+  </service>
   <service android:name="jp.nagi.chat.TransferService" android:exported="false" android:foregroundServiceType="dataSync"/>
   <activity android:name="jp.nagi.chat.Main" android:exported="true" android:configChanges="orientation|keyboardHidden|keyboard|screenSize|screenLayout|smallestScreenSize|uiMode|density" android:windowSoftInputMode="adjustResize">
    <intent-filter>

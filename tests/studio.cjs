@@ -79,25 +79,25 @@ async function main() {
           }
         }
         if (a.command === 'peers') value = JSON.stringify(peerList);
-        if (a.command === 'start 192.168.0.8 256 auto') {
+        if (a.command === 'start 192.168.0.8 1024 auto') {
           sharing = {
-            active: true, host: '192.168.0.8', limit: 256, used: 12, products: 20,
+            active: true, host: '192.168.0.8', limit: 1024, used: 12, products: 20,
             gpuUsed: 8, gpuProducts: 15, threads: 4, compute: 'auto', allowed: '',
             pinRotated: false, connected: true, computing: false, peerIp: '192.168.0.9', peer: mockHostProfile,
           };
           value = JSON.stringify(sharing);
         }
-        if (a.command === 'start 192.168.0.8 256 cpu') {
+        if (a.command === 'start 192.168.0.8 1024 cpu') {
           sharing = {
-            active: true, host: '192.168.0.8', limit: 256, used: 0, products: 0,
+            active: true, host: '192.168.0.8', limit: 1024, used: 0, products: 0,
             gpuUsed: 0, gpuProducts: 0, threads: 0, compute: 'cpu', allowed: '',
             pinRotated: false, connected: false, computing: false, peerIp: '', peer: null,
           };
           value = JSON.stringify(sharing);
         }
-        if (a.command === 'start ' + tailHost + ' 256 cpu ' + tailPeer) {
+        if (a.command === 'start ' + tailHost + ' 1024 cpu ' + tailPeer) {
           sharing = {
-            active: true, host: tailHost, limit: 256, used: 0, products: 0,
+            active: true, host: tailHost, limit: 1024, used: 0, products: 0,
             gpuUsed: 0, gpuProducts: 0, threads: 0, compute: 'cpu', allowed: tailPeer,
             pinRotated: true, connected: true, computing: true, peerIp: tailPeer, peer: mockHostProfile,
           };

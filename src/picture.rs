@@ -30,10 +30,49 @@ pub fn checked(v: &Value) -> Result<Value> {
     }
     if !matches!(
         v["sampler"].as_str(),
-        Some("auto" | "euler_a" | "euler" | "dpm++2m" | "dpm++2m_sde" | "heun")
+        Some(
+            "auto"
+                | "euler_a"
+                | "euler"
+                | "dpm++2m"
+                | "dpm++2mv2"
+                | "dpm++2m_sde"
+                | "dpm++2m_sde_bt"
+                | "dpm++2s_a"
+                | "dpm2"
+                | "heun"
+                | "res_multistep"
+                | "res_2s"
+                | "er_sde"
+                | "euler_a_cfg_pp"
+                | "euler_cfg_pp"
+                | "euler_ge"
+                | "lcm"
+                | "tcd"
+                | "ddim_trailing"
+                | "ipndm"
+                | "ipndm_v"
+                | "lms"
+        )
     ) || !matches!(
         v["schedule"].as_str(),
-        Some("auto" | "discrete" | "karras" | "exponential")
+        Some(
+            "auto"
+                | "discrete"
+                | "karras"
+                | "exponential"
+                | "simple"
+                | "sgm_uniform"
+                | "beta"
+                | "smoothstep"
+                | "kl_optimal"
+                | "bong_tangent"
+                | "gits"
+                | "lcm"
+                | "flux"
+                | "flux2"
+                | "logit_normal"
+        )
     ) || !matches!(v["clipSkip"].as_u64(), Some(0..=2))
     {
         return Err("サンプラー、スケジューラー、CLIPスキップを確認してください。");

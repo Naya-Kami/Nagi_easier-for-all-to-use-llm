@@ -106,7 +106,7 @@ final class BackgroundState {
     }
     static void setStarting(boolean v) { starting = v; }
 
-    private static Main currentUi() { return attached.get(); }
+    static Main currentUi() { return attached.get(); }
 
     static void writeAtomic(File target, String content) throws IOException {
         File tmp = new File(target.getParentFile(), target.getName() + ".tmp");
@@ -405,7 +405,7 @@ final class BackgroundState {
             Intent svc = new Intent(app, Inference.class)
                 .setAction(Inference.ACTION_START)
                 // Keep session keys out of the on-disk job and history.
-                .putExtra("wifiPeers", Wifi.peers)
+                .putExtra("wifiPeers", Wifi.currentPeers())
                 .putExtra(Inference.EXTRA_ID, id)
                 .putExtra(Inference.EXTRA_CHAT_ID, chatId)
                 .putExtra(Inference.EXTRA_IS_IMAGE, isImage);

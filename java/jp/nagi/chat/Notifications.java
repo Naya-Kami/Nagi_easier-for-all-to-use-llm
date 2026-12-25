@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.PowerManager;
 
@@ -20,6 +21,7 @@ final class Notifications {
     static final int ID_TRANSFER = 1002;
     static final int ID_DONE_INFERENCE = 1003;
     static final int ID_DONE_TRANSFER = 1004;
+    static final int ID_WIFI = 1005;
     private static final long WAKE_TIMEOUT_MS = 2L * 60L * 60L * 1000L;
 
     private Notifications() {}
@@ -148,6 +150,29 @@ final class Notifications {
     }
 
     static void releaseWakeLock(PowerManager.WakeLock lock) {
+        if (lock != null && lock.isHeld()) {
+            try { lock.release(); } catch (RuntimeException ignored) {}
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    static WifiManager.WifiLock acquireWifiLock(Context ctx, String tag) {
+        try {
+            WifiManager wm = ctx.getApplicationContext().getSystemService(WifiManager.class);
+            if (wm == null) return null;
+            int mode = Build.VERSION.SDK_INT >= 29
+                ? WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                : WifiManager.WIFI_MODE_FULL_HIGH_PERF;
+            WifiManager.WifiLock lock = wm.createWifiLock(mode, tag);
+            lock.setReferenceCounted(false);
+            lock.acquire();
+            return lock;
+        } catch (RuntimeException ignored) {
+            return null;
+        }
+    }
+
+    static void releaseWifiLock(WifiManager.WifiLock lock) {
         if (lock != null && lock.isHeld()) {
             try { lock.release(); } catch (RuntimeException ignored) {}
         }

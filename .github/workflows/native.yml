@@ -1,0 +1,78 @@
+name: Build 2.0.0 inference engines
+on:
+  push:
+    branches: [build/nagi-2.0.0-workers]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: linux, engine: llama, gpu: "ON"}
+          - {os: linux, engine: sd, gpu: "ON"}
+          - {os: windows, engine: llama, gpu: 'ON'}
+          - {os: windows, engine: llama, gpu: 'OFF'}
+          - {os: windows, engine: sd, gpu: 'ON'}
+          - {os: windows, engine: sd, gpu: 'OFF'}
+          - {os: arm64-v8a, engine: llama, gpu: 'OFF'}
+          - {os: arm64-v8a, engine: llama, gpu: 'ON'}
+          - {os: arm64-v8a, engine: sd, gpu: 'OFF'}
+          - {os: arm64-v8a, engine: sd, gpu: 'ON'}
+          - {os: x86_64, engine: llama, gpu: 'OFF'}
+          - {os: x86_64, engine: llama, gpu: 'ON'}
+          - {os: x86_64, engine: sd, gpu: 'ON'}
+          - {os: x86_64, engine: sd, gpu: 'OFF'}
+          - {os: x86, engine: llama, gpu: 'OFF'}
+          - {os: armeabi-v7a, engine: llama, gpu: 'OFF'}
+    env:
+      VULKAN_SDK: /usr
+      ENGINES: /tmp/engines
+      ENGINE: ${{ matrix.engine }}
+      ABI: ${{ matrix.os }}
+      GPU: ${{ matrix.gpu }}
+      CMAKE_BUILD_PARALLEL_LEVEL: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y curl git build-essential pkg-config cmake python3 unzip ninja-build libvulkan-dev glslc spirv-headers g++-mingw-w64-x86-64-posix
+          if [[ "$ABI" != windows && "$ABI" != linux ]]; then
+            curl -fsSL --retry 3 https://dl.google.com/android/repository/android-ndk-r27c-linux.zip -o /tmp/ndk.zip
+            echo '59c2f6dc96743b5daf5d1626684640b20a6bd2b1d85b13156b90333741bad5cc  /tmp/ndk.zip' | sha256sum -c -
+            unzip -q /tmp/ndk.zip -d /tmp
+          fi
+          ./fetch-engines.sh
+      - name: Compile and link
+        run: |
+          mkdir -p dist
+          args=(-DNAGI_VULKAN="$GPU" -DENGINE="$ENGINE" -DENGINES="$ENGINES" -DCMAKE_BUILD_TYPE=Release)
+          if [[ "$ABI" == linux ]]; then
+            cmake -S desktop/native -B out -G Ninja "${args[@]}" -DCMAKE_SKIP_RPATH=ON
+            ninja -C out -j3 nagi-$ENGINE
+            strip -o dist/nagi-$ENGINE out/nagi-$ENGINE
+          elif [[ "$ABI" == windows ]]; then
+            cmake -S desktop/native -B out -G Ninja "${args[@]}" -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc-posix -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres
+            ninja -C out -j3 nagi-$ENGINE
+            x86_64-w64-mingw32-strip -o dist/nagi-$ENGINE.exe out/nagi-$ENGINE.exe
+          else
+            ndk="/tmp/android-ndk-r27c"
+            cmake -S native -B out -G Ninja "${args[@]}" -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$ABI" -DANDROID_PLATFORM=android-28 -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON
+            ninja -C out -j3 nagi_$ENGINE
+            for f in out/libnagi*.so; do "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" -o "dist/$(basename "$f")" "$f"; done
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}-${{ matrix.engine }}-${{ matrix.gpu }}
+          path: dist/*
+          if-no-files-found: error

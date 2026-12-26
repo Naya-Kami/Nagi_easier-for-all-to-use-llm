@@ -1,0 +1,78 @@
+name: Verify Nagi 2.0.1 on GitHub Pages
+on:
+  push:
+    branches: [build/nagi-2.0.1-tests]
+    paths: ['.github/workflows/published.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check the public page, styles, scripts, previews and versioned files
+        env:
+          SITE: https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm
+          REV: 2fffa7cfcc02c9529e4dcca1dc0d45d1a26afc1b
+        run: |
+          cat > published.sha <<'SUMS'
+          872010496a7c2157142f2da41e9fda25584ebe50015ee1b5929b9cd27aa65bb0  index.html
+          704a01cbb19418d797f446d9cd9d1537e6547df1a137dacff85bafbf001e6612  assets/conversation.png
+          391e887d6ee9b9d7488da9abafeea46007f376041fb07a0f1bcfbf3ff7da2894  assets/gallery.png
+          9ff20b2bbf8787b6bd4b1dc3fc29ee60c3891de396b98dc2c2419a9a6e95b8e3  assets/icon.svg
+          0d2c7742b87f88e8a1b59141a7c71aa648d2661f111d01a0c902796402507680  assets/nagi.webp
+          15df3618e35cf228ee305ccc6070614eeae8cf3d67810a5bae2ea58b9d947e40  assets/night.png
+          8d9b6f3019f7dc778982c36dc4eb89dd4afb710d51c2a0850cb766e674882ae6  assets/pc-conversation.png
+          8e59be36fd7eb8b451e44709b0a48f7125178aa0c0fc7e96b085722eb480ef94  assets/pc-gallery.png
+          91f1997488bbfac08eb8cbd7ad1bdfef5e76926bcc75887273ab8644afc5b1d7  assets/pc-night.png
+          517fa400011befebc0b7ccd3618bda1b39c82b26cb7ca28541394b06ac34a1ec  assets/pc-prompts.png
+          72c46b637988b9fa33042ae9e718b8cb001b89e6c0b363d2bbe4eea0f319afa7  assets/prompts.png
+          590dccd7bf1b3ddf8f5c195294277da5b856101e110705c5c7c3990ea1de5b10  assets/site.css
+          6413828128721d1d002bb0e49f91f7ba382ce68a1c782f0dadb222099c189b00  assets/site.js
+          e02b68eb89f15b3ae197edc95c4da2a1bca49dcce1d9cfdb8a90e6a9d3eb8b0f  downloads/v2.0.1/SHA256SUMS.txt
+          f84dd27aec3ca9f99cd1042d7f6ae182af5c687b46349ae9a892154986b6de35  downloads/v2.0.1/macos/README-macOS.txt
+          SUMS
+          fetch() { curl -fsSL --retry 4 --retry-delay 3 --connect-timeout 20 "$1" -o "$2"; }
+          while read -r digest name; do
+            mkdir -p "$(dirname "$name")"
+            file="$name"
+            if [[ "$name" == index.html ]]; then file=""; fi
+            fetch "$SITE/$file?rev=$REV" "$name"
+          done < published.sha
+          sha256sum -c published.sha
+          for file in site.js site.css; do
+            fetch "$SITE/assets/$file?v=21" "$file"
+            cmp "assets/$file" "$file"
+          done
+          fetch "$SITE/downloads/v1.5.8.2/SHA256SUMS.txt" old-1.5.8.2.txt
+          fetch "$SITE/downloads/v2.0.0/SHA256SUMS.txt" old-2.0.0.txt
+          sha256sum -c <<'SUMS'
+          0196a0cb4c21573315a01c599b29cfc7bb30f8dfeee2f8b426893bb90e7a50a1  old-1.5.8.2.txt
+          7c16155d171653b1716651547daa76e68f7e517d248450487b2cb9570175d202  old-2.0.0.txt
+          SUMS
+      - name: Download and verify every 2.0.1 package from its published link
+        env:
+          BASE: https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/a0647a83225f37ed89fae17d53c714fc075fd4be/downloads/v2.0.1
+        run: |
+          manifest=downloads/v2.0.1/SHA256SUMS.txt
+          test "$(wc -l < "$manifest")" -eq 8
+          while read -r digest name; do
+            [[ "$name" =~ ^(android|macos|linux|windows)/[a-zA-Z0-9._-]+$ ]]
+            grep -Fq "$digest" index.html
+            mkdir -p "$(dirname "$name")"
+            if [[ $name == macos/README-macOS.txt ]]; then
+              grep -Fq "href=\"downloads/v2.0.1/$name\"" index.html
+              cp "downloads/v2.0.1/$name" "$name"
+            else
+              grep -Fq "href=\"$BASE/$name\"" index.html
+              curl --retry 4 --fail --silent --show-error --location "$BASE/$name" -o "$name"
+            fi
+          done < "$manifest"
+          sha256sum -c "$manifest"
+      - name: Check old and current source tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/tags/v2.0.0 --jq .object.sha)" = 66aaaacac94c74ac647eaa3ced9ee482994856c6
+          test "$(gh api repos/$GITHUB_REPOSITORY/git/ref/tags/v2.0.1 --jq .object.sha)" = 59df191b3f9473e48e268b883d33965abdcfc8a3
+          test "$(gh api repos/$GITHUB_REPOSITORY/commits/main --jq .sha)" = 59df191b3f9473e48e268b883d33965abdcfc8a3

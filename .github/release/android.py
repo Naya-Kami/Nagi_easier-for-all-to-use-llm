@@ -43,7 +43,7 @@ def wait_for(label, press=False):
                 if right <= x or bottom <= y:
                     continue
                 exact = text.strip() == label
-                is_button = node.get("clickable") == "true"
+                is_button = 2 if node.get("class") == "android.widget.Spinner" else int(node.get("clickable") == "true")
                 candidates.append((exact, is_button, text.strip(), (x + right) // 2, (y + bottom) // 2))
         if candidates:
             _, _, title, x, y = max(candidates)
@@ -91,8 +91,9 @@ def test(edition, package, folder, key):
         wait_for("生成設定", True)
         wait_for("設定を保存")
         wait_for("チャット", True)
-        wait_for("返答の長さの上限")
-        wait_for("512 トークン", True)
+        # Android's WebView exposes a collapsed HTML select by label only.
+        # Its numeric options are accessible after opening the spinner.
+        wait_for("返答の長さの上限", True)
         wait_for("256 トークン", True)
         wait_for("設定を保存", True)
         wait_for(home)
@@ -111,8 +112,8 @@ def test(edition, package, folder, key):
     wait_for("生成設定", True)
     wait_for("設定を保存")
     if upgrade:
+        # This text is populated from the selected value, uniquely for 256.
         wait_for("短めの回答向け")
-        wait_for("256 トークン")
         print("Same-key upgrade 2.0.0 -> 2.0.1 preserved the old setting", flush=True)
     shell("input", "keyevent", "KEYCODE_BACK")
     wait_for("Nagiへようこそ")

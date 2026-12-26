@@ -6,6 +6,8 @@
 
 [ダウンロードとチェックサム](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/) ・ [ソースコード](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/v2.0.0)
 
+**Android の配布について**　2.0.0 の4B版・Lite版は未署名APKです。そのままではインストールできません。[署名手順](#github-pages向けの未署名apk)を確認してください。従来の署名済みAPKをお使いの方は、更新用の署名済みファイルを入手するまで旧版を残してください。
+
 ## 更新時の注意
 
 通常版と同じアプリIDと保存先を使用します。デスクトップ版は「モデル管理」→「Nagiを終了」で常駐を終了し、新しいフォルダに展開します。Windows は `Nagi.exe`、Linux は `./nagi`、macOS は `Nagi.app` から起動してください。
@@ -17,6 +19,7 @@
 Android 9以降（API 28）およびデスクトップ向けのチャット・画像生成アプリです。4B版とデスクトップ版ではモデルをダウンロードできます。Wi-Fi・Tailscaleによる端末間の分散は初期状態でオフです。オフのままなら、モデル取得後の生成はオフラインで行えます。
 
 ## 動作環境と保存先
+
 - Windows 10 / 11 と Linux の x86_64 版は AVX2 対応 CPU が必要です。Linux は配布ページ記載の glibc と libstdc++ を確認してください。macOS は Apple Silicon または Intel Mac 向けです。
 - デスクトップ版の保存先: Windows `%LOCALAPPDATA%\Nagi` / Linux `~/.local/share/nagi` / macOS `~/Library/Application Support/Nagi`（実行ファイルと同じフォルダに `data` フォルダを置くとポータブル保存になります）。
 

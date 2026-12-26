@@ -48,6 +48,13 @@ for platform in ("build-linux", "build-windows", "build-macos", "package-macos-s
     require(path, f'VERSION="{version}"')
     if "preview" in read(path).lower() or "試験版" in read(path):
         raise ValueError(f"{path} still targets the preview")
+require("README.md", f"Nagi {version}（ビルド{code}）")
+require("README.md", f"/tree/v{version})")
+require("README.md", f'Nagi-$edition-{version}"')
+require("desktop/build-linux.sh", f"Nagi {version} for Linux")
+require("desktop/build-windows.sh", f"Nagi {version} for Windows")
+require("desktop/package-macos-source.sh", f"Nagi {version} for macOS")
+require("desktop/package-macos-source.sh", f"Nagi-{version}-macos-source.tar.gz")
 require("desktop/build-macos.sh", "<string>jp.nagi.chat</string>")
 require("desktop/src/bridge.js", f"version: () => '{version}'")
 require("desktop/src/main.rs", f"Nagi Desktop {version} (build {code})")

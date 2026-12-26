@@ -78,7 +78,8 @@ async function main() {
     await page.addInitScript(() => {
       window.Native = {
         perform: window.bridge,
-        version: () => '2.0.0',
+        version: () => '2.0.1',
+        buildNumber: () => 21,
         images: () => !location.search.includes('text-only'),
       };
     });
@@ -130,6 +131,10 @@ async function main() {
     await page.goto('https://nagi.invalid/index.html');
     await shown('[data-act=begin]');
     await shot('home');
+    await click('settings');
+    await shown('.versionRow');
+    assert.match(await page.locator('.versionRow').textContent(), /v2\.0\.1（ビルド21）/);
+    await key('Escape');
     await page.emulateMedia({ colorScheme: 'dark' });
     await theme('dark');
     await shot('night');

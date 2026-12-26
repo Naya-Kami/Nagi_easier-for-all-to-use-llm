@@ -1,18 +1,18 @@
 # Nagi-easier-for-all-to-use
 
-**Nagi 2.0.0 更新版（ビルド21）**　Android / Windows / Linux / macOS
+**Nagi 2.0.1（ビルド21）**　Android / Windows / Linux / macOS
 
 ホームからモデルの選択、会話の再開、端末情報の確認ができます。ライト・ダークの切り替え、文字サイズの調整、プロンプトの保存、会話内検索を追加しました。[使い方](#表示と入力)を参照してください。
 
-2.0.0 ではチャットと画像生成の計算を Wi-Fi・Tailscale 経由で最大4台の提供側と分担できます。分散は初期状態でオフです。使う端末をすべて 2.0.0 に更新し、[接続方法](#nagiの設定)を確認してください。
+チャットと画像生成の計算を Wi-Fi・Tailscale 経由で最大4台の提供側と分担できます。分散は初期状態でオフです。使う端末をすべて 2.0.1 に更新し、[接続方法](#nagiの設定)を確認してください。
 
-[ダウンロードとチェックサム](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/) ・ [ソースコード](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/v2.0.0%2B21)
+[ダウンロードとチェックサム](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/) ・ [ソースコード](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/v2.0.1)
 
-**Android の配布について**　2.0.0 の4B版・Lite版は未署名APKです。そのままではインストールできません。[署名手順](#github-pages向けの未署名apk)を確認してください。従来の署名済みAPKをお使いの方は、更新用の署名済みファイルを入手するまで旧版を残してください。
+**Android の配布について**　2.0.1 の4B版・Lite版は未署名APKです。そのままではインストールできません。[署名手順](#github-pages向けの未署名apk)を確認してください。従来の署名済みAPKをお使いの方は、更新用の署名済みファイルを入手するまで旧版を残してください。
 
 ## 更新時の注意
 
-2.0.0 初版（ビルド20）と同じアプリIDと保存先を使用します。「生成設定」の下部で現在のビルド番号を確認できます。デスクトップ版は「モデル管理」→「Nagiを終了」で常駐を終了し、新しいフォルダに展開します。Windows は `Nagi.exe`、Linux は `./nagi`、macOS は `Nagi.app` から起動してください。
+2.0.0（ビルド20）と同じアプリIDと保存先を使用します。「生成設定」の下部で現在のビルド番号を確認できます。デスクトップ版は「モデル管理」→「Nagiを終了」で常駐を終了し、新しいフォルダに展開します。Windows は `Nagi.exe`、Linux は `./nagi`、macOS は `Nagi.app` から起動してください。
 
 試験版の履歴やモデルは自動移行しません。デスクトップで試験版のデータを使う場合は両方を終了し、試験版の保存フォルダをバックアップして、コピーしたフォルダを `--data-dir` で指定してください。既存の通常版のデータに上書きしないでください。Android は試験版と別のアプリです。必要な画像やモデルを確認するまで旧アプリを削除しないでください。
 
@@ -247,7 +247,7 @@ Android（4B版・Lite版）、Windows、Linux、macOSで、生成側と計算�
 
 `src/tensors.rs` は Safetensors の構造を検査し、`ImageImport.java` は端末の選択結果を部品ごとに管理します。`Inference.java` と `native/image_options.h` は `stable-diffusion.cpp`（`master-1254-25168e5`）の C API へ渡します。新しい入力や別エンジンが要る場合は、ネイティブ側の許可リストと処理も追加します。登録・生成に成功するまで `verified_on` は `None` とし、成功した構成名だけを設定すると「対応済み」と表示されます。
 
-## 2.0.0 のビルド
+## 2.0.1 のビルド
 
 Android・Windows・Linuxの標準ビルドは、CPU版に加えてVulkan版の推論エンジンも同梱します。ビルドホストにVulkan SDK（Vulkan-Hpp、SPIRV-HeadersのCMake設定、glslcを含む）を用意してください。Debian 13では `libvulkan-dev spirv-headers glslc` を使用できます。llama.cppが初回ビルド時にShaderc関連のソースを取得します。Windows向けのクロスビルドではMinGWのdlltoolとKhronosのエクスポート定義を使用し、アイコンをInkscapeまたはChromiumで書き出します。CPU版だけを作る場合は、エンジンのビルドからパッケージ作成・検証まで `export NAGI_VULKAN=OFF` を設定してください。
 
@@ -257,7 +257,7 @@ Android・Windows・Linuxの標準ビルドは、CPU版に加えてVulkan版の�
 - Linux は `./desktop/build-linux.sh` を実行します。
 - Windows は Python 3、MinGW-w64（`g++-mingw-w64-x86-64-posix`）、Inkscape または Chromium を用意し、`rustup target add x86_64-pc-windows-gnu` のあとに `./desktop/build-windows.sh` を実行します。Windows 版は未署名です。
 - macOS は Apple Silicon または Intel Mac 上で、Xcode Command Line Tools、CMake、Ninja、Rust を用意し、`./desktop/build-macos.sh` を実行します。Metal を使用します。別の Mac へソースを渡す場合は `./desktop/package-macos-source.sh` でビルドキットを作成できます。
-- 成果物は `build/release/` 以下の `2.0.0` を含む名前のアーカイブです。Windows と Linux の CPU 専用ビルドと Vulkan 同梱ビルドは同じファイル名を使うため、両方を残す場合は別の場所にコピーしてください。
+- 成果物は `build/release/` 以下の `2.0.1` を含む名前のアーカイブです。Windows と Linux の CPU 専用ビルドと Vulkan 同梱ビルドは同じファイル名を使うため、両方を残す場合は別の場所にコピーしてください。
 
 ### Android
 
@@ -300,7 +300,8 @@ unset APK_7Z UNSIGNED
 
 ```bash
 for edition in 4B Lite; do
-  file="build/Nagi-$edition"
+  file="Nagi-$edition-2.0.1"
+  if [ ! -f "$file-unsigned.apk" ]; then file="build/Nagi-$edition"; fi
   zipalign -c -P 16 4 "$file-unsigned.apk" || exit 1
   apksigner sign --ks "$KEYSTORE" --out "$file.apk" "$file-unsigned.apk" || exit 1
   apksigner verify --verbose --print-certs "$file.apk" || exit 1
@@ -417,7 +418,7 @@ NAGI_AUTO=1 NAGI_PROMPT='a single bright red apple on a plain white background' 
 
 ## 通常版から引き継いだ過去の検証記録
 
-以下は過去のバージョンでの記録です。2.0.0 の検証結果とは異なります。
+以下は過去のバージョンでの記録です。2.0.1 の検証結果とは異なります。
 
 - Rust の通常テスト 25 件、Clippy、Java のヘッダー検査・ダウンロード再開、Chromium の登録・改名・再読み込みと画面サイズのテストに合格。モデルの構成違い、欠落、破損、分割モデルの削除と復旧を含みます。
 - Linux x86_64 で SD 1.5 の実モデルから 256 × 256 px の画像を生成しました。Android 9 x86_64 エミュレーターでは旧版から更新後、同モデルの FP16 版を標準のファイル選択画面から登録し、アプリで生成・表示・PNG 保存まで確認しました。

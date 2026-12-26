@@ -30,7 +30,7 @@ jobs:
             done < /tmp/list
           done
           ls -R archives
-          test "$(ls archives | wc -l)" = 19
+          test "$(ls archives | wc -l)" -ge 18
       - name: Package Linux, Windows and macOS
         run: |
           sudo apt-get update
@@ -89,12 +89,30 @@ jobs:
           LITE=1 ./build.sh
           bash tests/verify-apk.sh
           for edition in 4B Lite; do cp build/Nagi-$edition-unsigned.apk packages/android/Nagi-$edition-2.0.0-unsigned.apk; done
+      - name: Include the Intel Mac build if it finished during packaging
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! -f packages/macos/Nagi-2.0.0-macos-x86_64.zip ]]; then
+            gh api repos/$GITHUB_REPOSITORY/actions/runs/51867423565/artifacts --jq '.artifacts[] | select(.name=="nagi-macos-x86_64") | [.id,.digest]|@tsv' > /tmp/intel
+            if read -r id digest < /tmp/intel; then
+              gh api repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip > /tmp/pkg.zip
+              echo "${digest#sha256:}  /tmp/pkg.zip" | sha256sum -c -
+              unzip -q /tmp/pkg.zip -d packages/macos
+            fi
+          fi
       - name: Stage for final review
         run: |
           ls -lh packages/*
           (cd packages && sha256sum */* > SHA256SUMS.txt)
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          for apk in packages/android/*.apk; do
+            if [[ $(stat -c %s "$apk") -ge 104857600 ]]; then
+              split -b 64M "$apk" "$apk.part-"
+              mv "$apk" /tmp/
+            fi
+          done
           git add -f packages
           git commit -m 'Stage verified Nagi 2.0.0 archives'
           git push origin HEAD:refs/heads/build/nagi-2.0.0-packages

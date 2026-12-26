@@ -2,7 +2,7 @@ name: Test Nagi 2.0.1 on Android
 on:
   push:
     branches: [build/nagi-2.0.1-tests]
-    paths: ['.github/workflows/android.yml', '.github/release/android.py', '.github/release/emulator.sh', '.github/release/old-android.sha']
+    paths: ['.github/workflows/android.yml', '.github/release/android.py', '.github/release/Check.java', '.github/release/AndroidManifest.xml', '.github/release/checker.sh', '.github/release/emulator.sh', '.github/release/old-android.sha']
 permissions:
   contents: read
 jobs:
@@ -53,3 +53,11 @@ jobs:
           sha256sum -c .github/release/old-android.sha
       - name: Install, open, save settings, restart and test the Back gesture
         run: bash .github/release/emulator.sh
+      - name: Keep the emulator screen for test failure diagnosis
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-screen-${{ matrix.level }}-${{ matrix.image }}
+          path: /tmp/test-screen.png
+          retention-days: 1
+          if-no-files-found: ignore

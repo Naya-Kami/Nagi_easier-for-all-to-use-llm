@@ -8,6 +8,7 @@ if [[ ! -w /dev/kvm ]]; then
 fi
 echo "::notice::Setting up $image"
 packages=("build-tools;35.0.0" "$image")
+if [[ ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then packages+=("platforms;android-35"); fi
 if [[ ! -x "$ANDROID_HOME/emulator/emulator" ]]; then packages+=("emulator"); fi
 if [[ ! -x "$ANDROID_HOME/platform-tools/adb" ]]; then packages+=("platform-tools"); fi
 timeout 600 "$sdk/sdkmanager" "${packages[@]}"
@@ -30,6 +31,7 @@ pid=$!
 finish() {
   status=$?
   if ((status != 0)); then
+    timeout 8 adb exec-out screencap -p > /tmp/test-screen.png || true
     tail -18 /tmp/avd.log
     timeout 8 adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity|jp.nagi.chat' | head -18 || true
     timeout 8 adb logcat -d -s ActivityTaskManager ActivityManager AndroidRuntime lowmemorykiller chromium | grep -Ei 'jp.nagi.chat|FATAL|launcher3|am_anr|crashed|killing|force.finish' | tail -60 || true

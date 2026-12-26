@@ -2,6 +2,7 @@ pub mod image_formats;
 mod lora;
 mod model_delete;
 mod picture;
+mod prompts;
 mod tensors;
 use serde_json::{json, Value};
 use std::{fs, path::Path};
@@ -101,6 +102,7 @@ fn view(state: &Value) -> Value {
         .ok()
         .map(|i| &state["chats"][i]);
     json!({"models":models,"loras":state["loras"],"active":state["active"],"chat":chat,"budget":state["budget"],
+           "appearance":state["appearance"],
            "compute":compute_mode(state).unwrap_or("auto"),"highPerformance":state["highPerformance"] == true,
            "imageFormats":image_formats::catalog(),
            "imageComponents":image_formats::component_catalog(),
@@ -505,6 +507,9 @@ fn storage(dir: &Path, st: &Value, a: &Value) -> Result<Value> {
 }
 
 pub fn execute(dir: &Path, a: Value) -> Result<Value> {
+    if matches!(s(&a, "op"), "prompts" | "savePrompt" | "deletePrompt") {
+        return prompts::execute(dir, &a);
+    }
     if a["op"] == "imageCatalog" {
         return Ok(image_formats::catalog());
     }
@@ -566,6 +571,19 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
         result["setup"] = a["setup"].clone();
         result["componentState"] = image_formats::component_status(dir);
         return Ok(result);
+    }
+    if op == "appearance" {
+        let theme = s(&a, "theme");
+        let font = a["font"].as_u64();
+        if !matches!(theme, "system" | "light" | "dark")
+            || !matches!(font, Some(15 | 16 | 18 | 20))
+            || !a["enterSends"].is_boolean()
+        {
+            return Err("表示と入力の設定を確認してください。");
+        }
+        st["appearance"] = json!({"theme":theme,"font":font,"enterSends":a["enterSends"]});
+        atomic(&file, &st)?;
+        return Ok(st["appearance"].take());
     }
     if matches!(op, "favorite" | "renameModel") {
         let value = apply(&mut st, &a)?;

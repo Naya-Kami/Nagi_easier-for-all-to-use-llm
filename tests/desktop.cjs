@@ -20,15 +20,18 @@ function core(commands) {
   return results.at(-1);
 }
 function seed() {
-  const image = randomUUID();
+  const image = randomUUID(), anotherImage = randomUUID();
   const time = new Date(2020, 1, 1).getTime();
   const commands = [
     { op: 'register', id: art, type: 'image', name: 'SD 1.5', size: 2000000000 },
     { op: 'send', id: image, text: '水彩の風景', time: new Date(2020, 0, 1).getTime() },
     { op: 'finish', id: image, status: 'done' },
+    { op: 'send', id: anotherImage, text: '夜明けの海', time: new Date(2020, 0, 2).getTime() },
+    { op: 'finish', id: anotherImage, status: 'done' },
     { op: 'register', id: chat, type: 'chat', preferred: true, name: 'テスト'.repeat(19), size: 2700000000 },
   ];
   fs.copyFileSync('assets/nagi.webp', path.join(dir, image + '.img'));
+  fs.copyFileSync('assets/nagi.webp', path.join(dir, anotherImage + '.img'));
   for (let i = 1; i <= 21; i++) {
     const id = randomUUID();
     commands.push(
@@ -65,6 +68,11 @@ async function test() {
     const focus = (id) => page.evaluate(() => document.activeElement.id).then((v) => assert.equal(v, id));
     await page.goto(start.replace(/^NAGI_URL=/, ''));
     await page.waitForSelector('#sidebar .empty');
+    await click('.brandbar [data-act=appearance]');
+    await click('[data-key=font][data-id="18"]');
+    await click('[data-act=saveAppearance]');
+    await page.locator('#layer').waitFor({state:'hidden'});
+    assert.equal(core([{ op:'menu' }]).appearance.font,18);
     await click('.startModel[data-act=addImage]');
     const methods = await page.locator('.imageMethods').boundingBox();
     const slots = await page.locator('.imageSlotsWrap').boundingBox();
@@ -78,6 +86,15 @@ async function test() {
     await click('[data-act=begin][data-id="' + chat + '"]');
     await page.waitForSelector('.tile');
     await focus('input');
+    assert.equal(await page.locator('#input').evaluate(el => getComputedStyle(el).fontSize),'18px');
+    await click('#app [data-act=prompts]');
+    await click('#panel [data-act=editPrompt]');
+    await page.fill('#promptTitle','テスト');
+    await page.fill('#promptText','会話に含めない内容');
+    await click('#panel [data-act=savePrompt]');
+    await page.waitForSelector('.promptItem [data-act=editPrompt]');
+    assert.equal(core([{ op:'prompts' }]).items.length,1);
+    await page.keyboard.press('Escape');
     for (const [width, height] of [
       [1080, 760], [1366, 768], [1920, 1080], [960, 540], [900, 760], [680, 600],
     ]) {
@@ -160,6 +177,18 @@ async function test() {
     await click('.output');
     await page.waitForSelector('.photoSpecs');
     assert((await page.locator('.preview').boundingBox()).x < (await page.locator('.photoSpecs').boundingBox()).x);
+    assert.equal(await page.textContent('.photoPrompt p'),'水彩の風景');
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.textContent('.photoPrompt p'),'夜明けの海');
+    await click('[data-act=viewPhoto]');
+    await page.waitForSelector('#photoStage');
+    await click('#photoStage button');
+    assert(await page.isVisible('#photoStage.zoomed'));
+    await click('.viewerTools [data-act=zoomPhoto]');
+    await click('[data-act=previousPhoto]');
+    assert.equal(await page.textContent('.photoNav span'),'1 / 2');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.textContent('.photoPrompt p'),'水彩の風景');
     await page.keyboard.press('Escape');
     await click('#chatButtons [data-act=new]');
     await click('[data-act=begin][data-id="' + chat + '"]');

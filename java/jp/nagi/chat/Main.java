@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.*;
@@ -214,8 +215,46 @@ public final class Main extends Activity {
         js("window.syncWifiBackground && window.syncWifiBackground()");
     }
 
+    @Override
+    public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        if (pageReady) js("window.paintAppearance && window.paintAppearance()");
+    }
+
+    private void paintSystemBars(boolean dark) {
+        if (isFinishing() || isDestroyed()) return;
+        Window window = getWindow();
+        int color = dark ? 0xff0d181e : 0xfff5f8f8;
+        window.setStatusBarColor(color);
+        window.setNavigationBarColor(color);
+        web.setBackgroundColor(color);
+        if (Build.VERSION.SDK_INT >= 35) {
+            // Edge-to-edge windows draw the root view underneath system bars.
+            ((View) web.getParent()).setBackgroundColor(color);
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = window.getInsetsController();
+            int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+            if (controller != null) controller.setSystemBarsAppearance(dark ? 0 : mask, mask);
+        } else {
+            View decor = window.getDecorView();
+            int flags = decor.getSystemUiVisibility();
+            int mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            decor.setSystemUiVisibility(dark ? (flags & ~mask) : (flags | mask));
+        }
+    }
+
     public final class Bridge {
+        @JavascriptInterface public boolean systemDark() {
+            return (getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)
+                == Configuration.UI_MODE_NIGHT_YES;
+        }
+        @JavascriptInterface public void paintBars(boolean dark) {
+            runOnUiThread(() -> paintSystemBars(dark));
+        }
         @JavascriptInterface public boolean setup4B() { return BuildInfo.FOUR_B; }
+        @JavascriptInterface public int buildNumber() { return BuildInfo.CODE; }
         @JavascriptInterface public String version() { return BuildInfo.VERSION; }
         @JavascriptInterface public void cancelTransfer() {
             runOnUiThread(BackgroundState::cancelTransfer);
@@ -380,6 +419,10 @@ public final class Main extends Activity {
                 case "new":
                 case "remove":
                 case "settings":
+                case "appearance":
+                case "prompts":
+                case "savePrompt":
+                case "deletePrompt":
                 case "storage":
                 case "select":
                     break;

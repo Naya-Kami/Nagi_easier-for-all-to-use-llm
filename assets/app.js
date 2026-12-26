@@ -1,6 +1,16 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
 const paths = {
+  expand: 'M8 4H4v4m12-4h4v4M4 16v4h4m8 0h4v-4M9 9 4 4m11 5 5-5M9 15l-5 5m11-5 5 5',
+  zoom: 'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM16 16l6 6M7 10h6M10 7v6',
+  shrink: 'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0ZM16 16l6 6M7 10h6',
+  guide: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM9.5 9a2.6 2.6 0 1 1 3.9 2.2c-1.2.7-1.4 1-1.4 2.3M12 17h.01',
+  display: 'M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 17v4m-4 0h8',
+  moon: 'M20.8 14a9 9 0 0 1-11-11 9.2 9.2 0 1 0 11 11Z',
+  sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  book: 'M5 6a3 3 0 0 1 3-3h11v18H8a3 3 0 0 1-3-3V6ZM5 18a3 3 0 0 1 3-3h11M14 3v8l-2.5-2L9 11V3',
+  chevronUp: 'm6 15 6-6 6 6',
+  radio: 'M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0m-4 4h.01',
   pause: 'M8 5v14M16 5v14',
   swap: 'M3 8h17l-4-4M21 16H4l4 4',
   layers: 'm12 3 10 5-10 5L2 8l10-5zM2 12l10 5 10-5M2 16l10 5 10-5',
@@ -69,6 +79,7 @@ function button(act, k, title, id, cls) {
     act +
     '" data-id="' +
     esc(id || '') +
+    '" title="' + esc(title) +
     '" aria-label="' +
     esc(title) +
     '">' +
@@ -108,6 +119,9 @@ window.receive = (n, raw) => {
     else cb.resolve(value);
   }
 };
+function versionLabel() {
+  return esc(Native.version()) + (Native.buildNumber ? '（ビルド' + esc(Native.buildNumber()) + '）' : '');
+}
 function toast(text) {
   clearTimeout(toastTimer);
   $('toast').textContent = text;
@@ -135,25 +149,30 @@ function drawHeader() {
   const picker = $('picker');
   const sendButton = $('send');
   const label = busy ? '生成を停止' : '送信';
+  $('app').classList.toggle('generating', !!busy);
   updatePictureShortcut(model);
   $('model').textContent = model.name;
   picker.querySelector('small').innerHTML = model.id
     ? '<em class="' + wifiStateClass() + '"></em>' + esc(wifiMode('端末内で実行')) +
       (model.loras && model.loras.length ? ' · LoRA ' + model.loras.length + '件' : '')
     : state.chat ? '以前のモデルは未登録です' : '端末内のファイルを選択';
-  input.placeholder = model.type === 'image' ? '描きたい画像を入力' : 'メッセージを入力';
-  sendButton.innerHTML = icon(busy ? 'stop' : 'up');
+  $('findChat').hidden = !state.chat;
+  updatePlaceholder(model.type);
+  if (sendButton.getAttribute('aria-label') !== label) sendButton.innerHTML = icon(busy ? 'stop' : 'up');
   sendButton.setAttribute('aria-label', label);
   if (Native.desktop) {
     sendButton.title = label;
     picker.title = model.name;
   }
 }
+const supportsImages = !Native.images || Native.images();
 const suggestions = [
   ['map', '旅行プラン', '春の京都を半日で巡るプランを考えて。'],
   ['pen', '文章を作成', '打ち合わせ後のお礼メールを、丁寧で簡潔に書いて。'],
   ['food', '献立を考える', '鮭ときのこを使った、簡単な夕食の献立を考えて。'],
-  ['image', '画像を生成', 'a teal origami crane flying over a quiet lake, watercolor, warm sunrise'],
+  supportsImages
+    ? ['image', '画像を生成', 'a teal origami crane flying over a quiet lake, watercolor, warm sunrise']
+    : ['chat', '翻訳する', '「お会いできてうれしいです」を自然な英語にしてください。'],
 ];
 const artSuggestions = [
   ['map', '水彩の風景', 'misty mountains, a calm lake at sunrise, layered watercolor, soft colors'],
@@ -171,48 +190,36 @@ const artSuggestions = [
 ];
 function home() {
   const art = isImage();
+  const needsImage = !art && supportsImages && !state.models.some(m => m.type === 'image');
   main.innerHTML =
     '<div class="welcome"><img class="hero" src="nagi.webp" alt=""><h1>' +
-    (art ? 'どんな絵を描きますか？' : 'こんにちは、Nagiです。') +
+    (art ? 'どんな絵を描きますか？' : '何をお手伝いしましょうか？') +
     '</h1><p>' +
-    (art ? 'イメージを言葉で伝えてください' : '今日は何をお手伝いしましょうか？') +
+    (art ? '構図や色、画風を言葉で伝えてください。' : '例を選ぶと、質問を編集してから送信できます。') +
     '</p><div class="suggestions">' +
     (art ? artSuggestions : suggestions)
       .map(
         (p, i) =>
           '<button class="tile" data-act="example" data-id="' +
           i +
-          '"><span>' +
+          '" title="' + esc(p[2]) + '"><span>' +
           glyph(p[0]) +
           icon('arrow') +
           '</span>' +
-          p[1] +
-          '</button>',
+          (i === 3 && needsImage ? '画像モデルを登録' : p[1]) +
+          '<small>' + (i === 3 && needsImage ? '画像生成に使うファイルを選択' : esc(p[2])) + '</small></button>',
       )
       .join('') +
     '</div></div>';
 }
-function format(t) {
-  const fence = String.fromCharCode(96).repeat(3);
-  return esc(t)
-    .split(fence)
-    .map((part, i) =>
-      i % 2
-        ? '<pre>' + part + '</pre>'
-        : part
-            .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
-            .replace(/^#{1,4} (.+)$/gm, '<strong>$1</strong>'),
-    )
-    .join('');
-}
-function entry(e) {
+function entry(e, modelName) {
   let result = '',
     actions = '';
   if (e.id === busy) {
-    result = '<span class="status" id="progress"><i class="pulse"></i>準備中</span>';
+    result = '<span class="status" id="progress" role="status"><i class="pulse"></i>準備中</span>';
     actions = button('hardware', 'chip', '端末情報', '', 'reuse');
   } else if (e.error) {
-    result = '<span class="status">' + esc(e.reason || '前回の生成が中断されました。') + '</span>';
+    result = '<span class="status failure">' + esc(e.reason || '前回の生成が中断されました。') + '</span>';
     actions = button('reuse', 'retry', '入力欄に戻す', e.id, 'reuse');
   } else if (e.file) {
     result =
@@ -227,8 +234,8 @@ function entry(e) {
   } else {
     result = format(e.reply || '');
     actions =
-      button('copy', 'copy', '回答をコピー', e.id) +
-      button('reuse', 'retry', '質問を入力欄に戻す', e.id);
+      button('copy', 'copy', '回答をコピー', e.id, 'messageAction') +
+      button('reuse', 'pen', '質問を編集', e.id, 'messageAction');
     if (e.status === 'limit') actions += '生成上限に達しました';
     if (e.status === 'stopped') actions += '生成を停止しました';
     if (e.status === 'unsaved') actions += '未保存 · 必要な回答はコピーしてください';
@@ -239,11 +246,12 @@ function entry(e) {
     '</div><article class="assistant"><div class="author"><i>' +
     icon(e.type === 'image' ? 'image' : 'star') +
     '</i>' +
-    esc(messageModelName(e)) +
+    '<span class="ellipsis" title="' + esc(modelName) + '">' + esc(modelName) + '</span>' +
+    (busy === e.id ? '<span id="elapsed">0:00</span>' : '') +
     (e.loras && e.loras.length
       ? '<span class="replyLora">LoRA ' + e.loras.length + '件</span>'
       : '') +
-    '</div><div class="body" id="body-' +
+    '</div><div class="body' + (busy !== e.id && !e.error && !e.file ? ' answer' : '') + '" id="body-' +
     e.id +
     '">' +
     result +
@@ -252,44 +260,104 @@ function entry(e) {
     '</div></article>'
   );
 }
+// History is append-only. Keep unchanged messages, selections and decoded
+// images in place during streaming, model changes and settings updates.
+function renderThread() {
+  let thread = main.querySelector('.thread');
+  if (!thread || thread.dataset.chat !== current()) {
+    main.innerHTML = '<div class="thread"></div>';
+    thread = main.firstElementChild;
+    thread.dataset.chat = current();
+  }
+  const modelsById = new Map(state.models.map(m => [m.id, m.name]));
+  const entries = state.chat.entries;
+  const added = document.createDocumentFragment();
+  entries.forEach((item, i) => {
+    const name = modelsById.get(item.modelId) || item.name;
+    const generating = item.id === busy;
+    const turn = thread.children[i] || document.createElement('div');
+    const prior = turn.message;
+    if (!prior || prior.id !== item.id || turn.generating !== generating ||
+        turn.modelName !== name || prior.text !== item.text || prior.reply !== item.reply ||
+        prior.status !== item.status || prior.error !== item.error || prior.reason !== item.reason ||
+        prior.file !== item.file) {
+      turn.className = 'turn';
+      turn.innerHTML = entry(item, name);
+      turn.modelName = name;
+      turn.generating = generating;
+      if (!prior) added.appendChild(turn);
+    }
+    turn.message = item;
+  });
+  while (thread.children.length > entries.length) thread.lastElementChild.remove();
+  thread.appendChild(added);
+}
 function bottom() {
   main.scrollTop = main.scrollHeight;
+  $('latest').hidden = true;
 }
+main.addEventListener('scroll', updateLatest, { passive: true });
 function draw(value, scroll) {
   if (value.setup) setupInfo = value.setup;
+  const keepSearch = !$('findBar').hidden && value.chat && value.chat.id === current();
+  if (keepSearch) unmark();
+  else endFind(false);
   state = value;
+  trackGeneration();
   if (!sidebar.hidden) highlightChat();
   if (inMenu()) {
     drawStart();
     return;
   }
   drawHeader();
+  refreshMeter();
   if (!state.chat) {
+    $('latest').hidden = true;
     home();
     return;
   }
   const y = main.scrollTop;
-  main.innerHTML = '<div class="thread">' + state.chat.entries.map(entry).join('') + '</div>';
-  if (scroll) {
-    bottom();
-    main.querySelectorAll('img').forEach((img) => (img.onload = bottom));
-  } else main.scrollTop = y;
+  renderThread();
+  if (keepSearch) searchThread(hit);
+  else if (scroll) bottom();
+  else main.scrollTop = y;
+  updateLatest();
+  main.querySelectorAll('.output img').forEach((img) => {
+    if (img.onload) return;
+    img.onload = () => {
+      if (!img.isConnected) return;
+      if (scroll && $('latest').hidden) bottom();
+      else updateLatest();
+    };
+    img.onerror = () => {
+      img.closest('button').disabled = true;
+      img.alt = '画像を読み込めませんでした';
+    };
+  });
 }
 window.stream = (id, kind, text) => {
   const box = $('body-' + id);
   if (!box || busy !== id) return;
-  const stick = main.scrollHeight - main.clientHeight - main.scrollTop < 90;
-  if (kind === 1)
-    box.innerHTML = '<span class="status"><i class="pulse"></i>' + esc(text) + '</span>';
-  else box.textContent = text;
+  const stick = nearBottom() && $('findBar').hidden;
+  if (kind === 1) {
+    box.innerHTML = '<span class="status" id="progress" role="status"><i class="pulse"></i>' + esc(text) + '</span>';
+  } else if (box.firstChild && box.firstChild.nodeType === Node.TEXT_NODE && text.startsWith(box.firstChild.data)) {
+    box.firstChild.appendData(text.slice(box.firstChild.length));
+  } else box.textContent = text;
   if (stick) bottom();
+  else updateLatest();
 };
 window.done = (raw) => {
-  const stick = main.scrollHeight - main.clientHeight - main.scrollTop < 90;
+  const stick = nearBottom() && $('findBar').hidden;
   const id = busy;
   busy = '';
   const v = JSON.parse(raw);
-  if (v.models) draw(v, stick);
+  if (v.models) {
+    draw(v, stick);
+    const last = v.chat && v.chat.entries[v.chat.entries.length - 1];
+    $('generationStatus').textContent = !last || last.error ? '生成を完了できませんでした' :
+      last.status === 'stopped' ? '生成を停止しました' : '生成が完了しました';
+  }
   else {
     const reason = v.failure || '保存できませんでした。';
     const item = state.chat && state.chat.entries.find(e => e.id === id);
@@ -308,15 +376,25 @@ window.done = (raw) => {
     syncWifiState();
   }
 };
+function updatePlaceholder(kind) {
+  const compact = window.innerWidth <= 330;
+  input.placeholder = kind === 'image' ? (compact ? '画像の説明' : '描きたい画像を入力') :
+    (compact ? 'メッセージ' : 'メッセージを入力');
+}
 function resize() {
+  if (!state || inMenu()) return;
+  const stick = nearBottom() && $('findBar').hidden;
   input.style.height = 'auto';
   input.style.height = input.scrollHeight + 'px';
+  refreshMeter();
+  if (stick) bottom();
+  else updateLatest();
 }
 let pendingText = '';
 function offerText(text) {
   if (!input.value.trim() || input.value === text) return fill(text);
   pendingText = text;
-  const append = input.value.length + text.length + 1 <= input.maxLength;
+  const append = !promptMeter(input.value + '\n' + text, isImage()).invalid;
   sheet('draft', '入力中の文章があります',
     '<div class="scroll stack"><p class="hint">今の下書きをどうしますか？</p>' +
     (append ? button('appendText', 'plus', '下書きに追記', '', 'primary') : '') +
@@ -331,14 +409,16 @@ function fill(text) {
 }
 input.oninput = resize;
 input.onkeydown = (e) => {
-  if (e.key === 'Enter' && !e.isComposing && (e.ctrlKey || e.metaKey)) {
+  if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229 && !e.shiftKey && !e.altKey &&
+      (e.ctrlKey || e.metaKey || appearance.enterSends)) {
     e.preventDefault();
-    if (!busy && !locked && !mode) send().catch(report);
+    if (!e.repeat && !busy && !locked && !mode) send().catch(report);
   }
 };
 window.addEventListener('resize', () => {
+  if (state && !inMenu()) updatePlaceholder(active().type);
   resize();
-  if (!mode && input === document.activeElement) bottom();
+  if (!mode && input === document.activeElement && $('latest').hidden) bottom();
 });
 async function send() {
   if (busy) {
@@ -357,10 +437,16 @@ async function send() {
     input.focus();
     return;
   }
+  if (promptMeter(text, isImage()).invalid) {
+    input.focus();
+    toast('入力内容を確認してください');
+    return;
+  }
   submitting = true;
   try {
     const out = await call('send', { text });
     busy = out.view.chat.entries.slice(-1)[0].id;
+    $('generationStatus').textContent = '生成を開始しました';
     if (input.value === draft) {
       input.value = '';
       resize();
@@ -397,25 +483,35 @@ function sheet(kind, title, content, left, back) {
   panel.setAttribute('aria-label', title);
   panel.focus();
   sidebar.inert = true;
-  (inMenu() ? startPage : $('app')).setAttribute('aria-hidden', 'true');
+  const behind = inMenu() ? startPage : $('app');
+  behind.inert = true;
+  behind.setAttribute('aria-hidden', 'true');
 }
 function close() {
   if (locked) return;
   if (mode === 'hardware') stopHardware();
   if (mode === 'wifi') stopWifiRefresh();
+  if (mode === 'appearance' && appearancePreview) {
+    appearancePreview = null;
+    paintAppearance();
+  }
+  if (mode === 'prompts' || mode === 'editPrompt') library = null;
   pendingText = '';
   resetLoraNavigation();
   mode = '';
   layer.hidden = true;
   sidebar.inert = false;
+  $('app').inert = false;
+  startPage.inert = false;
   panel.innerHTML = '';
   $('app').removeAttribute('aria-hidden');
   startPage.removeAttribute('aria-hidden');
-  if (previousFocus && previousFocus !== input) previousFocus.focus();
+  if (previousFocus && previousFocus !== input && previousFocus.isConnected) previousFocus.focus({preventScroll:true});
   previousFocus = null;
 }
 window.back = () => {
   if (!mode) {
+    if (!$('findBar').hidden) { endFind(true); return true; }
     if (inMenu() || busy || submitting) return false;
     showStart();
     return true;
@@ -423,7 +519,12 @@ window.back = () => {
   if (transferInProgress) { stopTransfer(); return true; }
   if (locked) return true;
   if (mode === 'discard') { Promise.resolve(returnFromDiscard()).catch(report); return true; }
-  if (managingChat()) restoreHistory();
+  if (mode === 'viewer') previewImage($('photoStage').dataset.id, 'viewPhoto');
+  else if (mode === 'appearance') leaveAppearance();
+  else if (mode === 'editPrompt') {
+    leavePromptEditor(false);
+  }
+  else if (managingChat()) restoreHistory();
   else if (mode === 'forget' || mode === 'renameModel') showStorage().catch(report);
   else if ((mode === 'hardware' || mode === 'wifi') && parkedSettings) restoreStudio();
   else if (loraScreen()) backLora();
@@ -433,7 +534,17 @@ window.back = () => {
   return true;
 };
 document.onkeydown = (e) => {
-  if (e.isComposing) return;
+  if (e.isComposing || e.keyCode === 229) return;
+  if (!mode && !inMenu() && state && state.chat && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    findInThread();
+    return;
+  }
+  if (e.key === 'Escape' && !mode && !$('findBar').hidden) {
+    e.preventDefault();
+    endFind(true);
+    return;
+  }
   if (Native.desktop && !mode && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault();
     if (locked || submitting || !state) return;
@@ -450,11 +561,19 @@ document.onkeydown = (e) => {
     }
     return;
   }
+  if ((mode === 'viewer' || mode === 'preview') && !e.altKey && !e.ctrlKey &&
+      !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    if (!$('photoStage') || !$('photoStage').classList.contains('zoomed')) {
+      const control = panel.querySelector('[data-act="' + (e.key === 'ArrowLeft' ? 'previousPhoto' : 'nextPhoto') + '"]');
+      if (control) { e.preventDefault(); control.click(); }
+    }
+  }
   if (e.key === 'Escape') window.back();
   if (mode && e.key === 'Tab') {
-    const all = Array.from(panel.querySelectorAll('button,input,select,textarea')).filter(
-      (el) => !el.disabled && el.getClientRects().length,
+    const all = Array.from(panel.querySelectorAll('button,input,select,textarea,summary,[tabindex="0"]')).filter(
+      (el) => !el.disabled && !el.closest('[inert]') && el.getClientRects().length,
     );
+    if (!all.length) { e.preventDefault(); return; }
     let i = all.indexOf(document.activeElement);
     if (i === -1 || (e.shiftKey && i === 0) || (!e.shiftKey && i === all.length - 1)) {
       e.preventDefault();
@@ -471,7 +590,7 @@ function modelRow(m) {
     (m.id === state.active ? 'active' : '') +
     '"><button data-act="select" data-id="' +
     m.id +
-    '">' +
+    '" title="' + esc(m.name) + '">' +
     glyph(m.type) +
     '<span class="ellipsis"><strong>' +
     esc(m.name) +
@@ -496,23 +615,61 @@ function tabs(add) {
     '登録</button></div>'
   );
 }
+function modelSearch(id) {
+  if (state.models.length < 4) return '';
+  return '<div class="search modelSearch">' + icon('search') +
+    '<input id="' + id + '" type="search" placeholder="モデル名・形式で検索" aria-label="モデル名・形式で検索" autocomplete="off"></div>' +
+    '<p class="noModels hint" role="status" hidden>一致するモデルがありません</p>';
+}
+function filterModels(id, root) {
+  const field = $(id);
+  if (!field) return;
+  const names = new Map(state.models.map(m => [
+    m.id, searchKey([m.name, m.fileName, m.type === 'chat' ? 'チャット GGUF' : '画像生成 ' + imageLabel(m)].join(' ')),
+  ]));
+  const filter = () => {
+    const term = searchKey(field.value);
+    let count = 0;
+    root.querySelectorAll('.category,.modelSection').forEach(group => {
+      let visible = false;
+      group.querySelectorAll('.startModel,.row').forEach(row => {
+        const target = row.matches('button') ? row : row.querySelector('button');
+        const name = names.get(target.dataset.id) || searchKey(target.textContent);
+        row.hidden = !!term && (row.classList.contains('missing') || !name.includes(term));
+        if (!row.hidden) { count++; visible = true; }
+      });
+      group.hidden = !!term && !visible;
+    });
+    root.querySelector('.noModels').hidden = !!count || !term;
+  };
+  field.oninput = filter;
+  field.onkeydown = (e) => {
+    if (e.key === 'Escape' && field.value) e.stopPropagation();
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+    const choices = root.querySelectorAll('.startModel[data-act="begin"]:not([hidden]),.row:not([hidden]) [data-act="select"]');
+    if (choices.length === 1) choices[0].click();
+    else if (choices.length) choices[0].focus();
+  };
+  filter();
+}
 function models() {
   const images = state.models.filter((m) => m.type === 'image');
   sheet(
     'models',
     inMenu() ? '登録済みのモデル' : 'モデルを選択',
     '<div class="scroll">' +
-      tabs(false) +
-      '<h3>チャット</h3>' + setupRow() +
+      tabs(false) + modelSearch('pickerQuery') +
+      '<section class="modelSection"><h3>チャット</h3>' + setupRow() +
       (state.models
         .filter((m) => m.type === 'chat')
         .map(modelRow)
         .join('') || button('addChat', 'plus', 'チャットモデルを登録', '', 'line')) +
-      '<h3>画像生成</h3>' +
+      '</section><section class="modelSection"><h3>画像生成</h3>' +
       (images.length
         ? images.map(modelRow).join('')
-        : button('addImage', 'plus', '画像モデルを登録', '', 'line')) +
-      button('storage', 'layers', 'モデル管理・LoRA', '', 'line spaced') +
+        : supportsImages ? button('addImage', 'plus', '画像モデルを登録', '', 'line')
+        : '<p class="hint">画像生成には64ビット端末が必要です。</p>') +
+      '</section>' + button('storage', 'layers', 'モデル管理・LoRA', '', 'line spaced') +
       '<p class="hint spaced">' +
       (inMenu()
         ? state.models.length
@@ -521,10 +678,11 @@ function models() {
         : '端末間の分散がオフのときはこの端末で生成します。モデルを切り替えると、切替前の会話は次の生成に使われません。') +
       '</p></div>',
   );
+  filterModels('pickerQuery',panel);
 }
 let chosen, type;
 function registration(kind, savedDraft, savedName) {
-  if (kind === 'image' && Native.images && !Native.images()) {
+  if (kind === 'image' && !supportsImages) {
     toast('画像生成には64ビット端末が必要です');
     return;
   }
@@ -542,7 +700,7 @@ function registration(kind, savedDraft, savedName) {
       icon('chat') +
       'チャット</button><button data-act="addImage" class="' +
       (art ? 'active' : '') +
-      '">' +
+      '"' + (supportsImages ? '' : ' disabled title="画像生成には64ビット端末が必要です"') + '>' +
       icon('image') +
       '画像生成</button></div>' +
       (art
@@ -610,11 +768,7 @@ const managingChat = () => ['rename', 'remove', 'options'].includes(mode);
 let collapsed = false;
 function layoutDesktop() {
   const wide = desktopWidth.matches;
-  const nav = document.querySelector('.modelNav');
-  const bar = document.querySelector('.brandbar');
   document.body.classList.toggle('wide', wide);
-  if (wide) bar.insertBefore(nav, bar.lastElementChild);
-  else document.querySelector('.catalog').prepend(nav);
   document.querySelectorAll('header [data-act="history"]').forEach((el) => {
     el.setAttribute('aria-controls', wide ? 'sidebar' : 'panel');
     el.innerHTML = icon(wide ? 'sidebar' : 'menu');
@@ -659,9 +813,7 @@ function initDesktop() {
   const shortcut = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl';
   sidebar.dataset.shortcut = shortcut + ' K';
   sidebar.addEventListener('keydown', focusHistoryRow);
-  $('send').setAttribute('aria-keyshortcuts', 'Control+Enter Meta+Enter');
-  document.querySelector('.note').insertAdjacentHTML('beforeend',
-    '<span class="sendHint"><kbd>' + shortcut + '</kbd> + <kbd>Enter</kbd> で送信</span>');
+  document.querySelector('.note').insertAdjacentHTML('beforeend', '<span class="sendHint"></span>');
   desktopWidth.addEventListener('change', layoutDesktop);
   layoutDesktop();
 }
@@ -706,6 +858,9 @@ function drawList(start = 0) {
       group = label;
       const active = selected === r.id;
       const name = esc(r.name);
+      const found = query.trim() ? r.name.toLowerCase().indexOf(query.trim().toLowerCase()) : -1;
+      const display = found === -1 ? name : esc(r.name.slice(0,found)) + '<mark>' +
+        esc(r.name.slice(found,found+query.trim().length)) + '</mark>' + esc(r.name.slice(found+query.trim().length));
       return (
         heading +
         '<div class="row ' + (active ? 'active' : '') +
@@ -714,7 +869,7 @@ function drawList(start = 0) {
         (Native.desktop ? 'title="' + name + '" ' : '') +
         'data-id="' + r.id + '">' +
         (r.favorite ? favoriteIcon(true) : icon(r.image ? 'image' : 'chat')) +
-        '<span class="ellipsis">' + name + '</span></button>' +
+        '<span class="ellipsis">' + display + '</span></button>' +
         button('options', 'more', r.name + 'の操作', r.id) +
         '</div>'
       );
@@ -788,7 +943,7 @@ function historyPanel(restore, only = false, search = '') {
       (inMenu() || !sidebar.hidden ? '' : button('new', 'plus', 'モデルを選んで新規作成', '', 'primary')) +
       '<div class="search">' +
       icon('search') +
-      '<input type="search" id="search" aria-label="履歴を検索" placeholder="履歴を検索" value="' +
+      '<input type="search" id="search" aria-label="履歴を検索" placeholder="会話名を検索" autocomplete="off" value="' +
       esc(query) +
       '"></div><div class="choices" id="historyFilters"></div></div><div id="historyList"></div>';
   if (sidebar.hidden) {
@@ -902,7 +1057,7 @@ function startModel(m) {
   return (
     '<button class="startModel" data-act="begin" data-id="' +
     m.id +
-    '">' +
+    '" title="' + esc(m.name) + '">' +
     glyph(m.type) +
     '<span class="modelText"><strong>' +
     esc(m.name) +
@@ -918,7 +1073,9 @@ function startCategory(kind) {
   const chat = kind === 'chat',
     models = state.models.filter((m) => m.type === kind);
   const title = chat ? 'チャット' : '画像生成';
-
+  if (!chat && !supportsImages) {
+    return '<section class="category image"><h3>画像生成</h3><p class="hint">画像生成には64ビット端末が必要です。</p></section>';
+  }
   const content = models.length
     ? models.map(startModel).join('')
     : '<button data-act="' +
@@ -926,19 +1083,19 @@ function startCategory(kind) {
       '" class="startModel missing">' +
       glyph(kind) +
       '<span class="modelText"><strong>' +
-      (chat ? 'チャットモデルを登録' : '画像モデルを登録') +
+      (chat ? (isFourEdition() ? '手元のGGUFを使う' : 'チャットモデルを登録') : '画像モデルを登録') +
       '</strong><small>' +
       (chat ? 'GGUF ファイル' : imageFormatSummary()) +
       '</small></span>' +
       icon('plus') +
       '</button>';
   return (
-    '<section class="category"><h3>' +
+    '<section class="category ' + kind + '"><h3>' +
     title +
     (!chat
       ? '<button class="pictureLink" data-act="picture">' + icon('settings') + '画質・サイズ</button>'
       : '') +
-    '</h3><div class="modelGroup">' +
+    '</h3><div class="modelGroup' + (models.length ? '' : ' unregistered') + '">' +
     (chat ? setupRow() : '') +
     content +
     '</div></section>'
@@ -972,7 +1129,8 @@ function fitMenuArt() {
     return;
   const art = startPage.querySelector('.intro img');
   const grid = startPage.querySelector('.startGrid');
-  const room = $('startScroll').clientHeight - grid.offsetHeight + art.offsetHeight - 2;
+  const room = $('startScroll').clientHeight - grid.offsetHeight + art.offsetHeight +
+    grid.querySelector('.homeTools').offsetHeight - 2;
   art.style.setProperty('--art-room', (room < 68 ? 0 : Math.min(135, room)) + 'px');
 }
 window.addEventListener('resize', fitMenuArt);
@@ -980,8 +1138,16 @@ function drawStart() {
   const data = state.shortcuts;
   const last = data.last;
   startPage.classList.toggle('returning', !!last);
-  $('startTitle').textContent = state.models.length || isFourEdition() ? 'モデルを選択' : 'モデルを登録';
+  startPage.classList.toggle('newInstall', !state.models.length && !last && !data.count);
+  const firstRun = !state.models.length;
+  $('startTitle').textContent = last ? 'おかえりなさい' : 'Nagiへようこそ';
+  $('startHint').textContent = firstRun
+    ? (isFourEdition() ? 'まずはチャット用のモデルを選びましょう。' : '端末にあるモデルを登録して始めましょう。')
+    : (last ? '会話を再開するか、モデルを選んで新しく始めましょう。' : 'モデルを選んで、会話や画像生成を始めましょう。');
   $('categories').innerHTML = startCategory('chat') + startCategory('image');
+  const tools = $('catalogTools');
+  if (!tools.firstChild || state.models.length < 4) tools.innerHTML = modelSearch('catalogQuery');
+  filterModels('catalogQuery', document.querySelector('.catalog'));
   $('lastChat').innerHTML =
     last && (!sidebar.hidden || !data.favorites.some((item) => item.id === last.id))
       ? '<button class="resume" data-act="open" data-id="' +
@@ -1002,12 +1168,34 @@ function drawStart() {
       : '履歴の会話を長押しすると、ここに追加できます。') + '</p>';
   $('allSaved').hidden = !data.count;
   $('allSaved').innerHTML = 'すべて見る' + icon('next');
-  $('menuManage').textContent = 'モデル管理 (' + state.models.length + ')';
+  $('menuManage').innerHTML = icon('layers') + '管理';
+  $('menuManage').setAttribute('aria-label', 'モデル管理（登録済み' + state.models.length + '件）');
+  document.querySelector('.modelNav h2').innerHTML = 'モデル' + (state.models.length
+    ? '<span class="countBadge">' + state.models.length + '</span>' : '');
   fitMenuArt();
+}
+function showGuide() {
+  const available = state.models.some(m => m.type === 'chat');
+  const first = available ? 'ホームの「チャット」からモデルを選ぶと、新しい会話が開きます。' :
+    (isFourEdition() ? '「Qwen3.5 4B」を選び、初回だけモデルをダウンロードします。空き容量の目安は3 GBです。' +
+      'すでに会話用のGGUFがある場合は「手元のGGUFを使う」から登録できます。' :
+      '手元の会話用GGUFファイルを「チャットモデルを登録」から選び、名前を付けて登録します。');
+  const tips = [
+    ['chat', 'チャットを始める',first],
+    ['book','質問を送る','文章を入力して上向きの矢印を押します。本のボタンから例文を選んだり、よく使う文章を保存したりできます。'],
+    ['image','画像を作る','画像生成には専用のモデルが必要です。「画像モデルを登録」でファイルを選び、「画質・サイズ」で仕上がりを調整します。'],
+    ['recent','会話を続ける','最初に送信すると履歴に残ります。星を押すと、お気に入りからすぐに開けます。'],
+    ['radio','ほかの端末と連携する','通常はこの端末で処理します。計算を分担するときだけ、信頼できる端末同士をWi-FiかTailscaleでつないでください。'],
+  ];
+  sheet('guide','Nagiの使い方',
+    '<div class="scroll guideSteps" tabindex="0" role="region" aria-label="使い方の説明">' + tips.map(([k,title,body]) => '<div>' + glyph(k) +
+      '<section><h3>' + title + '</h3><p class="hint">' + body + '</p></section></div>').join('') +
+    '</div><div class="sheetFoot">' + button('close','check','ホームに戻る','','primary') + '</div>');
 }
 function showStart() {
   if (mode) close();
   $('toast').hidden = true;
+  endFind(false);
   keepDraft();
   input.blur();
   savedChat = current();
@@ -1028,9 +1216,10 @@ function enterChat(value, fromHistory) {
   close();
   startPage.hidden = true;
   $('app').hidden = false;
-  resize();
   draw(value, !same);
+  resize();
   if (same) main.scrollTop = savedPosition;
+  updateLatest();
   if (Native.desktop) input.focus({ preventScroll: true });
 }
 function paintStar() {
@@ -1076,6 +1265,7 @@ async function setFavorite(id, value, feedback) {
 function updateFilters() {
   const bar = $('historyFilters');
   if (!bar) return;
+  const focused = bar.contains(document.activeElement) && document.activeElement.dataset.act;
   bar.innerHTML =
     '<button data-act="all" aria-pressed="' +
     !favoritesOnly +
@@ -1089,6 +1279,7 @@ function updateFilters() {
     '">' +
     favoriteIcon(favoritesOnly) +
     'お気に入り</button>';
+  if (focused) bar.querySelector('[data-act="' + focused + '"]').focus({preventScroll:true});
 }
 // The gesture only belongs to a title. Vertical scrolling, horizontal
 // swiping, lifting a finger, or a second pointer cancels the hold.
@@ -1189,7 +1380,7 @@ async function switchChat(id) {
     toast(v.active ? '以前のモデルが未登録のため、' + active().name + 'を選択しました' : '続けるにはモデルを選択してください');
   }
 }
-async function action(act, id) {
+async function action(act, id, el) {
   if (transferInProgress && (act === 'stopTransfer' || act === 'close')) return stopTransfer();
   if (locked || !state || submitting) return;
   if (act === 'four') return openSetup();
@@ -1211,12 +1402,35 @@ async function action(act, id) {
       'storage',
       'reuseSettings',
       'reuse',
+      'prompts',
     ].indexOf(act) >= 0
   ) {
     toast('生成が終わるか、停止してから操作してください');
     return;
   }
   switch (act) {
+    case 'guide': showGuide(); return;
+    case 'latest': bottom(); return;
+    case 'find': findInThread(); return;
+    case 'nextHit': showHit(1); return;
+    case 'prevHit': showHit(-1); return;
+    case 'endFind': endFind(true); return;
+    case 'copyCode':
+      await call('copy', { text: el.closest('.codeBlock').querySelector('code').textContent });
+      toast('コードをコピーしました');
+      return;
+    case 'appearance': showAppearance(); return;
+    case 'chooseAppearance': chooseAppearance(el.dataset.key, id); return;
+    case 'saveAppearance': return saveAppearance();
+    case 'prompts': return openLibrary();
+    case 'libraryTab': libraryTab = id; listPrompts(); return;
+    case 'editPrompt': editPrompt(id); return;
+    case 'askDeletePrompt': askDeletePrompt(); return;
+    case 'stopDeletePrompt': stopDeletePrompt(); return;
+    case 'discardPrompt': return id === 'close' ? close() : renderLibrary();
+    case 'savePrompt':
+    case 'deletePrompt': return updatePrompt(act);
+    case 'usePrompt': usePrompt(+id); return;
     case 'new':
       showStart();
       break;
@@ -1264,6 +1478,8 @@ async function action(act, id) {
       showHardware();
       break;
     case 'close':
+      if (mode === 'appearance') return leaveAppearance();
+      if (mode === 'editPrompt') return leavePromptEditor(true);
       if ((loraScreen() || mode === 'hardware' || mode === 'wifi') && parkedSettings) return restoreStudio();
       close();
       break;
@@ -1357,8 +1573,9 @@ async function action(act, id) {
       toast(rename ? '名前を変更しました' : '削除しました');
       break;
     }
+    case 'copyPrompt':
     case 'copy':
-      await call('copy', { text: state.chat.entries.find((e) => e.id === id).reply });
+      await call('copy', { text: state.chat.entries.find((e) => e.id === id)[act === 'copy' ? 'reply' : 'text'] });
       toast('コピーしました');
       break;
     case 'reuse':
@@ -1380,7 +1597,7 @@ async function action(act, id) {
         registration('chat');
         return;
       }
-      if (!isImage() && id === '3') {
+      if (supportsImages && !isImage() && id === '3') {
         const image = state.models.find((m) => m.type === 'image');
         if (!image) {
           registration('image');
@@ -1444,14 +1661,14 @@ window.syncBackground = async () => {
 };
 document.addEventListener('click', (event) => {
   const el = event.target.closest('[data-act]');
-  if (el && !(el.id === 'scrim' && transferInProgress)) action(el.dataset.act, el.dataset.id).catch(report);
+  if (el && !(el.id === 'scrim' && transferInProgress)) action(el.dataset.act, el.dataset.id, el).catch(report);
 });
 let start;
 document.addEventListener(
   'touchstart',
   (e) => {
     start =
-      e.touches.length === 1 && !e.target.closest('input,textarea,select') ? e.touches[0] : null;
+      e.touches.length === 1 && !e.target.closest('input,textarea,select,pre,.tableScroll') ? e.touches[0] : null;
   },
   { passive: true },
 );
@@ -1478,7 +1695,9 @@ call('menu')
         el.hidden = false;
       });
     }
+    if (v.appearance) appearance = v.appearance;
     if (Native.desktop) initDesktop();
+    paintAppearance();
     draw(v, false);
     if (typeof syncWifiState === 'function') syncWifiState();
     if (v.activeTransfer) resumeTransfer(v.activeTransfer);

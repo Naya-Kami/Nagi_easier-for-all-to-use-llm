@@ -38,7 +38,7 @@ for suffix, package, label in [
     if manifest.get("package") != package or app.get(android + "label") != label:
         raise ValueError(f"{path} has the wrong application identity")
     current = int(manifest.get(android + "versionCode"))
-    if current <= 19 or (code is not None and current != code) or manifest.get(android + "versionName") != version:
+    if current <= 20 or (code is not None and current != code) or manifest.get(android + "versionName") != version:
         raise ValueError(f"{path} has the wrong version")
     code = current
     require("tests/verify-apk.sh", f"pkg={package}; label='{label}'")
@@ -50,11 +50,15 @@ for platform in ("build-linux", "build-windows", "build-macos", "package-macos-s
         raise ValueError(f"{path} still targets the preview")
 require("desktop/build-macos.sh", "<string>jp.nagi.chat</string>")
 require("desktop/src/bridge.js", f"version: () => '{version}'")
-require("desktop/src/main.rs", f"Nagi Desktop {version}")
+require("desktop/src/main.rs", f"Nagi Desktop {version} (build {code})")
+require("desktop/src/bridge.js", f"buildNumber: () => {code}")
+require("desktop/build-macos.sh", f"<string>{code}</string>")
 require("desktop/win/nagi.manifest", f'version="{version}.0"')
 for path in ("desktop/win/nagi.rc", "desktop/win/worker.rc"):
     require(path, "FILEFLAGS 0x0L")
     for key in ("FileVersion", "ProductVersion"):
-        require(path, f'{key.upper()} {version.replace(".", ",")},0')
-        require(path, f'VALUE "{key}", "{version}\\0"')
+        revision = code if key == "FileVersion" and path.endswith("nagi.rc") else 0
+        label_version = f"{version}.{revision}" if revision else version
+        require(path, f'{key.upper()} {version.replace(".", ",")},{revision}')
+        require(path, f'VALUE "{key}", "{label_version}\\0"')
 print(f"Nagi {version} release metadata matches (Android versionCode {code})")

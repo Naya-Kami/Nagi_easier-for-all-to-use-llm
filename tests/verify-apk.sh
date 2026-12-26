@@ -37,7 +37,7 @@ for name in ${EDITIONS:-Nagi-4B Nagi-Lite}; do
  for service in Inference TransferService WifiService; do
   grep -Fq "=\"jp.nagi.chat.$service\"" <<< "$manifest"
  done
- for asset in assets/{index.html,app.js,images.js,transfers.js,wifi.js,hardware.js,studio.js,lora.js,style.css,studio.css,images.css,nagi.webp,licenses.txt}; do
+ for asset in assets/{index.html,app.js,reader.js,library.js,images.js,transfers.js,wifi.js,hardware.js,studio.js,lora.js,style.css,reader.css,studio.css,images.css,nagi.webp,licenses.txt}; do
   unzip -p "$apk" "$asset" | cmp "$asset" -
  done
  abis=(arm64-v8a x86_64 armeabi-v7a x86)

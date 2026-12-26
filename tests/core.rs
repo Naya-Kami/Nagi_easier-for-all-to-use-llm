@@ -684,3 +684,57 @@ fn malformed_history_cannot_overwrite_index_or_other_chats() {
         assert_eq!(fs::read_to_string(&index).unwrap(), bad);
     }
 }
+
+#[test]
+fn appearance_is_checked_and_does_not_touch_conversation_payloads() {
+    let a = app();
+    assert!(a.run(json!({"op":"menu"}))["appearance"].is_null());
+    a.send(1, "質問");
+    a.finish(1, "回答");
+    let initial = a.run(json!({"op":"load"}));
+    let cmd = json!({"op":"appearance","theme":"dark","font":18,"enterSends":true});
+    let saved = a.run(cmd.clone());
+    assert_eq!(saved, json!({"theme":"dark","font":18,"enterSends":true}));
+    for (key, value) in [
+        ("font", json!(44)),
+        ("theme", json!("red")),
+        ("enterSends", json!("true")),
+    ] {
+        let mut invalid = cmd.clone();
+        invalid[key] = value;
+        assert!(execute(&a.0, invalid).is_err());
+    }
+    assert_eq!(a.run(json!({"op":"menu"}))["appearance"], saved);
+    assert_eq!(a.run(json!({"op":"load"}))["chat"], initial["chat"]);
+}
+
+#[test]
+fn saved_prompts_are_private_to_the_library_and_revision_checked() {
+    let a = app();
+    let read = || a.run(json!({"op":"prompts"}));
+    assert_eq!(read(), json!({"revision":0,"items":[]}));
+    let new_prompt =
+        json!({"op":"savePrompt","revision":0,"type":"chat","title":" 例文 ","text":"Hello\n世界"});
+    let first = a.run(new_prompt.clone());
+    assert_eq!(first["items"][0]["title"], "例文");
+    assert_eq!(first["items"][0]["text"], "Hello\n世界");
+    assert_eq!(first, read());
+    assert!(execute(&a.0, new_prompt).is_err());
+    assert!(execute(&a.0, json!({"op":"deletePrompt","revision":1,"index":1})).is_err());
+    assert!(execute(&a.0, json!({"op":"savePrompt","revision":1,"index":0,"type":"chat","title":"長文","text":"字".repeat(5334)})).is_err());
+    assert_eq!(first, read());
+    let updated = a.run(json!({"op":"savePrompt","revision":1,"index":0,"type":"image","title":"夜空","text":"starry sky"}));
+    assert_eq!(updated["items"].as_array().unwrap().len(), 1);
+    assert_eq!(updated["items"][0]["type"], "image");
+    assert!(!a
+        .run(json!({"op":"menu"}))
+        .to_string()
+        .contains("starry sky"));
+    assert!(execute(&a.0, json!({"op":"deletePrompt","revision":1,"index":0})).is_err());
+    assert_eq!(read(), updated);
+    a.run(json!({"op":"deletePrompt","revision":2,"index":0}));
+    assert_eq!(read(), json!({"revision":3,"items":[]}));
+    fs::write(a.0.join("prompts.json"), "invalid").unwrap();
+    assert!(execute(&a.0, json!({"op":"prompts"})).is_err());
+    assert!(a.run(json!({"op":"menu"}))["models"].is_array());
+}

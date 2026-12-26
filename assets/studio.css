@@ -34,8 +34,8 @@
   padding: 3px 13px;
   min-height: 40px;
   max-width: 100%;
-  background: #eff8f5;
-  color: #076e63;
+  background: var(--tint);
+  color: var(--jade);
   font-size: 13px;
   font-weight: 600;
   border-radius: 20px;
@@ -80,7 +80,7 @@
   margin: 0 20px 1px;
 }
 .choices button[aria-pressed='true'] {
-  background: white;
+  background: var(--surface);
   color: var(--jade);
   box-shadow: 0 2px 5px #1a493c14;
 }
@@ -130,14 +130,14 @@
   padding: 8px 2px;
   border-radius: 13px;
   flex-direction: column;
-  border: 1px solid #dbe6e3;
+  border: 1px solid var(--line);
   font-size: 14px;
 }
 .picks button[aria-pressed='true'] {
   border-color: #00937e;
   box-shadow: inset 0 0 0 0.5px #00937e;
-  background: #edf9f5;
-  color: #006e5f;
+  background: var(--tint);
+  color: var(--jade);
 }
 .picks button:active {
   background: var(--light);
@@ -149,21 +149,21 @@
   white-space: nowrap;
 }
 .picks button[aria-pressed='true'] small {
-  color: #056f61;
+  color: var(--jade);
 }
 .ratios i {
   height: 23px;
-  color: #637f79;
+  color: var(--muted);
 }
 .ratios span {
   display: block;
   border: 1.6px solid;
   border-radius: 3px;
-  background: #f4f7f6;
+  background: var(--shade);
 }
 .ratios [aria-pressed='true'] span {
   color: var(--jade);
-  background: #c8ece3;
+  background: var(--accent-border);
 }
 .ratios small {
   font-size: 12px;
@@ -188,10 +188,10 @@
   font-size: 13px;
   padding: 0 11px;
   color: var(--jade);
-  background: #f0f7f5;
+  background: var(--shade);
 }
 #editSize[aria-expanded='true'] {
-  background: #dff3ed;
+  background: var(--light);
 }
 .numbers {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -233,7 +233,7 @@
   margin: 10px 0 14px;
   font-size: 12px;
   line-height: 1.55;
-  color: #506b65;
+  color: var(--muted);
 }
 #effort i {
   flex-shrink: 0;
@@ -245,7 +245,7 @@
 }
 #effort.high,
 #effort.medium {
-  color: #905218;
+  color: var(--amber);
 }
 #effort.high i,
 #effort.medium i {
@@ -276,7 +276,7 @@
 }
 .loraLink svg,
 .diskExtra svg {
-  color: #527a72;
+  color: var(--muted);
 }
 .loraLink b {
   flex-shrink: 0;
@@ -284,7 +284,7 @@
 .loraLink span,
 .diskExtra span {
   font-size: 13px;
-  color: #537470;
+  color: var(--muted);
   margin-left: auto;
   padding-left: 12px;
 }
@@ -298,7 +298,7 @@
   width: 18px;
   height: 18px;
   margin: 0 2px;
-  color: #537470;
+  color: var(--muted);
 }
 #moreTuning[aria-expanded='true'] svg {
   transform: rotate(180deg);
@@ -318,14 +318,14 @@
   margin: 10px 0 2px;
   padding: 10px 12px;
   border-radius: 13px;
-  border: 1px solid #d4ebe4;
-  background: #f2faf7;
-  color: #2f5b52;
+  border: 1px solid var(--accent-border);
+  background: var(--tint);
+  color: var(--jade);
 }
 .guideBar.warn {
-  border-color: #f0d3a5;
-  background: #fff7ea;
-  color: #8a5118;
+  border-color: var(--cream-border);
+  background: var(--cream);
+  color: var(--amber);
 }
 .guideBar span {
   min-width: 0;
@@ -347,16 +347,16 @@
   min-height: 32px;
   padding: 0 11px;
   border-radius: 999px;
-  border: 1px solid #b5ded3;
-  background: white;
+  border: 1px solid var(--accent-border);
+  background: var(--surface);
   color: var(--jade);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
 .guideBar.warn .guideApply {
-  border-color: #e6bf80;
-  color: #8a5118;
+  border-color: var(--cream-border);
+  color: var(--amber);
 }
 .guideApply:disabled {
   opacity: 0.72;
@@ -374,16 +374,16 @@
   margin: 12px 0 4px;
   padding: 10px 12px;
   border-radius: 13px;
-  border: 1px solid #dbe6e3;
-  background: #f8fbfa;
-  color: #3a5c55;
+  border: 1px solid var(--line);
+  background: var(--shade);
+  color: var(--label);
 }
 .scopeBar {
   justify-content: space-between;
   flex-wrap: wrap;
-  border-color: #bfe2d8;
-  background: #eff9f5;
-  color: #1f5c50;
+  border-color: var(--accent-border);
+  background: var(--tint);
+  color: var(--jade);
 }
 .scopeCheck {
   cursor: pointer;
@@ -421,8 +421,8 @@
   min-height: 32px;
   padding: 0 11px;
   border-radius: 999px;
-  border: 1px solid #b5ded3;
-  background: white;
+  border: 1px solid var(--accent-border);
+  background: var(--surface);
   color: var(--jade);
   font-size: 12px;
   font-weight: 600;
@@ -451,8 +451,8 @@
   height: 34px;
   padding: 0;
   border-radius: 10px;
-  border: 1px solid #d2e2de;
-  background: #f4faf8;
+  border: 1px solid var(--border);
+  background: var(--shade);
   color: var(--jade);
   font-size: 17px;
   font-weight: 600;
@@ -481,20 +481,20 @@
   height: 30px;
   padding: 0 8px;
   border-radius: 999px;
-  border: 1px solid #d8e5e2;
-  background: white;
-  color: #466560;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--label);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 .stepChip[aria-pressed='true'] {
   border-color: #00937e;
-  background: #edf9f5;
-  color: #006e5f;
+  background: var(--tint);
+  color: var(--jade);
 }
 .warnText {
-  color: #905218 !important;
+  color: var(--amber) !important;
 }
 #fineTune .hint,
 #manualSize .hint {
@@ -524,7 +524,7 @@
   max-height: 118px;
   display: block;
   padding: 10px 12px;
-  border: 1px solid #cfdfdc;
+  border: 1px solid var(--border);
   border-radius: 13px;
 }
 #negative:focus {
@@ -550,8 +550,8 @@
     to right,
     var(--jade) 0%,
     var(--jade) var(--progress, 50%),
-    #dbeae6 var(--progress, 50%),
-    #dbeae6 100%
+    var(--line) var(--progress, 50%),
+    var(--line) 100%
   );
 }
 #panel input[type='range']::-webkit-slider-thumb {
@@ -559,7 +559,7 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: white;
+  background: var(--surface);
   border: 3px solid var(--jade);
   box-shadow: 0 1px 5px #153c3633;
   margin-top: -8px;
@@ -575,12 +575,12 @@
   grid-gap: 14px;
   padding: 12px 20px 17px;
   border-top: 1px solid var(--line);
-  background: white;
+  background: var(--surface);
   box-shadow: 0 -5px 13px #294b4205;
 }
 #settingsFoot button:first-child {
   font-size: 13px;
-  color: #57736e;
+  color: var(--muted);
   padding: 0 6px;
   font-weight: 550;
 }
@@ -601,8 +601,8 @@
 }
 .callout {
   padding: 12px 14px;
-  background: #eff8f5;
-  color: #406a60;
+  background: var(--tint);
+  color: var(--label);
   font-size: 13px;
   border-radius: 12px;
 }
@@ -635,10 +635,10 @@
   margin-bottom: 16px;
 }
 .diskCard {
-  background: linear-gradient(110deg, #ebf8f4, #f4faf8);
+  background: linear-gradient(110deg, var(--tint), var(--shade));
   border-radius: 19px;
   padding: 17px;
-  color: #345b52;
+  color: var(--label);
   font-size: 13px;
 }
 .spaceValue {
@@ -650,7 +650,7 @@
 }
 .spaceValue strong {
   font-size: 25px;
-  color: #143f36;
+  color: var(--ink);
   letter-spacing: -0.6px;
 }
 .spaceValue span {
@@ -806,7 +806,7 @@
   width: auto;
   flex: none;
   font-size: 13px;
-  background: white;
+  background: var(--surface);
 }
 .adapterType {
   margin: 0 0 8px;
@@ -816,7 +816,7 @@
   font-size: 14px;
   border: 1px solid var(--line);
   font-weight: 600;
-  color: #526965;
+  color: var(--muted);
 }
 .adapterType svg {
   width: 18px;
@@ -825,18 +825,18 @@
 }
 .adapterType button[aria-pressed='true'] {
   border-color: #109581;
-  background: #edf9f5;
-  color: #006e5f;
+  background: var(--tint);
+  color: var(--jade);
 }
 .adapter {
-  border: 1px solid #dce6e3;
+  border: 1px solid var(--border);
   border-radius: 15px;
   margin: 9px 0;
   padding: 10px 1px 10px 14px;
 }
 .adapter.on {
-  border-color: #b1e1d6;
-  background: #f4fbf9;
+  border-color: var(--accent-border);
+  background: var(--shade);
 }
 .toggle {
   min-width: 50px;
@@ -858,7 +858,7 @@
   width: 19px;
   height: 19px;
   border-radius: 50%;
-  background: white;
+  background: var(--surface);
   box-shadow: 0 1px 2px #173d3725;
 }
 .computeChoice input:checked + span i,
@@ -1067,7 +1067,7 @@
 
 /* Model setup and transfers */
 .setupModel {
-  background: linear-gradient(100deg,#effaf6,#fff);
+  background: linear-gradient(100deg,var(--tint),var(--surface));
 }
 .setupModel > svg {
   color: var(--jade);
@@ -1094,7 +1094,7 @@
 .transferStat + .transferStat,
 .transferCard progress + div {
   margin-top: 5px;
-  color: #536e70;
+  color: var(--muted);
   font-size: 13px;
 }
 .transferCard > .transferStat:first-child > b {
@@ -1117,7 +1117,7 @@
   -webkit-appearance: none;
 }
 .transferCard progress::-webkit-progress-bar {
-  background: #dcece6;
+  background: var(--light);
 }
 .transferCard progress::-webkit-progress-value {
   background: var(--jade);
@@ -1128,9 +1128,9 @@
   background: #7ec9b5;
 }
 .transferError {
-  color: #963238;
+  color: var(--red);
   font-size: 14px;
-  background: #fff1ee;
+  background: var(--blush);
   padding: 11px 14px;
   border-radius: 12px;
 }
@@ -1235,7 +1235,7 @@
 }
 .ramCard {
   border-radius: 18px;
-  background: #eff8f5;
+  background: var(--tint);
   padding: 16px;
   font-variant-numeric: tabular-nums;
 }
@@ -1253,7 +1253,7 @@
 .ramHead span,
 #ramAvailable {
   font-size: 12px;
-  color: #486a65;
+  color: var(--label);
 }
 .ramNumbers {
   margin-top: 8px;
@@ -1277,11 +1277,11 @@
   width: 100%;
   height: 8px;
   margin: 9px 0;
-  background: #d4eae3;
+  background: var(--light);
   accent-color: var(--jade);
 }
 #ramBar::-webkit-progress-bar {
-  background: #d4eae3;
+  background: var(--light);
 }
 #ramBar::-webkit-progress-value {
   background: var(--jade);
@@ -1312,7 +1312,7 @@
   border-radius: 6px;
   padding: 1px 6px;
   font-size: 12px;
-  color: #066b60;
+  color: var(--jade);
   background: var(--light);
 }
 
@@ -1330,8 +1330,8 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  background: #e9f1ef;
-  color: #466660;
+  background: var(--shade);
+  color: var(--label);
 }
 .hardwareLink .wifiStatusTag::before {
   content: '';
@@ -1341,15 +1341,15 @@
   flex-shrink: 0;
   background: #8c9695;
 }
-.hardwareLink .wifiStatusTag.is-waiting { background: #fff3d1; color: #7a5200; }
+.hardwareLink .wifiStatusTag.is-waiting { background: var(--cream); color: var(--amber); }
 .hardwareLink .wifiStatusTag.is-waiting::before { background: #c7830a; }
-.hardwareLink .wifiStatusTag.is-connected { background: #dcf5ec; color: #055e53; }
+.hardwareLink .wifiStatusTag.is-connected { background: var(--light); color: var(--jade); }
 .hardwareLink .wifiStatusTag.is-connected::before { background: #0b8a78; }
-.hardwareLink .wifiStatusTag.is-computing { background: #eae3ff; color: #3c22a8; }
+.hardwareLink .wifiStatusTag.is-computing { background: var(--lilac); color: var(--violet); }
 .hardwareLink .wifiStatusTag.is-computing::before { background: #5b3fd6; }
-.hardwareLink .wifiStatusTag.is-reconnecting { background: #fff0c9; color: #7a4d00; }
+.hardwareLink .wifiStatusTag.is-reconnecting { background: var(--cream); color: var(--amber); }
 .hardwareLink .wifiStatusTag.is-reconnecting::before { background: #c7830a; }
-.hardwareLink .wifiStatusTag.is-disconnected { background: #fde2e0; color: #961f17; }
+.hardwareLink .wifiStatusTag.is-disconnected { background: var(--blush); color: var(--red); }
 .hardwareLink .wifiStatusTag.is-disconnected::before { background: #c0362c; }
 
 #wifiPanel section { margin: 14px 0; }
@@ -1362,7 +1362,7 @@
   border-radius: 10px;
   padding: 10px;
   margin-top: 5px;
-  background: white;
+  background: var(--surface);
   font-size: 14px;
   color: inherit;
 }
@@ -1399,8 +1399,8 @@
   text-overflow: ellipsis;
 }
 #wifiPanel .wifiRoles button[aria-pressed="true"] {
-  background: white;
-  color: #066b60;
+  background: var(--surface);
+  color: var(--jade);
   box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
 }
 .wifiRoleDot {
@@ -1428,7 +1428,7 @@
   margin: 4px 0 12px;
   border-radius: 14px;
   border: 1.5px solid var(--line);
-  background: #f6faf9;
+  background: var(--shade);
 }
 .wifiBannerBody {
   min-width: 0;
@@ -1449,8 +1449,8 @@
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  background: #e3ecea;
-  color: #425d58;
+  background: var(--line);
+  color: var(--label);
   white-space: nowrap;
 }
 .wifiBanner strong {
@@ -1484,29 +1484,29 @@
   flex-shrink: 0;
   background: #8c9695;
 }
-.wifiBanner.is-off { border-color: #d4e3df; background: #f4f9f7; color: #36504b; }
+.wifiBanner.is-off { border-color: var(--border); background: var(--shade); color: var(--label); }
 .wifiBanner.is-off .wifiDot { background: #8c9695; }
-.wifiBanner.is-waiting { border-color: #e6c67e; background: #fff9eb; color: #5e3f00; }
+.wifiBanner.is-waiting { border-color: var(--cream-border); background: var(--cream); color: var(--amber); }
 .wifiBanner.is-waiting .wifiDot { background: #c7830a; animation: wifiPulseAmber 2s infinite; }
-.wifiBanner.is-waiting .wifiBannerState { background: #fdefc6; color: #7a5200; }
-.wifiBanner.is-idle { border-color: #d4e3df; background: #f5f9f8; color: #3c5651; }
+.wifiBanner.is-waiting .wifiBannerState { background: var(--cream); color: var(--amber); }
+.wifiBanner.is-idle { border-color: var(--border); background: var(--shade); color: var(--label); }
 .wifiBanner.is-idle .wifiDot { background: #8c9695; }
-.wifiBanner.is-idle .wifiBannerState { background: #e3ecea; color: #425d58; }
-.wifiBanner.is-connected { border-color: #5bc4ad; background: #eaf9f4; color: #054d44; }
+.wifiBanner.is-idle .wifiBannerState { background: var(--line); color: var(--label); }
+.wifiBanner.is-connected { border-color: #5bc4ad; background: var(--light); color: var(--jade); }
 .wifiBanner.is-connected .wifiDot { background: #0b8a78; animation: wifiPulse 2.2s infinite; }
 .wifiBanner.is-connected .wifiBannerState { background: #0b8a78; color: white; }
-.wifiBanner.is-computing { border-color: #9e87f2; background: #f3efff; color: #301a8a; }
+.wifiBanner.is-computing { border-color: var(--lilac-border); background: var(--lilac); color: var(--violet); }
 .wifiBanner.is-computing .wifiDot { background: #5b3fd6; animation: wifiPulsePurple 1.3s infinite; }
 .wifiBanner.is-computing .wifiBannerState { background: #5b3fd6; color: white; }
-.wifiBanner.is-reconnecting { border-color: #e6be6a; background: #fff8e6; color: #664200; }
+.wifiBanner.is-reconnecting { border-color: var(--cream-border); background: var(--cream); color: var(--amber); }
 .wifiBanner.is-reconnecting .wifiDot { background: #c7830a; animation: wifiPulseAmber 1.3s infinite; }
 .wifiBanner.is-reconnecting .wifiBannerState { background: #c7830a; color: white; }
-.wifiBanner.is-disconnected { border-color: #e5938d; background: #fff2f1; color: #821b14; }
+.wifiBanner.is-disconnected { border-color: var(--blush-border); background: var(--blush); color: var(--red); }
 .wifiBanner.is-disconnected .wifiDot { background: #c0362c; }
 .wifiBanner.is-disconnected .wifiBannerState { background: #c0362c; color: white; }
 
 .wifiPinCard.is-secondary {
-  background: #f6faf9;
+  background: var(--shade);
   border: 1px solid var(--line);
 }
 .wifiPinCard.is-secondary .wifiPinBox {
@@ -1542,9 +1542,9 @@
   margin: 8px 0;
   padding: 8px 10px;
   border-radius: 8px;
-  border: 1px solid #ebd095;
-  background: #fff7e4;
-  color: #68460b;
+  border: 1px solid var(--cream-border);
+  background: var(--cream);
+  color: var(--amber);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -1553,10 +1553,10 @@
   border: 1px solid var(--line);
   border-left-width: 4px;
 }
-.wifiDeviceCard.is-connected { border-left-color: #0b8a78; background: #f2fbf8; }
-.wifiDeviceCard.is-computing { border-left-color: #5b3fd6; background: #f6f3ff; }
-.wifiDeviceCard.is-reconnecting { border-left-color: #c7830a; background: #fffaf0; }
-.wifiDeviceCard.is-disconnected { border-left-color: #c0362c; background: #fff5f4; }
+.wifiDeviceCard.is-connected { border-left-color: #0b8a78; background: var(--tint); }
+.wifiDeviceCard.is-computing { border-left-color: #5b3fd6; background: var(--lilac); }
+.wifiDeviceCard.is-reconnecting { border-left-color: #c7830a; background: var(--cream); }
+.wifiDeviceCard.is-disconnected { border-left-color: #c0362c; background: var(--blush); }
 .wifiCardHead {
   display: flex;
   align-items: flex-start;
@@ -1591,13 +1591,13 @@
   border-radius: 50%;
   flex-shrink: 0;
 }
-.wifiBadge.is-connected { background: #dff5ee; color: #055e53; }
+.wifiBadge.is-connected { background: var(--light); color: var(--jade); }
 .wifiBadge.is-connected::before { background: #0b8a78; }
-.wifiBadge.is-computing { background: #eae3ff; color: #3c22a8; }
+.wifiBadge.is-computing { background: var(--lilac); color: var(--violet); }
 .wifiBadge.is-computing::before { background: #5b3fd6; }
-.wifiBadge.is-reconnecting { background: #fff0c9; color: #7a5200; }
+.wifiBadge.is-reconnecting { background: var(--cream); color: var(--amber); }
 .wifiBadge.is-reconnecting::before { background: #c7830a; }
-.wifiBadge.is-disconnected { background: #fde2e0; color: #961f17; }
+.wifiBadge.is-disconnected { background: var(--blush); color: var(--red); }
 .wifiBadge.is-disconnected::before { background: #c0362c; }
 .wifiDeviceGrid {
   display: grid;
@@ -1624,3 +1624,132 @@
 #wifiUsage, #wifiAddress { white-space: pre-line; font-size: 13px; color: var(--jade); overflow-wrap: anywhere; margin: 4px 0; }
 
 
+
+/* Generated images keep their prompt and original settings together. */
+.previewOpen {
+  display: block;
+  position: relative;
+  width: 100%;
+  border-radius: 16px;
+  background: var(--shade);
+  cursor: zoom-in;
+  overflow: hidden;
+}
+.previewOpen i {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 36px;
+  height: 36px;
+  color: white;
+  background: #122226bb;
+  border-radius: 12px;
+}
+.previewOpen i svg { width: 19px; }
+.photoNav, .viewerTools, .photoPrompt > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.photoNav {
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: var(--muted);
+  gap: 10px;
+}
+.photoNav button { color: var(--jade); }
+.previewDetails {
+  margin-top: 12px;
+  min-width: 0;
+}
+.photoPrompt {
+  background: var(--shade);
+  padding: 0 6px 12px 16px;
+  border-radius: 16px;
+  font-size: 14px;
+}
+.photoPrompt p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding-right: 10px;
+  max-height: 9em;
+  overflow: auto;
+}
+.photoPrompt button { color: var(--jade); }
+.photoPrompt button svg { width: 18px; }
+#layer #panel[data-mode='viewer'] {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border-radius: 0;
+  background: var(--canvas);
+}
+#panel[data-mode='viewer']:before { display: none; }
+#photoStage {
+  overflow: auto;
+  flex: 1;
+  min-height: 0;
+  background: #080f12;
+  overscroll-behavior: contain;
+}
+#photoStage button {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  cursor: zoom-in;
+  transition: none;
+  transform: none;
+  background: none;
+}
+#photoStage.zoomed button { width: 200%; height: 200%; cursor: zoom-out; }
+#photoStage img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.viewerTools { padding: 6px 12px; }
+.viewerTools > button { color: var(--jade); }
+.viewerTools .photoNav { margin: auto; }
+#photoStage:focus-visible, .photoPrompt p:focus-visible, .guideSteps:focus-visible {
+  outline: 2px solid var(--jade);
+  outline-offset: -2px;
+}
+@media (max-width: 325px) {
+  .viewerTools { padding-inline: 4px; }
+  .viewerTools .photoNav { gap: 3px; }
+}
+@media (max-height: 360px) {
+  .viewerTools { padding-block: 0; }
+}
+
+.budgetInfo {
+  margin: 12px 0;
+  border-radius: 15px;
+  padding: 13px 15px;
+  background: var(--shade);
+  font-size: 14px;
+  color: var(--label);
+}
+.budgetTrack { display: flex; gap: 5px; margin: 10px 0; }
+.budgetTrack i { flex: 1; height: 5px; border-radius: 5px; background: var(--border); }
+.budgetTrack i:first-child, [data-budget='512'] .budgetTrack i:nth-child(2),
+[data-budget='1024'] .budgetTrack i { background: var(--solid); }
+.budgetInfo .hint { margin: 0; }
+#runtimeSettings { padding-bottom: 12px; }
+#compute .computeChoice i {
+  width: 22px;
+  height: 22px;
+  background: var(--surface);
+  border: 2px solid var(--border);
+  justify-content: center;
+}
+#compute .computeChoice i:before {
+  box-shadow: none;
+  width: 10px;
+  height: 10px;
+}
+#compute .computeChoice input:checked + span i { border-color: var(--jade); }
+#compute .computeChoice input:checked + span i:before { background: var(--jade); }
+[data-theme='dark'] .computeChoice i, [data-theme='dark'] .toggle i { background: var(--muted); }
+[data-theme='dark'] .computeChoice input:checked + span i,
+[data-theme='dark'] .toggle[aria-checked='true'] i { background: var(--jade); }

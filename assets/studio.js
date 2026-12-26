@@ -213,7 +213,7 @@ function modelScopeHtml(model) {
   );
 }
 function settings(kind, entry) {
-  const picture = kind === 'image' || (kind !== 'chat' && (inMenu() || isImage()));
+  const picture = kind === 'image' || (kind !== 'chat' && isImage());
   reuseEntry = entry || null;
   const cover = entry
     ? '<p class="callout">この画像の設定を読み込みました。シードを変えると、同じ文章で別の構図を試せます。</p>'
@@ -297,25 +297,10 @@ function settings(kind, entry) {
     '生成設定',
     `
     <div class="studioTabs choices">
-      <button id="tabImage" data-act="tabImage">${icon('image')}画像生成</button>
       <button id="tabChat" data-act="tabChat">${icon('chat')}チャット</button>
+      <button id="tabImage" data-act="tabImage">${icon('image')}画像生成</button>
     </div>
     <div class="scroll" id="settingsScroll">
-      <div class="settingTitle"><h3 id="computeTitle">生成に使う機器</h3><span>全モデル共通</span></div>
-      <div id="compute" role="radiogroup" aria-labelledby="computeTitle" aria-describedby="computeHint"></div>
-      <p class="hint" id="computeHint" role="status">使える機器を確認中…</p>
-      <label class="computeChoice performanceChoice">
-        <input id="highPerformance" type="checkbox" role="switch" aria-labelledby="performanceTitle" aria-describedby="performanceHint">
-        <span><b id="performanceTitle">性能を優先</b>
-          <small id="performanceHint">オフでもメモリを節約します。オンにするとCPUの利用上限が上がり、発熱や電池消費が増える場合があります。</small>
-          <i aria-hidden="true"></i></span>
-      </label>
-      <button class="hardwareLink" data-act="hardware" aria-haspopup="dialog">
-        ${icon('chip')}<b>端末情報</b><span>CPU・GPU・メモリ</span>${icon('next')}
-      </button>
-      <button class="hardwareLink" data-act="wifi" aria-haspopup="dialog">
-        ${icon('chip')}<b>Wi-Fi・Tailscale</b><span id="wifiLabel" class="wifiStatusTag is-off">オフ</span>${icon('next')}
-      </button>
       <div id="imagePanel">
         ${cover}
         <div class="settingTitle"><h3>画質</h3><span id="stepInfo"></span></div>
@@ -377,12 +362,36 @@ function settings(kind, entry) {
       </div>
       <div id="chatPanel" hidden>
         <label for="budget">返答の長さの上限</label>
-        <select id="budget">${options([256, 512, 1024], state.budget, ' トークン')}</select>
-        <p class="hint">入力と返答で合計2,048トークンまで。長い会話では、古い発言から生成対象を外します。</p>
+        <select id="budget" aria-describedby="budgetHint">${options([256, 512, 1024], state.budget, ' トークン')}</select>
+        <div class="budgetInfo">
+          <strong id="budgetLabel"></strong>
+          <div class="budgetTrack" aria-hidden="true"><i></i><i></i><i></i></div>
+          <p class="hint" id="budgetHint">履歴・質問・返答の合計は最大2,048トークンです。入力が長い場合やモデルの制限によって、返答が短くなったり、古い発言が省かれたりします。</p>
+        </div>
         ${loraLink('chat')}
-        ${Native.version ? '<p class="hint versionRow">バージョン: v' + esc(Native.version()) + '</p>' : ''}
+      </div>
+      <div id="runtimeSettings">
+        <div class="settingTitle"><h3 id="computeTitle">生成に使う機器</h3><span>全モデル共通</span></div>
+        <div id="compute" role="radiogroup" aria-labelledby="computeTitle" aria-describedby="computeHint"></div>
+        <p class="hint" id="computeHint" role="status">使える機器を確認中…</p>
+        <label class="computeChoice performanceChoice">
+          <input id="highPerformance" type="checkbox" role="switch" aria-labelledby="performanceTitle" aria-describedby="performanceHint">
+          <span><b id="performanceTitle">性能を優先</b>
+            <small id="performanceHint">CPUの使用上限を引き上げます。発熱や電池消費が増えることがあります。</small>
+            <i aria-hidden="true"></i></span>
+        </label>
+        <button class="hardwareLink" data-act="hardware" aria-haspopup="dialog">
+          ${icon('chip')}<b>端末情報</b><span>CPU・GPU・メモリ</span>${icon('next')}
+        </button>
+        <button class="hardwareLink" data-act="wifi" aria-haspopup="dialog">
+          ${icon('radio')}<b>Wi-Fi・Tailscale</b><span id="wifiLabel" class="wifiStatusTag is-off">オフ</span>${icon('next')}
+        </button>
+        <button class="hardwareLink" data-act="appearance" aria-haspopup="dialog">
+          ${icon('display')}<b>表示と入力</b><span>テーマ・文字サイズ</span>${icon('next')}
+        </button>
+        ${Native.version ? '<p class="hint versionRow">バージョン: v' + versionLabel() + '</p>' : ''}
         ${button('licenses', '', 'Nagiについて・ライセンス', '', 'line spaced')}
-        <div id="about" hidden><h3>Nagi ${Native.version ? esc(Native.version()) : ''}</h3><p class="hint">端末間の分散は任意です。オフの場合はこの端末で生成します。アプリを削除すると、履歴や追加モデルも削除されます。</p><p class="hint">© 2026 Naya-Kami. All rights reserved.</p>
+        <div id="about" hidden><h3>Nagi ${Native.version ? versionLabel() : ''}</h3><p class="hint">端末間の分散は任意です。オフの場合はこの端末で生成します。アプリを削除すると、履歴や追加モデルも削除されます。</p><p class="hint">© 2026 Naya-Kami. All rights reserved.</p>
         <h3>オープンソースライセンス</h3><div id="license" class="body hint">読み込み中…</div></div>
       </div>
     </div>
@@ -392,6 +401,12 @@ function settings(kind, entry) {
   );
   wifiLabels();
   setupCompute(state.compute || 'auto');
+  $('budget').onchange = () => {
+    const value = $('budget').value;
+    $('budgetLabel').textContent = ({256:'短めの回答向け',512:'普段の会話向け',1024:'長めの説明向け'})[value];
+    $('chatPanel').dataset.budget = value;
+  };
+  $('budget').onchange();
   $('highPerformance').checked = state.highPerformance === true;
   settingsSection(picture);
   populateImage(entry ? entry.imageSettings : effectiveImageSettings(model));
@@ -649,7 +664,41 @@ async function saveStudio() {
     locked = false;
   }
 }
-function previewImage(id) {
+function photoNavigation(id) {
+  const images = state.chat.entries.filter(e => e.file);
+  const index = images.findIndex(e => e.id === id);
+  if (images.length < 2 || index < 0) return '';
+  return '<div class="photoNav">' +
+    button('previousPhoto','back','前の画像', images[(index + images.length - 1) % images.length].id) +
+    '<span role="status">' + (index + 1) + ' / ' + images.length + '</span>' +
+    button('nextPhoto','next','次の画像', images[(index + 1) % images.length].id) + '</div>';
+}
+function viewPhoto(id, focusAct) {
+  const image = state.chat.entries.find(e => e.id === id && e.file);
+  if (!image) return;
+  sheet('viewer', '画像を表示',
+    '<div id="photoStage" data-id="' + esc(id) + '" tabindex="0" role="region" aria-label="画像">' +
+    '<button data-act="zoomPhoto" aria-label="拡大" aria-pressed="false"><img src="' + esc(id) + '.img" alt="' +
+    esc(image.text.slice(0, 120)) + '"></button></div>' +
+    '<div class="viewerTools">' + button('zoomPhoto','zoom','拡大') + photoNavigation(id) +
+    button('export','save','PNGで保存',id) + '</div>', false, 'cancel');
+  panel.querySelector('[data-act="' + (focusAct || 'zoomPhoto') + '"]').focus({preventScroll:true});
+}
+function zoomPhoto() {
+  const stage = $('photoStage');
+  const zoom = stage.classList.toggle('zoomed');
+  const label = zoom ? '全体を表示' : '拡大';
+  panel.querySelectorAll('[data-act="zoomPhoto"]').forEach(el => {
+    el.setAttribute('aria-label', label);
+    el.setAttribute('aria-pressed', String(zoom));
+    el.title = label;
+    if (!stage.contains(el)) el.innerHTML = icon(zoom ? 'shrink' : 'zoom');
+  });
+  stage.scrollLeft = (stage.scrollWidth - stage.clientWidth) / 2;
+  stage.scrollTop = (stage.scrollHeight - stage.clientHeight) / 2;
+  if (zoom) stage.focus({preventScroll:true});
+}
+function previewImage(id, focusAct) {
   const entry = state.chat.entries.find((e) => e.id === id);
   if (!entry || !entry.file) return;
   const o = entry.imageSettings;
@@ -678,13 +727,17 @@ function previewImage(id) {
   sheet(
     'preview',
     '生成画像',
-    '<div class="scroll stack"><img class="preview" alt="生成画像" src="' +
-      esc(id) +
-      '.img">' +
+    '<div class="scroll photoLayout"><div class="previewMedia">' +
+      '<button class="previewOpen" data-act="viewPhoto" data-id="' + esc(id) + '" aria-label="画像を大きく表示">' +
+      '<img class="preview" alt="生成画像" src="' + esc(id) + '.img"><i>' + icon('expand') + '</i></button>' +
+      photoNavigation(id) + '</div><div class="previewDetails stack">' +
       button('export', 'save', 'PNGで保存', id, 'primary') +
-      details +
-      '</div>',
+      '<div class="photoPrompt"><div><strong>プロンプト</strong>' +
+      button('copyPrompt','copy','プロンプトをコピー',id) +
+      '</div><p tabindex="0">' + esc(entry.text) + '</p></div>' + details +
+      '</div></div>',
   );
+  if (focusAct) panel.querySelector('[data-act="' + focusAct + '"]').focus({preventScroll:true});
 }
 
 async function studioAction(act, id) {
@@ -770,8 +823,10 @@ async function studioAction(act, id) {
     case 'resetSettings':
       $('highPerformance').checked = false;
       $('compute').querySelector('input[value="auto"]').click();
-      if ($('imagePanel').hidden) $('budget').value = '512';
-      else {
+      if ($('imagePanel').hidden) {
+        $('budget').value = '512';
+        $('budget').onchange();
+      } else {
         populateImage(imageDefaults);
         tune(false, false);
         reuseEntry = null;
@@ -783,6 +838,17 @@ async function studioAction(act, id) {
       break;
     case 'saveSettings':
       await saveStudio();
+      break;
+    case 'previousPhoto':
+    case 'nextPhoto':
+      if (mode === 'viewer') viewPhoto(id,act);
+      else previewImage(id,act);
+      break;
+    case 'viewPhoto':
+      viewPhoto(id);
+      break;
+    case 'zoomPhoto':
+      zoomPhoto();
       break;
     case 'preview':
       previewImage(id);
@@ -990,7 +1056,7 @@ async function showStorage() {
     <p class="hint diskHelp">削除しても、元ファイル・会話・お気に入り・生成画像は残ります。${s.canRestore || s.models.some(isBundled) ? '容量にはAPK内の内蔵モデルを含みません。' : ''}</p>
     ${button('register', 'plus', 'モデルを登録', '', 'primary')}
     ${Native.desktop ? '<h3>バックグラウンド実行</h3><div class="restoreBox"><div><strong>常駐モード</strong><p>ウィンドウを閉じても生成・取得を続けます。再起動すると元の画面を開き直せます。</p></div>' + button('quitApp', 'close', 'Nagiを終了', '', 'line') + '</div>' : ''}
-    ${Native.version ? '<p class="versionFoot">Nagi v' + esc(Native.version()) + '</p>' : ''}
+    ${Native.version ? '<p class="versionFoot">Nagi v' + versionLabel() + '</p>' : ''}
     </div>`,
     false,
     mode === 'models' ? 'registered' : '',

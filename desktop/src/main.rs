@@ -28,6 +28,8 @@ const ICON_SVG: &[u8] = include_bytes!("../icon.svg");
 fn embedded_asset(name: &str) -> Option<(&'static str, &'static [u8])> {
     match name {
         "app.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/app.js"))),
+        "reader.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/reader.js"))),
+        "library.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/library.js"))),
         "images.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/images.js"))),
         "transfers.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/transfers.js"))),
         "wifi.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/wifi.js"))),
@@ -35,6 +37,7 @@ fn embedded_asset(name: &str) -> Option<(&'static str, &'static [u8])> {
         "studio.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/studio.js"))),
         "lora.js" => Some(("application/javascript; charset=utf-8", include_bytes!("../../assets/lora.js"))),
         "style.css" => Some(("text/css; charset=utf-8", include_bytes!("../../assets/style.css"))),
+        "reader.css" => Some(("text/css; charset=utf-8", include_bytes!("../../assets/reader.css"))),
         "studio.css" => Some(("text/css; charset=utf-8", include_bytes!("../../assets/studio.css"))),
         "images.css" => Some(("text/css; charset=utf-8", include_bytes!("../../assets/images.css"))),
         "desktop.css" => Some(("text/css; charset=utf-8", include_bytes!("desktop.css"))),
@@ -390,11 +393,11 @@ fn remove_server_file_if_owned(path: &Path, token: &str) {
 fn main() {
     let args = parse_args();
     if args.show_version {
-        println!("Nagi Desktop 2.0.0");
+        println!("Nagi Desktop 2.0.0 (build 21)");
         return;
     }
     if args.show_help {
-        println!("Nagi Desktop 2.0.0\n  --data-dir <dir>   データの保存先を指定\n  --port <port>      ローカル待受ポートを指定\n  --no-browser       自動でウィンドウを開かない\n  --keep-alive       ウィンドウを閉じても終了しない（既定）\n  --exit-on-close    ウィンドウを閉じたあと自動終了する\n  --quit             バックグラウンドのNagiを終了する");
+        println!("Nagi Desktop 2.0.0 (build 21)\n  --data-dir <dir>   データの保存先を指定\n  --port <port>      ローカル待受ポートを指定\n  --no-browser       自動でウィンドウを開かない\n  --keep-alive       ウィンドウを閉じても終了しない（既定）\n  --exit-on-close    ウィンドウを閉じたあと自動終了する\n  --quit             バックグラウンドのNagiを終了する");
         return;
     }
 

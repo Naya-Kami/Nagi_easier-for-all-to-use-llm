@@ -22,11 +22,13 @@ mkdir -p "$out/assets"
 ln -s "$(realpath "$QWEN")" "$out/assets/qwen.gguf"
 fi
 version=$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$manifest")
-test -n "$version"
+code=$(sed -n 's/.*android:versionCode="\([0-9]*\)".*/\1/p' "$manifest")
+[[ -n $version && -n $code ]]
 cat > "$out/BuildInfo.java" <<EOF
 package jp.nagi.chat;
 final class BuildInfo {
     static final boolean FOUR_B = "$name".equals("Nagi-4B");
+    static final int CODE = $code;
     static final String VERSION = "$version";
 }
 EOF

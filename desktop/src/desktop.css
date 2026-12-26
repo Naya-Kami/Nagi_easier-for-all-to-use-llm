@@ -20,7 +20,7 @@ body.wide {
 #sidebar {
   flex: 0 0 clamp(248px, 21vw, 308px);
   min-width: 0;
-  background: #f4f9f7;
+  background: var(--shade);
   border-right: 1px solid var(--line);
 }
 .sidebarHead,
@@ -35,7 +35,7 @@ body.wide {
   justify-content: space-between;
 }
 .sidebarHead button {
-  color: #51726d;
+  color: var(--muted);
 }
 .sidebarHead button svg,
 .wide header > button:first-child svg {
@@ -47,8 +47,8 @@ body.wide {
 }
 #historyDock .search {
   margin: 6px 0 14px;
-  background: #fff;
-  border: 1px solid #d5e4df;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 11px;
   padding-left: 12px;
 }
@@ -71,7 +71,7 @@ body.wide {
 }
 #sidebar #historyFilters {
   padding: 3px;
-  background: #e8f1ee;
+  background: var(--shade);
   border-radius: 11px;
 }
 #sidebar #historyFilters button {
@@ -82,7 +82,7 @@ body.wide {
   padding: 0 12px 16px;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: #bfd5cf transparent;
+  scrollbar-color: var(--border) transparent;
 }
 #sidebar #historyList h3 {
   color: var(--muted);
@@ -98,8 +98,8 @@ body.wide {
   border-radius: 10px;
 }
 #sidebar .row.active {
-  background: #d9eee7;
-  color: #006657;
+  background: var(--light);
+  color: var(--jade);
   font-weight: 600;
 }
 #sidebar #historyList .row button {
@@ -124,83 +124,16 @@ body.wide {
   margin: 0;
   justify-content: flex-start;
 }
-.wide .modelNav,
 .wide #chatButtons {
   margin-left: auto;
   gap: 10px;
 }
-.wide .modelNav button,
 .wide header button:not(#picker),
 .sidebarHead button {
   min-height: 40px;
   min-width: 40px;
   border-radius: 11px;
 }
-.wide .modelNav button:first-child {
-  background: white;
-  border: 1px solid #d5e4df;
-}
-.wide .modelNav button:first-child:after {
-  display: none;
-}
-.wide .startGrid {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  max-width: 1000px;
-  padding: 12px var(--gutter) clamp(28px, 9vh, 100px);
-}
-.wide .intro img {
-  height: clamp(110px, 27vh, 275px);
-  max-height: none;
-  margin-bottom: 12px;
-}
-.wide .returning .intro img {
-  height: clamp(96px, 23vh, 235px);
-}
-.wide .intro h1 {
-  font-size: clamp(23px, 3.4vh, 30px);
-}
-.wide .intro p {
-  font-size: 14px;
-}
-.wide #categories {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 22px;
-  margin-top: clamp(26px, 5vh, 48px);
-}
-.wide .category h3 {
-  margin: 0 3px 12px;
-  color: var(--ink);
-  font-size: 16px;
-}
-.wide .pictureLink {
-  font-size: 13px;
-  padding: 0 6px;
-  min-height: 32px;
-}
-.wide .startModel {
-  padding: 12px 16px;
-  min-height: 78px;
-}
-.wide .startModel .glyph {
-  width: 42px;
-  height: 42px;
-  border-radius: 13px;
-}
-.wide .pinned {
-  padding: 0;
-  align-self: stretch;
-}
-.wide .resume,
-.wide .favoritesHeading {
-  margin: 24px 0 0;
-}
-.wide .resume {
-  min-height: 60px;
-}
-
 /* Keep the conversation, examples and composer on one reading width. */
 .wide #picker {
   min-width: 0;
@@ -219,7 +152,7 @@ body.wide {
 .wide #chatButtons [data-act='new'] {
   color: var(--jade);
   padding: 0 14px;
-  border: 1px solid #d5e4df;
+  border: 1px solid var(--border);
   font-size: 14px;
   font-weight: 600;
 }
@@ -294,7 +227,7 @@ body.wide {
     border: 1px solid var(--line);
     border-radius: 5px;
     padding: 1px 5px;
-    background: white;
+    background: var(--surface);
   }
 }
 .wide #panel:is([data-mode='storage'], [data-mode='lora'], [data-mode='register'], [data-mode='models']) {
@@ -304,7 +237,7 @@ body.wide {
   max-width: min(92vw, 920px);
 }
 .wide .scroll:has(#imageFiles),
-.wide .scroll:has(.photoSpecs) {
+.wide .photoLayout {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
@@ -328,13 +261,14 @@ body.wide {
 .wide .imageSlot {
   margin: 4px 0;
 }
-.wide .scroll:has(.photoSpecs) .preview {
+.wide .previewMedia {
   position: sticky;
   top: 0;
-  grid-row: span 3;
-  max-height: 70vh;
+  align-self: start;
 }
-.wide .scroll:has(.photoSpecs) [data-act='export'] {
+.wide .preview { max-height: 66vh; }
+.wide .previewDetails { margin-top: 0; }
+.wide .previewDetails [data-act='export'] {
   margin: 0;
 }
 
@@ -342,13 +276,6 @@ body.wide {
   .wide header,
   .sidebarHead {
     height: 56px;
-  }
-  .wide .startGrid {
-    padding-block: 8px 24px;
-  }
-  .wide .intro img {
-    max-height: 21vh;
-    margin-bottom: 6px;
   }
 }
 @media (min-width: 680px) and (max-height: 680px) {
@@ -379,20 +306,90 @@ body.wide {
   .pictureLink:hover,
   .startModel:hover,
   .jump:hover {
-    background: #eaf4f1;
+    background: var(--shade);
   }
   #sidebar [data-act='options']:hover {
-    background: #d2e8e2;
+    background: var(--light);
   }
   #send:hover,
   .primary:enabled:hover,
   .modelNav > button:last-child:hover {
-    background: #00665a;
+    background: var(--pressed);
   }
   .tile:hover,
   .methodCard:hover,
   .picks button:hover {
-    border-color: #85bdb2;
+    border-color: var(--accent-border);
     box-shadow: 0 3px 10px #174f4210;
   }
+}
+
+/* Group common settings beside the model-specific controls on a wide screen. */
+.wide #panel[data-mode='settings'] {
+  max-width: min(94vw, 930px);
+}
+.wide #settingsScroll {
+  display: grid;
+  grid-template-columns: minmax(0,1.14fr) minmax(0,1fr);
+  align-items: start;
+  gap: 24px;
+  padding: 0 26px 20px;
+}
+.wide #settingsScroll > * { min-width: 0; }
+.wide #settingsFoot {
+  grid-template-columns: auto minmax(240px,36%);
+  justify-content: space-between;
+}
+.wide #runtimeSettings {
+  border-left: 1px solid var(--line);
+  padding-left: 24px;
+}
+.wide #chatPanel label { font-size: 16px; }
+.wide .studioTabs { margin: 0 26px 5px; }
+.wide #picker { max-width: min(58%,620px); }
+.wide .modelText strong {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.wide #historyDock { flex: 1; }
+.wide .startGrid { max-width: 1030px; padding-inline: var(--gutter); }
+.wide #startPage .brandbar {
+  max-width: 1030px;
+  padding-inline: var(--gutter);
+  margin: 0 auto;
+}
+.wide #startPage .brandbar .utilities button:last-child { margin-right: -9px; }
+.wide .brandbar .wordmark { margin-left: 0; }
+.wide #app > header { height: 70px; padding: 0 var(--gutter); }
+.wide .composer { padding: 8px; border-radius: 24px; }
+.wide .composer button:not(#send) { min-width: 44px; }
+.wide .actions button, .wide .messageAction { min-height: 38px; }
+.wide .hero { max-height: min(26vh,240px); }
+@media (min-width: 960px) and (min-height: 720px) {
+  .wide .tile {
+    min-height: 134px;
+    text-align: left;
+    justify-content: flex-start;
+    gap: 8px;
+    box-shadow: var(--shadow);
+  }
+  .wide .tile small {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    font-weight: 400;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.55;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-height: 680px) {
+  .wide #app > header { height: 56px; }
+}
+@media (hover:hover) {
+  .wide .tile:hover { box-shadow: 0 6px 18px #113b3a14; }
+  .wide .composer button:not(#send):hover { background: var(--light); color: var(--jade); }
 }

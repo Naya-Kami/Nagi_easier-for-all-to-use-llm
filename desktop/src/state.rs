@@ -671,6 +671,7 @@ impl AppState {
                 return Ok(out);
             }
             "favorite" | "history" | "rename" | "open" | "new" | "remove" | "settings"
+            | "appearance" | "prompts" | "savePrompt" | "deletePrompt"
             | "storage" | "select" => {
                 let _g = self.disk_lock.lock().unwrap();
                 return self.call_core(a);

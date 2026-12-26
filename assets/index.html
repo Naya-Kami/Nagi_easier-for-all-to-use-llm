@@ -11,11 +11,17 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="studio.css" />
     <link rel="stylesheet" href="images.css" />
+    <link rel="stylesheet" href="reader.css" />
   </head>
   <body>
     <aside id="sidebar" aria-label="会話履歴" hidden>
       <div class="sidebarHead">
-        <button data-act="history" aria-label="履歴を閉じる" aria-controls="sidebar" aria-expanded="true"></button>
+        <button
+          data-act="history"
+          aria-label="履歴を閉じる"
+          aria-controls="sidebar"
+          aria-expanded="true"
+        ></button>
       </div>
       <div id="historyDock"></div>
     </aside>
@@ -24,48 +30,80 @@
         <button data-act="history" aria-label="履歴を開く" data-icon="menu"></button>
         <div class="wordmark">
           <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
-            <rect width="108" height="108" rx="24" fill="#00796F"/>
-            <path fill="#ACEFD5" d="M47,70L42,28L64,52Z"/>
-            <path fill="#FFFFFF" d="M47,70L84,24L64,69L57,76Z M17,52L29,45L48,63L47,70L28,50Z"/>
-            <path fill="#93E4DA" d="M57,76L65,63L93,59Z"/>
+            <rect width="108" height="108" rx="24" fill="#00796F" />
+            <path fill="#ACEFD5" d="M47,70L42,28L64,52Z" />
+            <path fill="#FFFFFF" d="M47,70L84,24L64,69L57,76Z M17,52L29,45L48,63L47,70L28,50Z" />
+            <path fill="#93E4DA" d="M57,76L65,63L93,59Z" />
           </svg>
           Nagi<span class="versionTag" data-version hidden></span>
         </div>
-        <button data-act="settings" aria-label="生成設定" data-icon="settings"></button>
+        <div class="utilities">
+          <button
+            data-act="appearance"
+            aria-label="表示と入力"
+            data-icon="display"
+            aria-haspopup="dialog"
+          ></button>
+          <button
+            data-act="settings"
+            aria-label="生成設定"
+            data-icon="settings"
+            aria-haspopup="dialog"
+          ></button>
+        </div>
       </header>
       <main id="startScroll">
         <div class="startGrid">
           <div class="intro">
             <img src="nagi.webp" alt="" />
-            <h1 id="startTitle">モデルを選択</h1>
-            <div class="wifiHomeWrap">
-              <button
-                type="button"
-                id="wifiHomeBtn"
-                class="wifiPill is-off"
-                data-act="wifi"
-                aria-haspopup="dialog"
-              >
-                <i class="wifiPillDot" aria-hidden="true"></i>
-                <span id="wifiHome">分散オフ · この端末で生成</span>
-                <span class="wifiPillAction" aria-hidden="true">›</span>
-              </button>
+            <div class="introCopy">
+              <h1 id="startTitle">モデルを選択</h1>
+              <p id="startHint"></p>
+              <div class="wifiHomeWrap">
+                <button
+                  type="button"
+                  id="wifiHomeBtn"
+                  class="wifiPill is-off"
+                  data-act="wifi"
+                  aria-haspopup="dialog"
+                >
+                  <i class="wifiPillDot" aria-hidden="true"></i>
+                  <span id="wifiHome">分散オフ · この端末で生成</span>
+                  <span class="wifiPillAction" aria-hidden="true">›</span>
+                </button>
+              </div>
             </div>
           </div>
+          <div id="lastChat"></div>
           <div class="catalog">
             <div class="modelNav">
-              <button id="menuManage" data-act="storage" aria-haspopup="dialog">モデル管理</button>
-              <button data-act="register" aria-haspopup="dialog"><i data-icon="plus"></i>登録</button>
+              <h2>モデル</h2>
+              <button id="menuManage" data-act="storage" aria-haspopup="dialog">管理</button>
+              <button data-act="register" aria-haspopup="dialog">
+                <i data-icon="plus"></i>登録
+              </button>
             </div>
+            <div id="catalogTools"></div>
             <div id="categories"></div>
           </div>
           <div class="pinned">
-            <div id="lastChat"></div>
             <div class="favoritesHeading">
               <h2><i data-icon="favorite"></i>お気に入り<span id="savedCount"></span></h2>
               <button id="allSaved" data-act="saved" hidden></button>
             </div>
             <div id="favorites"></div>
+          </div>
+          <div class="homeTools" aria-label="使い方と端末" role="group">
+            <button data-act="guide" aria-haspopup="dialog">
+              <i data-icon="guide"></i><span>使い方<small>モデルの準備と会話の始め方</small></span>
+            </button>
+            <button data-act="hardware" aria-haspopup="dialog">
+              <i data-icon="chip"></i><span>端末情報<small>CPU・GPU・メモリを確認</small></span>
+            </button>
+            <button data-act="wifi" aria-haspopup="dialog">
+              <i data-icon="radio"></i
+              ><span>端末間の連携<small>Wi-Fi・Tailscaleの設定</small></span>
+            </button>
           </div>
         </div>
       </main>
@@ -78,6 +116,15 @@
           ><small><em class="is-off"></em>端末内で実行</small>
         </button>
         <div id="chatButtons">
+          <button
+            id="findChat"
+            data-act="find"
+            aria-label="会話内を検索"
+            data-icon="search"
+            aria-controls="findBar"
+            aria-expanded="false"
+            hidden
+          ></button>
           <button id="starChat" data-act="starChat" hidden></button
           ><button
             data-act="new"
@@ -101,20 +148,56 @@
         </span>
         <span class="wifiStripAction" aria-hidden="true">確認 ›</span>
       </button>
-      <main id="main"></main>
+      <div id="findBar" role="search" aria-label="会話内を検索" hidden>
+        <div class="search">
+          <i data-icon="search"></i>
+          <input
+            type="search"
+            id="findText"
+            placeholder="会話内を検索"
+            aria-label="会話内を検索"
+            maxlength="200"
+            autocomplete="off"
+          />
+          <span id="findCount" role="status"></span>
+        </div>
+        <button data-act="prevHit" data-icon="chevronUp" aria-label="前の一致"></button>
+        <button data-act="nextHit" data-icon="down" aria-label="次の一致"></button>
+        <button data-act="endFind" data-icon="close" aria-label="検索を閉じる"></button>
+      </div>
+      <main id="main" aria-label="会話" tabindex="-1"></main>
       <footer>
+        <button
+          id="latest"
+          data-act="latest"
+          aria-label="最新のメッセージへ"
+          data-icon="down"
+          hidden
+        ></button>
         <button id="imageSummary" data-act="picture" hidden></button>
         <div class="composer">
-          <button data-act="settings" data-icon="settings" aria-label="生成設定"></button>
+          <button
+            data-act="settings"
+            data-icon="settings"
+            aria-label="生成設定"
+            aria-haspopup="dialog"
+          ></button>
+          <button
+            data-act="prompts"
+            data-icon="book"
+            aria-label="プロンプト集"
+            aria-haspopup="dialog"
+          ></button>
           <textarea
             id="input"
             rows="1"
-            maxlength="12000"
+            aria-describedby="inputCount"
             aria-label="メッセージ"
             placeholder="メッセージを入力"
           ></textarea>
           <button id="send" data-act="send" data-icon="up" aria-label="送信"></button>
         </div>
+        <div id="inputCount" aria-live="polite" hidden></div>
         <div class="note">AIの回答には誤りが含まれることがあります</div>
       </footer>
     </div>
@@ -128,6 +211,7 @@
         tabindex="-1"
       ></section>
     </div>
+    <div id="generationStatus" role="status" class="srOnly"></div>
     <div id="toast" role="status" hidden></div>
     <script src="wifi.js"></script>
     <script src="hardware.js"></script>
@@ -135,6 +219,8 @@
     <script src="lora.js"></script>
     <script src="transfers.js"></script>
     <script src="images.js"></script>
+    <script src="reader.js"></script>
+    <script src="library.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -2,15 +2,21 @@
 
 [ダウンロードページ](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/)からOSに合うファイルを選べます。ページ本体は `gh-pages`、アプリのソースは `main` にあります。
 
-## 最新版（v2.0.0）
+## 最新版（v2.0.1 ビルド21）
 
-[ソースコード](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/v2.0.0) ・ [SHA-256](downloads/v2.0.0/SHA256SUMS.txt)
+[ソースコード](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/v2.0.1) ・ [SHA-256](downloads/v2.0.1/SHA256SUMS.txt)
+
+ホーム、会話内検索、回答の表示、プロンプト集、画像の拡大表示を更新しました。2.0.0（ビルド20）と同じアプリIDと保存先を使用します。[更新時の注意](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/#updates)をご確認ください。
 
 Wi-Fi・Tailscale での分散処理を使うときは、すべての端末で同じ版を使ってください。初期設定ではオフです。モデルの重みは同梱していません。
 
-- [Windows](downloads/v2.0.0/windows/) と [Linux](downloads/v2.0.0/linux/) は AVX2 対応 x86_64 向けです。CPU 用と Vulkan 用の推論エンジンを同梱しています。
-- [macOS](downloads/v2.0.0/macos/) は Apple Silicon と Intel の ZIP およびソースキットです。Metal に対応します。Apple の公証は受けていません。
-- [Android](downloads/v2.0.0/android/) の 4B 版・Lite 版は未署名です。インストール前に署名が必要です。旧版の更新には同じ署名鍵を使用してください。署名済みの [v1.5.8.2](downloads/v1.5.8.2/android/) には分散機能はありません。
+- [Windows](downloads/v2.0.1/windows/) と [Linux](downloads/v2.0.1/linux/) は AVX2 対応 x86_64 向けです。CPU 用と Vulkan 用の推論エンジンを同梱しています。
+- [macOS](downloads/v2.0.1/macos/) は Apple Silicon と Intel の ZIP およびソースキットです。Metal に対応します。Apple の公証は受けていません。
+- [Android](downloads/v2.0.1/android/) の 4B 版・Lite 版は未署名です。インストール前に署名が必要です。旧版の更新には同じ署名鍵を使用してください。署名済みの [v1.5.8.2](downloads/v1.5.8.2/android/) には分散機能はありません。
+
+## v2.0.0 初版（ビルド20）
+
+[ソースコード](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/v2.0.0) ・ [配布ファイル](downloads/v2.0.0/) ・ [SHA-256](downloads/v2.0.0/SHA256SUMS.txt)
 
 ## 以前の配布情報（v1.5.8）
 

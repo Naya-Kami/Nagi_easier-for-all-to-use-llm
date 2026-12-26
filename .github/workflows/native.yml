@@ -1,0 +1,46 @@
+name: Build 2.0.1 Windows inference engines
+on:
+  push:
+    branches: [build/nagi-2.0.1-windows]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [llama, sd]
+        gpu: ['ON', 'OFF']
+    env:
+      VULKAN_SDK: /usr
+      ENGINES: /tmp/engines
+      ENGINE: ${{ matrix.engine }}
+      GPU: ${{ matrix.gpu }}
+      CMAKE_BUILD_PARALLEL_LEVEL: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          apt-get update -qq
+          apt-get install -y curl git build-essential pkg-config cmake python3 unzip ninja-build libvulkan-dev glslc spirv-headers g++-mingw-w64-x86-64-posix
+          ./fetch-engines.sh
+      - name: Compile and link
+        run: |
+          mkdir -p dist
+          args=(-DNAGI_VULKAN="$GPU" -DENGINE="$ENGINE" -DENGINES="$ENGINES" -DCMAKE_BUILD_TYPE=Release)
+          cmake -S desktop/native -B out -G Ninja "${args[@]}" -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc-posix -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++-posix -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres
+          ninja -C out -j3 nagi-$ENGINE
+          x86_64-w64-mingw32-strip -o dist/nagi-$ENGINE.exe out/nagi-$ENGINE.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.engine }}-${{ matrix.gpu }}
+          path: dist/*
+          if-no-files-found: error

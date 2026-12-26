@@ -83,7 +83,7 @@ async function live(browser) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(
-    "https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/?rev=2fffa7cfcc02c9529e4dcca1dc0d45d1a26afc1b",
+    "https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/",
   );
   await page.waitForSelector(".osTab[aria-selected=true]");
   assert.match(await page.title(), /Nagi 2\.0\.1/);

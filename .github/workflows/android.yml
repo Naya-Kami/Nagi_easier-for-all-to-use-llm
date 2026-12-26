@@ -1,0 +1,32 @@
+name: Test Nagi 2.0.1 on Android
+on:
+  push:
+    branches: [build/nagi-2.0.1-tests]
+    paths: ['.github/workflows/android.yml', '.github/release/android.py', '.github/release/emulator.sh', '.github/release/old-android.sha']
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      API_LEVEL: '33'
+      TEST_UPGRADE: '1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify both APKs for both versions
+        run: |
+          python3 .github/release/fetch.py android
+          base="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/android"
+          while read -r hash file; do
+            curl -fsSL --retry 4 "$base/$file" -o "$file"
+          done < .github/release/old-android.sha
+          sha256sum -c .github/release/old-android.sha
+      - name: Change a setting on 2.0.0 and verify it on 2.0.1 after an in-place update
+        run: bash .github/release/emulator.sh

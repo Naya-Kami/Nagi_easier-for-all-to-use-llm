@@ -2,30 +2,36 @@
 set -euo pipefail
 sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/build-tools/35.0.0:$PATH"
-image="system-images;android-35;google_apis;x86_64"
+image="system-images;android-${API_LEVEL:-35};google_apis;x86_64"
 if [[ ! -w /dev/kvm ]]; then
   sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 fi
-"$sdk/sdkmanager" "emulator" "platform-tools" "build-tools;35.0.0" "$image"
+echo "::notice::Setting up $image"
+packages=("build-tools;35.0.0" "$image")
+if [[ ! -x "$ANDROID_HOME/emulator/emulator" ]]; then packages+=("emulator"); fi
+if [[ ! -x "$ANDROID_HOME/platform-tools/adb" ]]; then packages+=("platform-tools"); fi
+timeout 600 "$sdk/sdkmanager" "${packages[@]}"
+echo "::notice::Android system image installed"
 echo no | "$sdk/avdmanager" create avd -n nagi -k "$image" -d pixel_6 --force
 adb start-server
-emulator -avd nagi -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -no-metrics -cores 2 -memory 3072 >/tmp/avd.log 2>&1 &
+emulator -avd nagi -no-window -gpu swiftshader -no-audio -no-boot-anim -no-snapshot -no-metrics -cores 2 -memory 3072 >/tmp/avd.log 2>&1 &
 pid=$!
 finish() {
   status=$?
   if ((status)); then
     tail -35 /tmp/avd.log
-    adb logcat -d -b crash -t 70 || true
+    timeout 8 adb logcat -d -b crash -t 70 || true
   fi
-  adb emu kill || true
+  timeout 8 adb emu kill || true
 }
 trap finish EXIT
 for attempt in $(seq 1 180); do
   kill -0 "$pid"
-  if [[ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
+  if [[ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; then break; fi
   sleep 2
 done
 test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+echo "::notice::Emulator has booted"
 adb shell input keyevent 82
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0

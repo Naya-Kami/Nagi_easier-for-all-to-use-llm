@@ -32,7 +32,7 @@ def wait_for(label, press=False):
             text = node.get("text", "") + " " + node.get("content-desc", "")
             if text.strip():
                 last.append(text.strip()[:65])
-            if label in text:
+            if "".join(label.split()) in "".join(text.split()):
                 x, y, right, bottom = map(int, re.findall(r"\d+", node.get("bounds", "")))
                 if right <= x or bottom <= y:
                     continue
@@ -43,24 +43,44 @@ def wait_for(label, press=False):
     raise AssertionError((label, last[:26]))
 
 
-def open_app(package):
+def open_app(package, home="Nagiへようこそ"):
     result = shell("am", "start", "-W", "-n", package + "/jp.nagi.chat.Main")
     assert "Status: ok" in result, result
-    wait_for("Nagiへようこそ")
+    wait_for(home)
 
 
-def test(edition, package, folder, key):
-    print("Testing", edition, package, flush=True)
-    unsigned = Path("Nagi-" + edition + "-2.0.1-unsigned.apk")
+def install(edition, package, folder, key, version):
+    name = "Nagi-" + edition + "-" + version
+    unsigned = Path(name + "-unsigned.apk")
     old = hashlib.sha256(unsigned.read_bytes()).hexdigest()
-    signed = folder / (edition + ".apk")
+    signed = folder / (name + ".apk")
     run("apksigner", "sign", "--ks", key, "--ks-pass", "env:NAGI_TEMP_PASSWORD", "--out", signed, unsigned)
     run("apksigner", "verify", "--min-sdk-version", "28", signed)
     run("zipalign", "-c", "-P", "16", "4", signed)
     assert hashlib.sha256(unsigned.read_bytes()).hexdigest() == old
     assert "Success" in run("adb", "install", "-r", "-g", signed)
     manifest = shell("dumpsys", "package", package)
-    assert "versionCode=21 " in manifest and "versionName=2.0.1" in manifest
+    code = "20" if version == "2.0.0" else "21"
+    assert "versionCode=" + code + " " in manifest and "versionName=" + version in manifest
+
+
+def test(edition, package, folder, key):
+    upgrade = os.getenv("TEST_UPGRADE") == "1"
+    print("Testing", edition, package, flush=True)
+    if upgrade:
+        install(edition, package, folder, key, "2.0.0")
+        home = "モデルを選択" if edition == "4B" else "モデルを登録"
+        open_app(package, home)
+        wait_for("生成設定", True)
+        wait_for("設定を保存")
+        wait_for("チャット", True)
+        wait_for("512 トークン", True)
+        wait_for("256 トークン", True)
+        wait_for("設定を保存", True)
+        wait_for(home)
+        shell("am", "force-stop", package)
+        print("2.0.0 saved the non-default reply budget", flush=True)
+    install(edition, package, folder, key, "2.0.1")
     open_app(package)
     print("Install, launch, native bridge, and home screen OK", flush=True)
     wait_for("表示と入力", True)
@@ -72,6 +92,11 @@ def test(edition, package, folder, key):
     open_app(package)
     wait_for("生成設定", True)
     wait_for("設定を保存")
+    if upgrade:
+        wait_for("チャット", True)
+        wait_for("短めの回答向け")
+        wait_for("256 トークン")
+        print("Same-key upgrade 2.0.0 -> 2.0.1 preserved the old setting", flush=True)
     shell("input", "keyevent", "KEYCODE_BACK")
     wait_for("Nagiへようこそ")
     assert shell("pidof", package)

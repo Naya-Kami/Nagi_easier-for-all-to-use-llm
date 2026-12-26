@@ -1,8 +1,8 @@
-name: Start Nagi 2.0.1 release packages
+name: Start Nagi 2.0.1 desktop packages
 on:
   push:
     branches: [build/nagi-2.0.1-tests]
-    paths: ['.github/workflows/runtimes.yml', '.github/release/**']
+    paths: ['.github/workflows/runtimes.yml', '.github/release/desktop.cjs', '.github/release/fetch.py', '.github/release/SHA256SUMS.txt']
 permissions:
   contents: read
 jobs:
@@ -26,10 +26,10 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - name: Verify and unpack the published archive
@@ -44,18 +44,3 @@ jobs:
         env:
           LIVE_SITE: '1'
         run: node .github/release/desktop.cjs ${{ matrix.browsers }}
-  android:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - name: Verify both Android packages
-        run: python3 .github/release/fetch.py android
-      - name: Install disposable signed copies and exercise both editions on Android 15
-        run: bash .github/release/emulator.sh

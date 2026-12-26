@@ -2,7 +2,17 @@
 
 [ダウンロードページ](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/)からOSに合うファイルを選べます。ページ本体は `gh-pages`、アプリのソースは `main` にあります。
 
-## 最新版（v1.5.8）
+## 最新版（v2.0.0）
+
+[ソースコード](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/v2.0.0) ・ [SHA-256](downloads/v2.0.0/SHA256SUMS.txt)
+
+Wi-Fi・Tailscale での分散処理を使うときは、すべての端末で同じ版を使ってください。初期設定ではオフです。モデルの重みは同梱していません。
+
+- [Windows](downloads/v2.0.0/windows/) と [Linux](downloads/v2.0.0/linux/) は AVX2 対応 x86_64 向けです。CPU 用と Vulkan 用の推論エンジンを同梱しています。
+- [macOS](downloads/v2.0.0/macos/) は Apple Silicon と Intel の ZIP およびソースキットです。Metal に対応します。Apple の公証は受けていません。
+- [Android](downloads/v2.0.0/android/) の 4B 版・Lite 版は未署名です。インストール前に署名が必要です。旧版の更新には同じ署名鍵を使用してください。署名済みの [v1.5.8.2](downloads/v1.5.8.2/android/) には分散機能はありません。
+
+## 以前の配布情報（v1.5.8）
 
 - ソース: [5fa5336](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/5fa533659a89b94354bb1df4e598463603ef07e5) · [SHA-256](downloads/v1.5.8/SHA256SUMS.txt)
 

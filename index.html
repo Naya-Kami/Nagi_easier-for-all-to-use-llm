@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Nagi v1.5.8.2 ダウンロード</title>
+    <title>Nagi v2.0.0 ダウンロード</title>
     <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
     <style>
       :root {
@@ -507,18 +507,15 @@
         .repoLink { font-size: 12px; padding: 7px 10px; }
       }
 
-      .previewJump { display: inline-block; margin-top: 14px; font-size: 14px; color: var(--jade); text-decoration: underline; text-underline-offset: 4px; }
-      #preview { scroll-margin-top: 26px; }
-      #preview h2 { margin: 0; font-size: 21px; }
-      .previewNotice { background: #fff5db; color: #68460b; border: 1px solid #ead097; border-radius: 12px; padding: 12px 14px; font-size: 14px; line-height: 1.6; }
-      .previewGrid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,340px),1fr)); gap: 18px; margin: 20px 0; }
-      .previewGrid article { border: 1px solid var(--line); border-radius: 15px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-      .previewGrid h3 { font-size: 17px; margin: 0; }
-      .previewGrid .actions { margin-top: auto; }
-      .previewGrid .dlBtn { flex-wrap: wrap; }
-      .previewGrid .dlMain { overflow-wrap: anywhere; }
-      #preview summary { line-height: 1.5; }
-      #preview .hashVal { font-size: 12px; word-break: break-all; white-space: normal; }
+      .guideLink { display:inline-block; margin-top:14px; text-decoration:underline; text-underline-offset:4px; }
+      #sharing { scroll-margin-top:20px; }
+      #sharing h2 { font-size:20px; margin:0; }
+      #sharing ol { padding-left:1.6em; }
+      #sharing li + li { margin-top:6px; }
+      .dlBtn { flex-wrap:wrap; }
+      .dlMain { overflow-wrap:anywhere; }
+      .legacy { margin:0; font-size:13px; }
+      .legacy a { text-decoration:underline; }
     </style>
   </head>
   <body>
@@ -543,12 +540,10 @@
     <main class="wrap">
       <section class="hero">
         <img src="assets/nagi.webp" alt="Nagi" />
-        <div class="versionPill"><em class="dot"></em>最新版 v1.5.8.2</div>
+        <div class="versionPill"><em class="dot"></em>最新版 v2.0.0</div>
         <h1>Nagi ダウンロード</h1>
-        <p class="subtitle">
-          メモリ不足時でも強制中断せず、読み取り専用 mmap と省メモリ処理の改善で SSD スワップへの書き込みを抑えます。<br />端末のGPU・CPUを機種名から選べ、「性能を優先」でCPUコアも活用できます。
-        </p>
-        <a class="previewJump" href="#preview">Wi-Fi・Tailscale 分散処理の試験版はこちら ↓</a>
+        <p class="subtitle">チャットと画像生成を端末上で。Wi-Fi・Tailscaleで最大4台と計算を分担できます。</p>
+        <a class="guideLink" href="#sharing">端末をつなぐ手順と更新時の注意 ↓</a>
       </section>
 
       <section class="grid" aria-label="OS別ダウンロード">
@@ -562,33 +557,28 @@
             </div>
             <div class="cardTitle">
               <h2>Android <span class="badge" data-badge hidden>あなたの端末</span></h2>
-              <small>v1.5.8.2 · Android 9（API 28）以上</small>
+              <small>v2.0.0 · Android 9（API 28）以上</small>
             </div>
           </div>
-          <p class="desc">4B版はアプリ内でモデルを取得できます。Lite版は通信権限を持たず、手元のモデルを使います。</p>
-          <p class="editionNote"><strong>4B版・Lite版ともに署名済みです。</strong>そのままインストール・上書き更新できます。</p>
+          <p class="desc">4B版はアプリ内でモデルを取得できます。Lite版は手元のモデルを使います。どちらも分散処理用に通信権限があります。</p>
+          <p class="editionNote"><strong>v2.0.0 は署名が必要です。</strong> 未署名APKはそのままインストールできません。更新には旧版と同じ署名鍵が必要です。</p>
           <div class="actions">
-            <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/android/Nagi-4B-1.5.8.2.apk" download title="Nagi-4B-1.5.8.2.apk">
-              <span class="dlMain">
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                4B版
-              </span>
-              <span class="dlMeta">APK · 88.7 MiB</span>
+            <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/android/Nagi-4B-2.0.0-unsigned.apk" download title="Nagi-4B-2.0.0-unsigned.apk">
+              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> 4B版・未署名</span>
+              <span class="dlMeta">APK · 93.3 MiB</span>
             </a>
-            <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/android/Nagi-Lite-1.5.8.2.apk" download title="Nagi-Lite-1.5.8.2.apk">
-              <span class="dlMain">
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                Lite版
-              </span>
-              <span class="dlMeta">APK · 93.7 MiB</span>
+            <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/android/Nagi-Lite-2.0.0-unsigned.apk" download title="Nagi-Lite-2.0.0-unsigned.apk">
+              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> Lite版・未署名</span>
+              <span class="dlMeta">APK · 98.6 MiB</span>
             </a>
           </div>
+          <p class="legacy">署名済みの旧版 v1.5.8.2（分散機能なし）<br><a href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/android/Nagi-4B-1.5.8.2.apk">4B版</a> ・ <a href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/android/Nagi-Lite-1.5.8.2.apk">Lite版</a> ・ <a href="downloads/v1.5.8.2/SHA256SUMS.txt">旧版のSHA-256</a></p>
           <details>
             <summary>対応端末と署名情報</summary>
             <ul>
               <li>4B版は64ビット（ARM64・x86_64）専用です。モデルを取得する場合は約3 GBの空き容量を確保してください。</li>
               <li>Lite版は32ビット（ARM・x86）でもCPUでチャットを利用できます。GPUと画像生成は64ビット専用です。</li>
-              <li>v3署名済み・16 KBページ対応で整列済みです。署名証明書のSHA-256は <code>64810e21…f13189</code> です。</li>
+              <li>16 KBページ対応。<a href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/blob/v2.0.0/README.md#github-pages向けの未署名apk">署名手順を見る</a></li>
               <li>4B版とLite版はパッケージ名が異なるため、相互の上書き更新はできません。旧版のアンインストールで履歴が失われるためご注意ください。</li>
             </ul>
           </details>
@@ -604,18 +594,15 @@
             </div>
             <div class="cardTitle">
               <h2>Windows <span class="badge" data-badge hidden>あなたの端末</span></h2>
-              <small>v1.5.8.2 · Windows 10 / 11（x86_64・AVX2）</small>
+              <small>v2.0.0 · Windows 10 / 11（x86_64・AVX2）</small>
             </div>
           </div>
           <p class="desc">ZIPをフォルダごと展開し、<code>Nagi.exe</code> を開いてください。Edge または Chrome の専用ウィンドウで起動します。</p>
           <p class="editionNote"><strong>旧版から更新する方へ</strong>　「モデル管理」→「Nagiを終了」で旧版を終了し、新しいフォルダから起動してください。</p>
           <div class="actions">
-            <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/windows/Nagi-1.5.8.2-windows-x86_64.zip" download title="Nagi-1.5.8.2-windows-x86_64.zip">
-              <span class="dlMain">
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                Windows版
-              </span>
-              <span class="dlMeta">ZIP · 55.8 MiB</span>
+            <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/windows/Nagi-2.0.0-windows-x86_64.zip" download title="Nagi-2.0.0-windows-x86_64.zip">
+              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> Windows版</span>
+              <span class="dlMeta">ZIP · 59.4 MiB</span>
             </a>
           </div>
           <details>
@@ -639,24 +626,21 @@
             </div>
             <div class="cardTitle">
               <h2>Linux <span class="badge" data-badge hidden>あなたの端末</span></h2>
-              <small>v1.5.8.2 · x86_64・AVX2（ポータブル版）</small>
+              <small>v2.0.0 · x86_64・AVX2（ポータブル版）</small>
             </div>
           </div>
           <p class="desc">展開したフォルダで <code>./nagi</code> を実行します。アプリメニューに登録するスクリプトも付属しています。</p>
           <p class="editionNote"><strong>旧版から更新する方へ</strong>　「モデル管理」→「Nagiを終了」で旧版を終了し、新しいフォルダから起動してください。</p>
           <div class="actions">
-            <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/linux/Nagi-1.5.8.2-linux-x86_64.tar.gz" download title="Nagi-1.5.8.2-linux-x86_64.tar.gz">
-              <span class="dlMain">
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                Linux版
-              </span>
-              <span class="dlMeta">tar.gz · 55.8 MiB</span>
+            <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/linux/Nagi-2.0.0-linux-x86_64.tar.gz" download title="Nagi-2.0.0-linux-x86_64.tar.gz">
+              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> Linux版</span>
+              <span class="dlMeta">tar.gz · 58.8 MiB</span>
             </a>
           </div>
           <details>
             <summary>起動コマンド・データ保存先</summary>
-            <pre>tar -xzf Nagi-1.5.8.2-linux-x86_64.tar.gz
-cd Nagi-1.5.8.2-linux-x86_64
+            <pre>tar -xzf Nagi-2.0.0-linux-x86_64.tar.gz
+cd Nagi-2.0.0-linux-x86_64
 ./nagi</pre>
             <ul>
               <li>Linux版にはglibc 2.39以降と、GLIBCXX_3.4.32に対応するlibstdc++が必要です。</li>
@@ -678,33 +662,35 @@ cd Nagi-1.5.8.2-linux-x86_64
             <div class="cardTitle">
               <h2>
                 macOS
-                <span class="badge subtle">ソースキット</span>
                 <span class="badge" data-badge hidden>あなたの端末</span>
               </h2>
-              <small>v1.5.8.2 · Apple Silicon / Intel Mac（Metal 対応）</small>
+              <small>v2.0.0 · Apple Silicon / Intel Mac（Metal 対応）</small>
             </div>
           </div>
-          <p class="desc">Mac上でビルドキットを展開して <code>./build-macos-app.sh</code> を実行すると、Metal対応の <code>Nagi.app</code> ができます。</p>
+          <p class="desc">「このMacについて」でチップを確認し、対応するZIPを展開して <code>Nagi.app</code> を開きます。macOS 12以降が対象です。</p>
+          <p class="editionNote">Appleの公証は受けていません。配布元とSHA-256を確認してください。</p>
           <div class="actions">
-            <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/macos/Nagi-1.5.8.2-macos-source.tar.gz" download title="Nagi-1.5.8.2-macos-source.tar.gz">
-              <span class="dlMain">
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                ビルドキット
-              </span>
-              <span class="dlMeta">tar.gz · 336.7 KiB</span>
+            <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/macos/Nagi-2.0.0-macos-arm64.zip" download title="Nagi-2.0.0-macos-arm64.zip">
+              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> Apple Silicon</span>
+              <span class="dlMeta">ZIP · 21.4 MiB</span>
             </a>
-            <a class="dlBtn secondary" href="downloads/v1.5.8.2/macos/README-macOS.txt" download title="README-macOS.txt">
-              <span class="dlMain">
-                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg>
-                ビルド手順
-              </span>
+            <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/macos/Nagi-2.0.0-macos-x86_64.zip" download title="Nagi-2.0.0-macos-x86_64.zip">
+              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> Intel Mac</span>
+              <span class="dlMeta">ZIP · 22.6 MiB</span>
+            </a>
+            <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/macos/Nagi-2.0.0-macos-source.tar.gz" download title="Nagi-2.0.0-macos-source.tar.gz">
+              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> ビルドキット</span>
+              <span class="dlMeta">tar.gz · 463.1 KiB</span>
+            </a>
+            <a class="dlBtn secondary" href="downloads/v2.0.0/macos/README-macOS.txt" download title="README-macOS.txt">
+              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> ビルド手順</span>
               <span class="dlMeta">TXT · 2.5 KiB</span>
             </a>
           </div>
           <details>
             <summary>Mac でのビルド手順</summary>
-            <pre>tar -xzf Nagi-1.5.8.2-macos-source.tar.gz
-cd Nagi-1.5.8.2-macos-source
+            <pre>tar -xzf Nagi-2.0.0-macos-source.tar.gz
+cd Nagi-2.0.0-macos-source
 ./build-macos-app.sh</pre>
             <ul>
               <li>Xcode Command Line Tools・Homebrew（<code>cmake</code>, <code>ninja</code>）・Rust が必要です。</li>
@@ -715,64 +701,16 @@ cd Nagi-1.5.8.2-macos-source
         </article>
       </section>
 
-      <section id="preview" class="sectionCard" aria-labelledby="previewTitle">
-        <h2 id="previewTitle"><img src="assets/preview-icon.svg" alt="" width="36" height="36" style="vertical-align:middle"> Nagi 試験版 1（build 19）　｜　Wi-Fi・Tailscale 分散処理</h2>
-        <p class="previewNotice"><strong>試験版です。動作の安定性および正常な動作は保証できません。</strong><br>実機での動作は未確認です。通常版とは別に保存し、大切なデータは事前にバックアップしてください。</p>
-        <p class="desc">対応する計算を複数端末のCPUとGPUで分担します。各端末の処理速度、空きメモリ、通信速度に応じて自動で割り振ります。モデルや回線によっては単体より遅くなることがあります。</p>
-        <p class="desc">build 19 では、6桁PIN接続・常時接続と双方向の端末情報表示・役割切替に加え、起動画面の接続ステータスボタン・チャット画面上部のライブ接続バー・設定画面のステータスバッジ・接続済み端末の優先表示など、接続状態が一目で分かるように改善しました。参加する全端末で更新してください。<a href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/963d0f30ebe696a5e7d0e51816f909c72e740ab8">この試験版のソースコード</a></p>
-        <div class="previewGrid">
-          <article id="preview-windows">
-            <h3>Windows</h3>
-            <p class="desc">Windows 10 / 11 x64・AVX2対応CPU。ZIP全体を別のフォルダーに展開し、Nagi 試験版.exe を開きます。本体と推論エンジンの全5本は試験版専用の自己署名です。Windowsで発行元の警告が出る場合があります。履歴や設定は同梱の data フォルダーに保存されます。</p>
-            <div class="actions">
-              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/c52466dc4cf6ffb71f5b4346d73cd240b1fbf296/downloads/preview/distributed-1/windows/Nagi-1.5.8.2-distributed-preview1-windows-x86_64.zip" download="Nagi-1.5.8.2-distributed-preview1-windows-x86_64.zip" title="Nagi-1.5.8.2-distributed-preview1-windows-x86_64.zip"><span class="dlMain">Windows 試験版</span><span class="dlMeta">ZIP · 59.4 MiB</span></a>
-            </div>
-          </article>
-          <article id="preview-android">
-            <h3>Android</h3>
-            <p class="desc">Android 9以降。通常版と併用できる試験版専用の署名済みAPKです。4B版は64ビット専用、Lite版は32ビットでもチャットが使えます。build 18 から更新する場合は署名鍵の統一に伴い、旧試験版を一度アンインストールしてから入れてください（通常版には影響しません）。</p>
-            <div class="actions">
-              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/c52466dc4cf6ffb71f5b4346d73cd240b1fbf296/downloads/preview/distributed-1/android/Nagi-4B-1.5.8.2-distributed-preview1.apk" download="Nagi-4B-1.5.8.2-distributed-preview1.apk" title="Nagi-4B-1.5.8.2-distributed-preview1.apk"><span class="dlMain">Android 4B 試験版</span><span class="dlMeta">APK · 93.3 MiB</span></a>
-              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/c52466dc4cf6ffb71f5b4346d73cd240b1fbf296/downloads/preview/distributed-1/android/Nagi-Lite-1.5.8.2-distributed-preview1.apk" download="Nagi-Lite-1.5.8.2-distributed-preview1.apk" title="Nagi-Lite-1.5.8.2-distributed-preview1.apk"><span class="dlMain">Android Lite 試験版</span><span class="dlMeta">APK · 98.6 MiB</span></a>
-            </div>
-          </article>
-          <article id="preview-macos">
-            <h3>macOS</h3>
-            <p class="desc">お使いのMacのチップに合うZIPを展開し、Nagi 試験版.app を開きます。Appleの公証は受けていません。</p>
-            <div class="actions">
-              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/c52466dc4cf6ffb71f5b4346d73cd240b1fbf296/downloads/preview/distributed-1/macos/Nagi-1.5.8.2-distributed-preview1-macos-arm64.zip" download="Nagi-1.5.8.2-distributed-preview1-macos-arm64.zip" title="Nagi-1.5.8.2-distributed-preview1-macos-arm64.zip"><span class="dlMain">Apple Silicon 試験版</span><span class="dlMeta">ZIP · 21.2 MiB</span></a>
-              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/c52466dc4cf6ffb71f5b4346d73cd240b1fbf296/downloads/preview/distributed-1/macos/Nagi-1.5.8.2-distributed-preview1-macos-x86_64.zip" download="Nagi-1.5.8.2-distributed-preview1-macos-x86_64.zip" title="Nagi-1.5.8.2-distributed-preview1-macos-x86_64.zip"><span class="dlMain">Intel Mac 試験版</span><span class="dlMeta">ZIP · 22.6 MiB</span></a>
-            </div>
-          </article>
-          <article id="preview-linux">
-            <h3>Linux</h3>
-            <p class="desc">x86_64・AVX2対応CPU。glibc 2.39以上、GLIBCXX_3.4.32対応のlibstdc++が必要です。展開後に ./nagi を起動します。アプリ一覧の「Nagi 試験版」を登録・更新するには ./install-desktop.sh を実行してください。</p>
-            <div class="actions">
-              <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/c52466dc4cf6ffb71f5b4346d73cd240b1fbf296/downloads/preview/distributed-1/linux/Nagi-1.5.8.2-distributed-preview1-linux-x86_64.tar.gz" download="Nagi-1.5.8.2-distributed-preview1-linux-x86_64.tar.gz" title="Nagi-1.5.8.2-distributed-preview1-linux-x86_64.tar.gz"><span class="dlMain">Linux 試験版</span><span class="dlMeta">tar.gz · 56.3 MiB</span></a>
-            </div>
-          </article>
-        </div>
-        <details>
-          <summary>試験版の接続方法と注意点</summary>
-          <ol>
-            <li>信頼する端末すべてにこの試験版を入れ、ホスト側（生成する端末）にモデルを登録します。</li>
-            <li>同じLANにつなぐか、各端末でTailscale公式アプリを同じネットワークに接続します。ルーターのポート開放は不要です。</li>
-            <li>提供側で起動画面の接続ステータスボタン（または「生成設定」→「Wi-Fi・Tailscale」）を開き、「リソース提供側」を選んで「提供を開始」するとIPアドレスと6桁のPINが表示されます。</li>
-            <li>ホスト側で「ホスト側」を選び、LAN検索結果またはIPアドレスと6桁PINで接続します。接続状態は起動画面・チャット上部バー・設定画面からいつでも確認できます。通信は暗号化されますが、提供側はモデルの重みや入力由来の中間データを読めます。PINは公開せず、使い終えたら提供を停止してください。</li>
-          </ol>
-        </details>
-        <details>
-          <summary>試験版のSHA-256とWindows・Androidの署名を確認する</summary>
-          <p class="desc">Windows試験版の自己署名証明書（SHA-256）<br><code style="overflow-wrap:anywhere">fe4862c2ccd99499f1d44599733d452b4fccb2ddda0eca96f5ba46a83b5738fb</code><br>Android試験版の署名証明書（4B・Lite共通）<br><code style="overflow-wrap:anywhere;white-space:normal">64810e216b31fe843d5814415c82bdab4a3689009b2b3316a1727ce997f13189</code></p>
-          <table class="hashTable" aria-label="試験版のファイル別SHA-256"><tbody>
-            <tr><td class="hashFile">Nagi-1.5.8.2-distributed-preview1-windows-x86_64.zip</td><td class="hashVal">06b10b115a05fa812aaeefed6f3eafce3496de318e721d55c618b8c6d9754804</td><td><button class="copyBtn" data-copy="06b10b115a05fa812aaeefed6f3eafce3496de318e721d55c618b8c6d9754804" aria-label="Windows 試験版のSHA-256をコピー">コピー</button></td></tr>
-            <tr><td class="hashFile">Nagi-4B-1.5.8.2-distributed-preview1.apk</td><td class="hashVal">e8b3b47f51e919f1534594191b5bf595cab6c11e6473e681826f8d07b18d40ab</td><td><button class="copyBtn" data-copy="e8b3b47f51e919f1534594191b5bf595cab6c11e6473e681826f8d07b18d40ab" aria-label="Android 4B 試験版のSHA-256をコピー">コピー</button></td></tr>
-            <tr><td class="hashFile">Nagi-Lite-1.5.8.2-distributed-preview1.apk</td><td class="hashVal">e83e5b322509078ecbe157a5fba990daddfdb7aec3f66995346eb88f6074adba</td><td><button class="copyBtn" data-copy="e83e5b322509078ecbe157a5fba990daddfdb7aec3f66995346eb88f6074adba" aria-label="Android Lite 試験版のSHA-256をコピー">コピー</button></td></tr>
-            <tr><td class="hashFile">Nagi-1.5.8.2-distributed-preview1-macos-arm64.zip</td><td class="hashVal">53dd3e87bb352b1095ed50d000116966f9dbab96c7b52d489c8215d166c0a121</td><td><button class="copyBtn" data-copy="53dd3e87bb352b1095ed50d000116966f9dbab96c7b52d489c8215d166c0a121" aria-label="Apple Silicon 試験版のSHA-256をコピー">コピー</button></td></tr>
-            <tr><td class="hashFile">Nagi-1.5.8.2-distributed-preview1-macos-x86_64.zip</td><td class="hashVal">080a54951f4a083f3fc110222f48050f251080fd265b309a703896280e39912b</td><td><button class="copyBtn" data-copy="080a54951f4a083f3fc110222f48050f251080fd265b309a703896280e39912b" aria-label="Intel Mac 試験版のSHA-256をコピー">コピー</button></td></tr>
-            <tr><td class="hashFile">Nagi-1.5.8.2-distributed-preview1-linux-x86_64.tar.gz</td><td class="hashVal">ad99f593f7dd86f5059735df44eca24399a6f532e95333a1f06cca9795402000</td><td><button class="copyBtn" data-copy="ad99f593f7dd86f5059735df44eca24399a6f532e95333a1f06cca9795402000" aria-label="Linux 試験版のSHA-256をコピー">コピー</button></td></tr>
-          </tbody></table>
-        </details>
+      <section id="sharing" class="sectionCard" aria-labelledby="sharingTitle">
+        <h2 id="sharingTitle">Wi-Fi・Tailscale で計算を分担する</h2>
+        <p class="desc">分散は初期設定でオフです。使う端末をすべて v2.0.0 にそろえてください。試験版の履歴とモデルは自動移行されません。</p>
+        <ol>
+          <li>信頼できる同じLANかTailscaleに接続し、各端末の「生成設定」から「Wi-Fi・Tailscale」を開きます。</li>
+          <li>協力する端末で「リソース提供側」を選び、IPとメモリ上限を確認して「提供を開始」を押します。</li>
+          <li>モデルを登録した端末で「ホスト側」を選び、提供側のIPと6桁のPINを入力して「接続する」を押します。</li>
+          <li>終了時は「提供を停止」または「すべて切断」を押します。デスクトップ版はウィンドウを閉じても常駐します。</li>
+        </ol>
+        <p class="editionNote">提供側にモデルの重みと入力に由来する中間データが渡ります。PINは信頼できる相手だけに伝えてください。<a href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/blob/v2.0.0/README.md#セキュリティと接続時の注意">接続時の注意点</a></p>
       </section>
 
       <section class="sectionCard">
@@ -782,7 +720,6 @@ cd Nagi-1.5.8.2-macos-source
         <p class="desc">「生成設定」→「生成に使う機器」で「自動で選ぶ」を選ぶと、専用GPU、内蔵GPU、CPUの順に優先します。機種名を選んで「設定を保存」を押すと、次の生成からその機器を使います。</p>
         <p class="desc" style="margin-top: 8px">「性能を優先」をオンにすると、チャットと画像生成で使えるCPUコアを活用し、メモリに余裕があれば長い入力をまとめて処理します。発熱や電池消費が増える場合があります。</p>
         <p class="desc" style="margin-top: 8px">Android・Windows・LinuxでGPUを使うには、64ビット環境とVulkan 1.2以上の対応ドライバーが必要です。macOSではMetalの既定GPUを使います。GPUのメモリ不足などで生成できない場合は「CPUのみ」を選んでください。</p>
-        <p class="desc" style="margin-top: 8px">v1.5.8.2では、OSや他アプリのスワップ機能には触れず、メモリ不足が見込まれても事前拒否や自動中断で止めません（設定不要）。前版までの改善（<code>no_host</code> 読み取り専用 <code>mmap</code>、全量先読み抑止、Flash Attention・直接畳み込み、LoRA <code>forward</code> 適用）に加え、GPU 全層ロード時の Direct I/O によるページキャッシュ二重化防止、Windows WDDM／内蔵GPU の安全余白拡大とセグメント計算・ブロック退避、逼迫時の画像モデル <code>params_backend="disk"</code> ストリーミング、巨大 F32/F16/BF16 画像モデルの自動 <code>q8_0</code>/<code>q4_0</code> 量子化ロード、逼迫時の先読み <code>Q4_0</code>/<code>Q8_0</code> KV キャッシュ、Windows/Linux での <code>VirtualUnlock</code>・<code>POSIX_FADV_DONTNEED</code> による完了ページ解放を追加しました。</p>
         <p class="desc" style="margin-top: 8px">「端末情報」ではCPU・GPU・メモリの型番と、端末全体のメモリ使用量を確認できます。OSが公開していない型番は取得できません。生成中は返答欄からも開けます。</p>
       </section>
 
@@ -810,37 +747,52 @@ cd Nagi-1.5.8.2-macos-source
 
       <section class="sectionCard">
         <div class="sectionHead">
-          <h3>SHA-256 チェックサム（v1.5.8.2）</h3>
+          <h3>SHA-256 チェックサム（v2.0.0）</h3>
           <div class="linksRow">
-            <a href="downloads/v1.5.8.2/SHA256SUMS.txt" download>SHA256SUMS.txt</a>
+            <a href="downloads/v2.0.0/SHA256SUMS.txt" download>SHA256SUMS.txt</a>
           </div>
         </div>
         <table class="hashTable">
           <tbody>
             <tr>
-              <td class="hashFile">Nagi-4B-1.5.8.2.apk</td>
-              <td class="hashVal">da03fbcda6de72964a603830989d71a43552e66ea35ff7332377bc1a6647ee3f</td>
-              <td><button class="copyBtn" data-copy="da03fbcda6de72964a603830989d71a43552e66ea35ff7332377bc1a6647ee3f" aria-label="Nagi-4B-1.5.8.2.apk のSHA-256をコピー">コピー</button></td>
+              <td class="hashFile">Nagi-4B-2.0.0-unsigned.apk</td>
+              <td class="hashVal">71f34aacde851713c5f6c8807273ad60f99af1b487b248bf07d5d58356cdd3a4</td>
+              <td><button class="copyBtn" data-copy="71f34aacde851713c5f6c8807273ad60f99af1b487b248bf07d5d58356cdd3a4" aria-label="Nagi-4B-2.0.0-unsigned.apk のSHA-256をコピー">コピー</button></td>
             </tr>
             <tr>
-              <td class="hashFile">Nagi-Lite-1.5.8.2.apk</td>
-              <td class="hashVal">3094a09c0c2dc9f1e7e7cefac80fa898581a77f70d9af99bf8392aad56d18656</td>
-              <td><button class="copyBtn" data-copy="3094a09c0c2dc9f1e7e7cefac80fa898581a77f70d9af99bf8392aad56d18656" aria-label="Nagi-Lite-1.5.8.2.apk のSHA-256をコピー">コピー</button></td>
+              <td class="hashFile">Nagi-Lite-2.0.0-unsigned.apk</td>
+              <td class="hashVal">7c7f8c9a54490915d97a655e396263d96c19ea8c6f8c7adebeb74be823a90ff9</td>
+              <td><button class="copyBtn" data-copy="7c7f8c9a54490915d97a655e396263d96c19ea8c6f8c7adebeb74be823a90ff9" aria-label="Nagi-Lite-2.0.0-unsigned.apk のSHA-256をコピー">コピー</button></td>
             </tr>
             <tr>
-              <td class="hashFile">Nagi-1.5.8.2-windows-x86_64.zip</td>
-              <td class="hashVal">dd2e5a7a27152b5757386f0cb68fb2f897c15cfdf62caad950cdc6f7ca64258f</td>
-              <td><button class="copyBtn" data-copy="dd2e5a7a27152b5757386f0cb68fb2f897c15cfdf62caad950cdc6f7ca64258f" aria-label="Nagi-1.5.8.2-windows-x86_64.zip のSHA-256をコピー">コピー</button></td>
+              <td class="hashFile">Nagi-2.0.0-windows-x86_64.zip</td>
+              <td class="hashVal">ab29418bff87d81ddb6ef71abff3c55ff3e24134ea915e8288d5183c34ca80f2</td>
+              <td><button class="copyBtn" data-copy="ab29418bff87d81ddb6ef71abff3c55ff3e24134ea915e8288d5183c34ca80f2" aria-label="Nagi-2.0.0-windows-x86_64.zip のSHA-256をコピー">コピー</button></td>
             </tr>
             <tr>
-              <td class="hashFile">Nagi-1.5.8.2-linux-x86_64.tar.gz</td>
-              <td class="hashVal">dacd2cfd792f652fc48ce851dc66ba65eed770156bcf989f1822068a6b97668e</td>
-              <td><button class="copyBtn" data-copy="dacd2cfd792f652fc48ce851dc66ba65eed770156bcf989f1822068a6b97668e" aria-label="Nagi-1.5.8.2-linux-x86_64.tar.gz のSHA-256をコピー">コピー</button></td>
+              <td class="hashFile">Nagi-2.0.0-linux-x86_64.tar.gz</td>
+              <td class="hashVal">19e082c504187c574222d80ba6a89f3ff679677019dc6156eebc88516fb71b01</td>
+              <td><button class="copyBtn" data-copy="19e082c504187c574222d80ba6a89f3ff679677019dc6156eebc88516fb71b01" aria-label="Nagi-2.0.0-linux-x86_64.tar.gz のSHA-256をコピー">コピー</button></td>
             </tr>
             <tr>
-              <td class="hashFile">Nagi-1.5.8.2-macos-source.tar.gz</td>
-              <td class="hashVal">6e5d16f55d20689e2e7af3045242bb0eb3296e1f8b1ae180f18a261881dbfe26</td>
-              <td><button class="copyBtn" data-copy="6e5d16f55d20689e2e7af3045242bb0eb3296e1f8b1ae180f18a261881dbfe26" aria-label="Nagi-1.5.8.2-macos-source.tar.gz のSHA-256をコピー">コピー</button></td>
+              <td class="hashFile">Nagi-2.0.0-macos-arm64.zip</td>
+              <td class="hashVal">3a4633710710a47c012ddc275291c6645b7f94846ac55120755bf53d1697d914</td>
+              <td><button class="copyBtn" data-copy="3a4633710710a47c012ddc275291c6645b7f94846ac55120755bf53d1697d914" aria-label="Nagi-2.0.0-macos-arm64.zip のSHA-256をコピー">コピー</button></td>
+            </tr>
+            <tr>
+              <td class="hashFile">Nagi-2.0.0-macos-x86_64.zip</td>
+              <td class="hashVal">0312830bf0358be3b6c87fe6c584891697fa012ae89a6096f6a8736728d5d616</td>
+              <td><button class="copyBtn" data-copy="0312830bf0358be3b6c87fe6c584891697fa012ae89a6096f6a8736728d5d616" aria-label="Nagi-2.0.0-macos-x86_64.zip のSHA-256をコピー">コピー</button></td>
+            </tr>
+            <tr>
+              <td class="hashFile">Nagi-2.0.0-macos-source.tar.gz</td>
+              <td class="hashVal">e6bb6b62b0db3edbe0ca593a0dd10a014b28c951c20163239676f777c82e6cff</td>
+              <td><button class="copyBtn" data-copy="e6bb6b62b0db3edbe0ca593a0dd10a014b28c951c20163239676f777c82e6cff" aria-label="Nagi-2.0.0-macos-source.tar.gz のSHA-256をコピー">コピー</button></td>
+            </tr>
+            <tr>
+              <td class="hashFile">README-macOS.txt</td>
+              <td class="hashVal">fb4211f4c7fd937bbc888a738695f3bc283d8348ebf07b20ee12941e9d3e5d7c</td>
+              <td><button class="copyBtn" data-copy="fb4211f4c7fd937bbc888a738695f3bc283d8348ebf07b20ee12941e9d3e5d7c" aria-label="README-macOS.txt のSHA-256をコピー">コピー</button></td>
             </tr>
           </tbody>
         </table>
@@ -857,7 +809,7 @@ cd Nagi-1.5.8.2-macos-source
         const ua = navigator.userAgent.toLowerCase();
         const os = ua.includes('android')
           ? 'android'
-          : ua.includes('win')
+          : ua.includes('windows')
             ? 'windows'
             : ua.includes('mac') && !/iphone|ipad|ipod/.test(ua) && navigator.maxTouchPoints < 2
               ? 'macos'
@@ -885,9 +837,9 @@ cd Nagi-1.5.8.2-macos-source
             };
             if (!navigator.clipboard) return selectHash();
             navigator.clipboard.writeText(val).then(() => {
-              const prev = btn.textContent;
+              clearTimeout(btn.copyTimer);
               btn.textContent = 'コピー済み';
-              setTimeout(() => (btn.textContent = prev), 1400);
+              btn.copyTimer = setTimeout(() => (btn.textContent = 'コピー'), 1400);
             }).catch(selectHash);
           });
         });

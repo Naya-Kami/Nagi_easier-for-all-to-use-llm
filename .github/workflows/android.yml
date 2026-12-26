@@ -7,17 +7,24 @@ permissions:
   contents: read
 jobs:
   test:
-    name: Android ${{ matrix.version }} · ${{ matrix.install }}
+    name: Android ${{ matrix.version }} · ${{ matrix.image }} · ${{ matrix.install }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - version: '13'
             level: '33'
+            image: default
+            install: update
+            upgrade: '1'
+          - version: '13'
+            level: '33'
+            image: google_apis
             install: update
             upgrade: '1'
           - version: '15'
             level: '35'
+            image: google_apis
             install: update
             upgrade: '1'
     runs-on: ubuntu-24.04
@@ -25,6 +32,7 @@ jobs:
     env:
       API_LEVEL: ${{ matrix.level }}
       TEST_UPGRADE: ${{ matrix.upgrade }}
+      IMAGE_TAG: ${{ matrix.image }}
     steps:
       - uses: actions/checkout@v6
         with:

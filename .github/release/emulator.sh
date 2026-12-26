@@ -2,7 +2,7 @@
 set -euo pipefail
 sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/build-tools/35.0.0:$PATH"
-image="system-images;android-${API_LEVEL:-35};google_apis;x86_64"
+image="system-images;android-${API_LEVEL:-35};${IMAGE_TAG:-google_apis};x86_64"
 if [[ ! -w /dev/kvm ]]; then
   sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 fi
@@ -54,4 +54,18 @@ adb shell settings put global animator_duration_scale 0
 adb shell dumpsys webviewupdate | grep 'Current WebView package' || true
 # Wait for the default launcher on new images before starting the first APK.
 adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
+if [[ "$API_LEVEL" == 33 && "$IMAGE_TAG" == google_apis ]]; then
+  # On an API 33 image the system sometimes restarts the fonts provider
+  # during first boot. Let it finish before attaching a WebView to it.
+  initial=$(adb shell pidof com.google.android.gms.persistent || true)
+  echo "::notice::Waiting for Android 13 first-boot services"
+  for attempt in $(seq 1 75); do
+    current=$(adb shell pidof com.google.android.gms.persistent || true)
+    if [[ -n "$current" && "$current" != "$initial" && -n "$initial" ]]; then
+      echo "::notice::System services restarted"
+      break
+    fi
+    sleep 2
+  done
+fi
 python3 .github/release/android.py

@@ -6,12 +6,25 @@ on:
 permissions:
   contents: read
 jobs:
-  upgrade:
+  test:
+    name: Android ${{ matrix.version }} · ${{ matrix.install }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: '13'
+            level: '33'
+            install: update
+            upgrade: '1'
+          - version: '15'
+            level: '35'
+            install: fresh
+            upgrade: '0'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      API_LEVEL: '33'
-      TEST_UPGRADE: '1'
+      API_LEVEL: ${{ matrix.level }}
+      TEST_UPGRADE: ${{ matrix.upgrade }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -20,13 +33,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Verify both APKs for both versions
+      - name: Verify both 2.0.1 APKs
+        run: python3 .github/release/fetch.py android
+      - name: Verify both 2.0.0 APKs
+        if: matrix.upgrade == '1'
         run: |
-          python3 .github/release/fetch.py android
           base="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/android"
           while read -r hash file; do
             curl -fsSL --retry 4 "$base/$file" -o "$file"
           done < .github/release/old-android.sha
           sha256sum -c .github/release/old-android.sha
-      - name: Change a setting on 2.0.0 and verify it on 2.0.1 after an in-place update
+      - name: Install, open, save settings, restart and test the Back gesture
         run: bash .github/release/emulator.sh

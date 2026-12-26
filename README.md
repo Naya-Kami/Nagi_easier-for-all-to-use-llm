@@ -297,6 +297,8 @@ done
 
 ## 検証
 
+配布前に `python3 tests/release.py`（Python 3.11 以降）で、Android のパッケージ名、Windows の製品情報、macOS の識別子、Rust とデスクトップのバージョン表記を照合できます。
+
 ```bash
 cargo test --locked
 cargo test --locked --manifest-path desktop/Cargo.toml
@@ -340,6 +342,16 @@ cmake --build build/arm64-v8a/sd --target nagi_dotprod_check nagi_matmul_check
 ```
 
 Windows・Linuxのx86_64版でも、各エンジンのビルド先で `nagi_matmul_check` を作れます。例としてLinux版のチャットでは `cmake --build build/desktop/linux-x86_64/llama --target nagi_matmul_check` を実行し、同じディレクトリの `nagi_matmul_check` を起動します。K・IQ形式については、通常の行列積とMoEで使うエキスパートごとの行列積を検査します。
+
+学習済みの会話モデルを用意せずに、履歴の切り詰め、返答上限、低メモリ時のデコードを確認できます。上の `ABIS=host ./engines.sh` の後に、仮想環境で次のコマンドを実行してください。生成される約33 MiBのGGUFは、固定した llama.cpp の語彙とランダムな重みを使うテスト専用ファイルです。返答の品質や実モデルの速度は評価できません。
+
+```bash
+python3 -m pip install "$ENGINES/llama/gguf-py"
+mkdir -p build/fixtures
+python3 tests/chat_fixture.py build/fixtures/test.gguf
+cmake --build build/host/llama --target nagi_chat_check
+build/host/llama/nagi_chat_check build/fixtures/test.gguf
+```
 
 LoRAを含むエンジンの動作を調べる場合は、Python 3 と NumPy でテスト専用の合成データを作れます。SDの検証用ファイルは論理サイズ約2.13 GBのスパースファイルです。画像の品質を評価するための学習済みモデルではありません。これらの重みはGitやAPKに含めません。
 

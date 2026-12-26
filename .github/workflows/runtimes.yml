@@ -1,0 +1,61 @@
+name: Start Nagi 2.0.1 release packages
+on:
+  push:
+    branches: [build/nagi-2.0.1-tests]
+    paths: ['.github/workflows/runtimes.yml', '.github/release/**']
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            archive: linux/Nagi-2.0.1-linux-x86_64.tar.gz
+            browsers: firefox
+          - runner: windows-2025
+            archive: windows/Nagi-2.0.1-windows-x86_64.zip
+            browsers: edge
+          - runner: macos-15
+            archive: macos/Nagi-2.0.1-macos-arm64.zip
+            browsers: webkit
+          - runner: macos-15-intel
+            archive: macos/Nagi-2.0.1-macos-x86_64.zip
+            browsers: chrome
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify and unpack the published archive
+        run: python .github/release/fetch.py ${{ matrix.archive }}
+      - name: Install Playwright
+        run: npm install --no-save --package-lock=false playwright@1.62.1
+      - if: matrix.browsers == 'webkit'
+        run: npx playwright install webkit
+      - if: matrix.browsers == 'firefox'
+        run: npx playwright install --with-deps firefox
+      - name: Test the desktop app, cold restart and live download UI
+        env:
+          LIVE_SITE: '1'
+        run: node .github/release/desktop.cjs ${{ matrix.browsers }}
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify both Android packages
+        run: python3 .github/release/fetch.py android
+      - name: Install disposable signed copies and exercise both editions on Android 15
+        run: bash .github/release/emulator.sh

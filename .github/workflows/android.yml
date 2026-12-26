@@ -18,8 +18,8 @@ jobs:
             upgrade: '1'
           - version: '15'
             level: '35'
-            install: fresh
-            upgrade: '0'
+            install: update
+            upgrade: '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:

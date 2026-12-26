@@ -21,13 +21,19 @@ def shell(*args):
 def wait_for(label, press=False):
     # Android's accessibility service can take a moment to expose a new WebView.
     last = []
-    for _ in range(10):
+    seen = set()
+    for attempt in range(9):
         try:
-            shell("uiautomator", "dump", "/sdcard/nagi-test.xml")
-            root = ET.fromstring(shell("cat", "/sdcard/nagi-test.xml"))
+            destination = "/sdcard/nagi-" + str(time.monotonic_ns()) + ".xml"
+            output = shell("uiautomator", "dump", destination)
+            if destination not in output:
+                time.sleep(0.4)
+                continue
+            root = ET.fromstring(shell("cat", destination))
         except (ET.ParseError, subprocess.CalledProcessError):
             continue
         last = []
+        candidates = []
         for node in root.iter("node"):
             text = node.get("text", "") + " " + node.get("content-desc", "")
             if text.strip():
@@ -36,9 +42,19 @@ def wait_for(label, press=False):
                 x, y, right, bottom = map(int, re.findall(r"\d+", node.get("bounds", "")))
                 if right <= x or bottom <= y:
                     continue
-                if press:
-                    shell("input", "tap", str((x + right) // 2), str((y + bottom) // 2))
-                return
+                exact = text.strip() == label
+                is_button = node.get("clickable") == "true"
+                candidates.append((exact, is_button, text.strip(), (x + right) // 2, (y + bottom) // 2))
+        if candidates:
+            _, _, title, x, y = max(candidates)
+            print("Tap" if press else "Found", label, title[:60], x, y, flush=True)
+            if press:
+                shell("input", "tap", str(x), str(y))
+            return
+        key = tuple(last[:30])
+        if key not in seen:
+            print("Looking for", label, "on", key, flush=True)
+            seen.add(key)
         time.sleep(0.6)
     raise AssertionError((label, last[:26]))
 
@@ -46,6 +62,7 @@ def wait_for(label, press=False):
 def open_app(package, home="Nagiへようこそ"):
     result = shell("am", "start", "-W", "-n", package + "/jp.nagi.chat.Main")
     assert "Status: ok" in result, result
+    print(result.splitlines()[0], flush=True)
     wait_for(home)
 
 
@@ -74,6 +91,7 @@ def test(edition, package, folder, key):
         wait_for("生成設定", True)
         wait_for("設定を保存")
         wait_for("チャット", True)
+        wait_for("返答の長さの上限")
         wait_for("512 トークン", True)
         wait_for("256 トークン", True)
         wait_for("設定を保存", True)
@@ -93,7 +111,6 @@ def test(edition, package, folder, key):
     wait_for("生成設定", True)
     wait_for("設定を保存")
     if upgrade:
-        wait_for("チャット", True)
         wait_for("短めの回答向け")
         wait_for("256 トークン")
         print("Same-key upgrade 2.0.0 -> 2.0.1 preserved the old setting", flush=True)

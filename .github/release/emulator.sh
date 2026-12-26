@@ -25,12 +25,14 @@ printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$dir" "$API_LEVEL
 emulator -list-avds
 emulator -list-avds | grep -x nagi
 adb start-server
-emulator -avd nagi -no-window -gpu swiftshader -no-audio -no-boot-anim -no-snapshot -no-metrics -cores 2 -memory 3072 >/tmp/avd.log 2>&1 &
+emulator -avd nagi -no-window -gpu swiftshader -no-audio -no-boot-anim -no-snapshot -no-metrics -cores 2 -memory 4096 >/tmp/avd.log 2>&1 &
 pid=$!
 finish() {
   status=$?
   if ((status != 0)); then
-    tail -35 /tmp/avd.log
+    tail -18 /tmp/avd.log
+    timeout 8 adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity|jp.nagi.chat' | head -18 || true
+    timeout 8 adb logcat -d -s ActivityTaskManager ActivityManager AndroidRuntime lowmemorykiller chromium | grep -Ei 'jp.nagi.chat|FATAL|launcher3|am_anr|crashed|killing|force.finish' | tail -60 || true
     timeout 8 adb logcat -d -b crash -t 70 || true
   fi
   timeout 8 adb emu kill || true
@@ -43,8 +45,13 @@ for attempt in $(seq 1 180); do
 done
 test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
 echo "::notice::Emulator has booted"
+adb shell wm dismiss-keyguard
+adb shell settings put system screen_off_timeout 1800000
 adb shell input keyevent 82
 adb shell settings put global window_animation_scale 0
 adb shell settings put global transition_animation_scale 0
 adb shell settings put global animator_duration_scale 0
+adb shell dumpsys webviewupdate | grep 'Current WebView package' || true
+# Wait for the default launcher on new images before starting the first APK.
+adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME
 python3 .github/release/android.py

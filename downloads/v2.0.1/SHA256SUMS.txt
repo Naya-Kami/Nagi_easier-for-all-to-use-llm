@@ -1,0 +1,8 @@
+6ea9d6b8b7e5ee8af8b36c77efde70faf307436f679f2eed9aa45d95e813d29f  android/Nagi-4B-2.0.1-unsigned.apk
+41f0b28d15615e6256c9c81980bdf28cb2722f469f41733c0e076eb239b7e6dc  android/Nagi-Lite-2.0.1-unsigned.apk
+e4f55492614f2a9bc1a1dc4560a5f37acb9be53110f22818b21eb1b51d4304a8  linux/Nagi-2.0.1-linux-x86_64.tar.gz
+4a4150d89149644170968af6f607ad1e7603313136bb6d03862af39aec44c317  macos/Nagi-2.0.1-macos-arm64.zip
+87de5f324b849f60f5ebae6ba7e08768a9cbb191536764982c7fd92eff32516f  macos/Nagi-2.0.1-macos-source.tar.gz
+9db2f6b625d6f0bf5a65e9e8c7aa0c8c991e8598908e1dc45328d0f1d0112244  macos/Nagi-2.0.1-macos-x86_64.zip
+f84dd27aec3ca9f99cd1042d7f6ae182af5c687b46349ae9a892154986b6de35  macos/README-macOS.txt
+a83b1df1ec8ca86c447f2e538ede1e578cae99761a7a507b2c11d6c654df0cc8  windows/Nagi-2.0.1-windows-x86_64.zip

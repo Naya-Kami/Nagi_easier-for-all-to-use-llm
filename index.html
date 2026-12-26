@@ -2,848 +2,1394 @@
 <html lang="ja">
   <head>
     <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Nagi v2.0.0 ダウンロード</title>
+    <meta name="color-scheme" content="light dark" />
+    <meta
+      name="description"
+      content="Nagi 2.0.1 のダウンロードと使い方。Android、Windows、macOS、Linuxで動く、チャットと画像生成のためのローカルAIアプリ。モデルを準備すればオフラインでも使えます。"
+    />
+    <title>Nagi 2.0.1 ｜ 端末で動くチャットと画像生成</title>
     <link rel="icon" href="assets/icon.svg" type="image/svg+xml" />
-    <style>
-      :root {
-        --ink: #19343a;
-        --muted: #5b7276;
-        --jade: #007d70;
-        --jade-dark: #006459;
-        --line: #dfebe8;
-        --light: #e4f6f1;
-        --shade: #f4f8f7;
-        --violet-bg: #f2eaff;
-        --violet: #7c59b5;
-      }
-      * {
-        box-sizing: border-box;
-      }
-      [hidden] {
-        display: none !important;
-      }
-      body {
-        margin: 0;
-        color: var(--ink);
-        font:
-          15px/1.65 -apple-system,
-          BlinkMacSystemFont,
-          'Hiragino Sans',
-          'Noto Sans CJK JP',
-          'Yu Gothic UI',
-          sans-serif;
-        background: linear-gradient(180deg, #ffffff 0%, #f5faf8 55%, #ffffff 100%);
-        min-height: 100vh;
-      }
-      a {
-        color: var(--jade);
-        text-decoration: none;
-      }
-      a:hover {
-        text-decoration: underline;
-      }
-      .topbar {
-        max-width: 980px;
-        margin: 0 auto;
-        padding: 18px 24px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-      }
-      .wordmark {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        font:
-          700 22px/1.1 system-ui,
-          sans-serif;
-        letter-spacing: -0.04em;
-        color: var(--ink);
-        text-decoration: none;
-      }
-      .wordmark svg {
-        width: 32px;
-        height: 25px;
-      }
-      .repoLink {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 8px 14px;
-        border-radius: 999px;
-        border: 1px solid var(--line);
-        background: #ffffff;
-        color: var(--ink);
-        font-size: 13px;
-        font-weight: 600;
-        transition:
-          border-color 0.14s,
-          background 0.14s;
-      }
-      .repoLink:hover {
-        border-color: var(--jade);
-        background: var(--shade);
-        text-decoration: none;
-      }
-      .wrap {
-        max-width: 980px;
-        margin: 0 auto;
-        padding: 8px 24px 64px;
-      }
-      .hero {
-        text-align: center;
-        padding: 10px 0 30px;
-      }
-      .hero img {
-        display: block;
-        width: 100%;
-        max-width: 360px;
-        height: auto;
-        margin: 0 auto 14px;
-      }
-      .versionPill {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        padding: 4px 12px;
-        border-radius: 999px;
-        background: var(--light);
-        color: var(--jade-dark);
-        font-size: 12px;
-        font-weight: 650;
-        margin-bottom: 10px;
-      }
-      .dot {
-        width: 6px;
-        height: 6px;
-        border-radius: 50%;
-        background: #18ac82;
-        display: inline-block;
-      }
-      h1 {
-        font-size: clamp(26px, 4vw, 34px);
-        line-height: 1.3;
-        margin: 0 0 8px;
-        letter-spacing: -0.01em;
-      }
-      .subtitle {
-        color: var(--muted);
-        font-size: 15px;
-        margin: 0 auto;
-        max-width: 620px;
-      }
-      .grid {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 16px;
-        margin-top: 16px;
-      }
-      .card {
-        background: #ffffff;
-        border: 1px solid var(--line);
-        border-radius: 20px;
-        padding: 20px 22px;
-        box-shadow: 0 4px 14px rgba(21, 59, 50, 0.04);
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-        transition:
-          border-color 0.16s,
-          box-shadow 0.16s;
-      }
-      .card.recommended {
-        border-color: #00937e;
-        box-shadow:
-          0 0 0 1px rgba(0, 147, 126, 0.25),
-          0 8px 24px rgba(0, 125, 112, 0.08);
-      }
-      .cardHead {
-        display: flex;
-        align-items: center;
-        gap: 12px;
-      }
-      .osIcon {
-        width: 44px;
-        height: 44px;
-        border-radius: 14px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: var(--light);
-        color: var(--jade);
-        flex-shrink: 0;
-      }
-      .osIcon.alt {
-        background: var(--violet-bg);
-        color: var(--violet);
-      }
-      .osIcon.blue {
-        background: #e8f1ff;
-        color: #366fb8;
-      }
-      .osIcon.amber {
-        background: #fff2e2;
-        color: #b86c1b;
-      }
-      .osIcon svg {
-        width: 23px;
-        height: 23px;
-      }
-      .cardTitle {
-        min-width: 0;
-        flex: 1;
-      }
-      .cardTitle h2 {
-        margin: 0;
-        font-size: 18px;
-        line-height: 1.3;
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        flex-wrap: wrap;
-      }
-      .cardTitle small {
-        display: block;
-        color: var(--muted);
-        font-size: 12.5px;
-      }
-      .badge {
-        display: inline-block;
-        padding: 2px 8px;
-        border-radius: 999px;
-        background: var(--jade);
-        color: #ffffff;
-        font-size: 11px;
-        font-weight: 600;
-        letter-spacing: 0.01em;
-      }
-      .badge.subtle {
-        background: var(--shade);
-        color: var(--muted);
-        border: 1px solid var(--line);
-      }
-      .desc {
-        margin: 0;
-        font-size: 13.5px;
-        color: var(--muted);
-        line-height: 1.65;
-      }
-      .actions {
-        display: flex;
-        flex-direction: column;
-        gap: 8px;
-        margin-top: 0;
-      }
-      .dlBtn {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        width: 100%;
-        padding: 11px 14px;
-        border-radius: 13px;
-        background: var(--jade);
-        color: #ffffff;
-        font-size: 14px;
-        font-weight: 600;
-        text-decoration: none;
-        transition:
-          background 0.14s,
-          transform 0.1s;
-      }
-      .dlBtn:hover {
-        background: var(--jade-dark);
-        text-decoration: none;
-      }
-      .dlBtn:active {
-        transform: scale(0.99);
-      }
-      .dlBtn.secondary {
-        background: var(--shade);
-        color: var(--ink);
-        border: 1px solid var(--line);
-      }
-      .dlBtn.secondary:hover {
-        background: #eaf3f1;
-        border-color: #c6dbd6;
-      }
-      .dlMain {
-        display: inline-flex;
-        align-items: center;
-        gap: 8px;
-        min-width: 0;
-      }
-      .dlMain svg {
-        width: 18px;
-        height: 18px;
-        flex-shrink: 0;
-      }
-      .dlMeta {
-        font-size: 12px;
-        font-weight: 500;
-        opacity: 0.9;
-        white-space: nowrap;
-      }
-      details {
-        border-top: 1px solid var(--line);
-        padding-top: 10px;
-        font-size: 13px;
-        color: var(--muted);
-      }
-      summary {
-        cursor: pointer;
-        font-weight: 600;
-        color: var(--ink);
-        list-style: none;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        user-select: none;
-      }
-      summary::-webkit-details-marker {
-        display: none;
-      }
-      summary::after {
-        content: '+';
-        font-size: 16px;
-        color: var(--jade);
-        font-weight: 600;
-      }
-      details[open] summary::after {
-        content: '−';
-      }
-      details ol,
-      details ul {
-        margin: 8px 0 0;
-        padding-left: 18px;
-      }
-      details li {
-        margin: 4px 0;
-      }
-      code {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 0.92em;
-        background: var(--shade);
-        padding: 1px 5px;
-        border-radius: 5px;
-        color: var(--ink);
-      }
-      pre {
-        margin: 8px 0 0;
-        padding: 10px 12px;
-        border-radius: 10px;
-        background: var(--shade);
-        border: 1px solid var(--line);
-        overflow-x: auto;
-        font:
-          12px/1.6 ui-monospace,
-          SFMono-Regular,
-          Menlo,
-          Consolas,
-          monospace;
-        color: var(--ink);
-      }
-      .sectionCard {
-        margin-top: 22px;
-        background: #ffffff;
-        border: 1px solid var(--line);
-        border-radius: 20px;
-        padding: 20px 22px;
-      }
-      .sectionHead {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 12px;
-        flex-wrap: wrap;
-        margin-bottom: 12px;
-      }
-      .sectionHead h3 {
-        margin: 0;
-        font-size: 16px;
-      }
-      .linksRow {
-        display: flex;
-        gap: 14px;
-        font-size: 13px;
-        font-weight: 600;
-      }
-      .formats {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 7px;
-      }
-      .chip {
-        padding: 4px 10px;
-        border-radius: 999px;
-        font-size: 12px;
-        font-weight: 600;
-        background: var(--shade);
-        border: 1px solid var(--line);
-        color: var(--muted);
-      }
-      .chip.verified {
-        background: var(--light);
-        border-color: #bfe4da;
-        color: var(--jade-dark);
-      }
-      .hashTable {
-        width: 100%;
-        border-collapse: collapse;
-        font-size: 12.5px;
-      }
-      .hashTable td {
-        padding: 8px 6px;
-        border-top: 1px solid var(--line);
-        vertical-align: middle;
-      }
-      .hashTable tr:first-child td {
-        border-top: 0;
-      }
-      .hashFile {
-        font-weight: 600;
-        white-space: nowrap;
-      }
-      .hashVal {
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        color: var(--muted);
-        word-break: break-all;
-        font-size: 11.5px;
-      }
-      .copyBtn {
-        border: 1px solid var(--line);
-        background: #ffffff;
-        color: var(--jade);
-        border-radius: 8px;
-        padding: 4px 10px;
-        font-size: 12px;
-        font-weight: 600;
-        cursor: pointer;
-        white-space: nowrap;
-      }
-      .copyBtn:hover {
-        background: var(--shade);
-      }
-      .footer {
-        text-align: center;
-        color: var(--muted);
-        font-size: 12.5px;
-        margin-top: 32px;
-        padding-top: 18px;
-        border-top: 1px solid var(--line);
-      }
-      @media (max-width: 720px) {
-        .grid {
-          grid-template-columns: 1fr;
-        }
-        .topbar,
-        .wrap {
-          padding-left: 16px;
-          padding-right: 16px;
-        }
-        .hashTable,
-        .hashTable tbody,
-        .hashTable tr,
-        .hashTable td {
-          display: block;
-          width: 100%;
-        }
-        .hashTable td {
-          border-top: 0;
-          padding: 3px 0;
-        }
-        .hashTable tr {
-          padding: 10px 0;
-          border-top: 1px solid var(--line);
-        }
-        .hashTable tr:first-child {
-          border-top: 0;
-        }
-      }
-      @media (max-width: 440px) {
-        .dlBtn {
-          padding: 10px 11px;
-          font-size: 13px;
-        }
-        .dlMeta {
-          font-size: 11px;
-        }
-      }
-      .card, .sectionCard, .hashFile, .grid, .hashTable {
-        min-width: 0;
-      }
-      .card, .sectionCard, .hashFile, .dlMain, .repoLink {
-        overflow-wrap: anywhere;
-      }
-      .hashFile {
-        white-space: normal;
-      }
-      .dlMain svg {
-        width: 17px;
-      }
-      .editionNote {
-        font-size: 13px;
-        color: #285b52;
-        padding: 10px 12px;
-        background: #eff8f5;
-        border-radius: 12px;
-        margin: 0;
-      }
-      details a { text-decoration: underline; text-underline-offset: 3px; }
-      .linksRow { flex-wrap: wrap; }
-      .dlBtn:focus-visible, .copyBtn:focus-visible, summary:focus-visible {
-        outline: 3px solid var(--ink);
-        outline-offset: 3px;
-      }
-      @media (max-width: 720px) {
-        .grid { grid-template-columns: minmax(0, 1fr); }
-        .card, .sectionCard { padding: 16px; }
-      }
-      @media (max-width: 380px) {
-        .dlBtn { flex-wrap: wrap; gap: 4px 8px; }
-        .dlMeta { margin-left: auto; }
-        .repoLink { font-size: 12px; padding: 7px 10px; }
-      }
-
-      .guideLink { display:inline-block; margin-top:14px; text-decoration:underline; text-underline-offset:4px; }
-      #sharing { scroll-margin-top:20px; }
-      #sharing h2 { font-size:20px; margin:0; }
-      #sharing ol { padding-left:1.6em; }
-      #sharing li + li { margin-top:6px; }
-      .dlBtn { flex-wrap:wrap; }
-      .dlMain { overflow-wrap:anywhere; }
-      .legacy { margin:0; font-size:13px; }
-      .legacy a { text-decoration:underline; }
-    </style>
+    <link rel="stylesheet" href="assets/site.css?v=21" />
+    <script src="assets/site.js?v=21" defer></script>
   </head>
-  <body>
-    <header class="topbar">
-      <a class="wordmark" href="./">
-        <svg viewBox="0 0 76 55" aria-hidden="true">
-          <path fill="#67c2a9" d="M30 45 25 4 49 29Z" />
-          <path fill="#007c70" d="M30 46 67 0 47 45 40 52Z M0 28 12 21 31 39 30 46 11 26Z" />
-          <path fill="#169a8d" d="M40 52 48 39 76 35Z" />
-        </svg>
-        Nagi
-      </a>
-      <a
-        class="repoLink"
-        href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm"
-        rel="noopener"
-      >
-        GitHub リポジトリ
-      </a>
+  <body id="top">
+    <a class="skip" href="#downloads">ダウンロードへ移動</a>
+    <header>
+      <div class="wrap bar">
+        <a class="brand" href="#top" aria-label="Nagi トップへ"
+          ><img width="36" height="36" src="assets/icon.svg" alt="" />Nagi</a
+        >
+        <nav aria-label="メイン">
+          <a href="#downloads">ダウンロード</a>
+          <a href="#features">画面紹介</a>
+          <a href="#guide">使い方</a>
+          <a href="#checksums">SHA-256</a>
+        </nav>
+        <div class="tools">
+          <button type="button" hidden id="theme" class="tool" aria-label="テーマの切り替え">
+            <svg
+              class="i-moon"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <path d="M21 14a9 9 0 0 1-11-11 9.2 9.2 0 1 0 11 11Z" /></svg
+            ><svg
+              class="i-sun"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <path
+                d="M17 12a5 5 0 1 1-10 0 5 5 0 0 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"
+              />
+            </svg>
+          </button>
+          <a
+            href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm"
+            class="tool github"
+            aria-label="Nagi の GitHub リポジトリ"
+            ><svg
+              class="i-github"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <path
+                d="M9 21v-3.2c-3 .9-4-1.8-4-1.8-.5-1-1.1-1.2-1.1-1.2m11.1 6.2v-3c0-1.5-.3-1.9-.9-2.5 3-.4 5.9-1.5 5.9-6 0-1.4-.5-2.4-1.2-3.3.1-.6.5-1.9-.2-3.4-1.8-.1-3.4 1.1-3.4 1.1a12 12 0 0 0-6.4 0s-1.6-1.2-3.4-1.1c-.7 1.5-.3 2.8-.2 3.4A5 5 0 0 0 4 9.5c0 4.5 2.9 5.6 5.9 6-.6.6-.9 1-.9 2.5"
+              /></svg
+            ><span>GitHub</span></a
+          >
+        </div>
+      </div>
     </header>
-
-    <main class="wrap">
-      <section class="hero">
-        <img src="assets/nagi.webp" alt="Nagi" />
-        <div class="versionPill"><em class="dot"></em>最新版 v2.0.0</div>
-        <h1>Nagi ダウンロード</h1>
-        <p class="subtitle">チャットと画像生成を端末上で。Wi-Fi・Tailscaleで最大4台と計算を分担できます。</p>
-        <a class="guideLink" href="#sharing">端末をつなぐ手順と更新時の注意 ↓</a>
+    <main>
+      <section class="hero wrap" aria-labelledby="headline">
+        <div class="heroCopy">
+          <a class="version" href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/v2.0.1"
+            ><span class="dot"></span>Nagi 2.0.1 <span class="build">ビルド 21</span
+            ><svg
+              class="i-external"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <path d="M6 18 18 6M7 6h11v11" /></svg
+          ></a>
+          <h1 id="headline">いつもの端末で、<br /><span>AIと話す。描く。</span></h1>
+          <p>
+            <span>スマホやPCで、チャットも画像生成も。</span
+            ><span>モデルを準備すればオフラインで使えます。</span>
+          </p>
+          <div class="cta">
+            <a href="#downloads" class="primary"
+              ><svg
+                class="i-down"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+                aria-hidden="true"
+              >
+                <path d="M12 3v13m-6-6 6 6 6-6M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg
+              ><span id="jumpText">ダウンロード</span></a
+            >
+            <a href="#features" class="more"
+              >画面を見る<svg
+                class="i-arrow"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+                aria-hidden="true"
+              >
+                <path d="M4 12h16m-7-7 7 7-7 7" /></svg
+            ></a>
+          </div>
+        </div>
+        <div class="heroArt">
+          <img src="assets/nagi.webp" alt="" width="1774" height="887" fetchpriority="high" />
+        </div>
       </section>
-
-      <section class="grid" aria-label="OS別ダウンロード">
-        <article class="card" id="android" data-os="android">
-          <div class="cardHead">
-            <div class="osIcon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="6" y="3" width="12" height="18" rx="2.5" />
-                <path d="M10 17h4" />
-              </svg>
-            </div>
-            <div class="cardTitle">
-              <h2>Android <span class="badge" data-badge hidden>あなたの端末</span></h2>
-              <small>v2.0.0 · Android 9（API 28）以上</small>
-            </div>
+      <section class="wrap block" id="downloads" aria-labelledby="getTitle">
+        <div class="sectionHead">
+          <div>
+            <p class="eyebrow" lang="en">Download</p>
+            <h2 id="getTitle">ダウンロード</h2>
           </div>
-          <p class="desc">4B版はアプリ内でモデルを取得できます。Lite版は手元のモデルを使います。どちらも分散処理用に通信権限があります。</p>
-          <p class="editionNote"><strong>v2.0.0 は署名が必要です。</strong> 未署名APKはそのままインストールできません。更新には旧版と同じ署名鍵が必要です。</p>
-          <div class="actions">
-            <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/android/Nagi-4B-2.0.0-unsigned.apk" download title="Nagi-4B-2.0.0-unsigned.apk">
-              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> 4B版・未署名</span>
-              <span class="dlMeta">APK · 93.3 MiB</span>
-            </a>
-            <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/android/Nagi-Lite-2.0.0-unsigned.apk" download title="Nagi-Lite-2.0.0-unsigned.apk">
-              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> Lite版・未署名</span>
-              <span class="dlMeta">APK · 98.6 MiB</span>
-            </a>
-          </div>
-          <p class="legacy">署名済みの旧版 v1.5.8.2（分散機能なし）<br><a href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/android/Nagi-4B-1.5.8.2.apk">4B版</a> ・ <a href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/android/Nagi-Lite-1.5.8.2.apk">Lite版</a> ・ <a href="downloads/v1.5.8.2/SHA256SUMS.txt">旧版のSHA-256</a></p>
-          <details>
-            <summary>対応端末と署名情報</summary>
-            <ul>
-              <li>4B版は64ビット（ARM64・x86_64）専用です。モデルを取得する場合は約3 GBの空き容量を確保してください。</li>
-              <li>Lite版は32ビット（ARM・x86）でもCPUでチャットを利用できます。GPUと画像生成は64ビット専用です。</li>
-              <li>16 KBページ対応。<a href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/blob/v2.0.0/README.md#github-pages向けの未署名apk">署名手順を見る</a></li>
-              <li>4B版とLite版はパッケージ名が異なるため、相互の上書き更新はできません。旧版のアンインストールで履歴が失われるためご注意ください。</li>
-            </ul>
-          </details>
-        </article>
-
-        <article class="card" data-os="windows">
-          <div class="cardHead">
-            <div class="osIcon blue" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="4" width="18" height="13" rx="2" />
-                <path d="M8 21h8M12 17v4" />
-              </svg>
+          <a class="inlineLink" href="#checksums"
+            ><svg
+              class="i-lock"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <path d="M6 10h12a2 2 0 0 1 2 2v8H4v-8a2 2 0 0 1 2-2zm1 0V7a5 5 0 0 1 10 0v3m-5 4v2" /></svg
+            >ファイルを確認する</a
+          >
+        </div>
+        <p id="osHint" hidden></p>
+        <div class="osTabs">
+          <a class="osTab" href="#android" id="tab-android" data-tab="android"
+            ><svg
+              class="i-android"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <path d="M5 16H3a9 9 0 0 1 18 0H5Zm2-8L5 5m12 3 2-3M8 12.5h.1m7.8 0h.1M6 19h12" /></svg
+            ><span>Android</span></a
+          ><a class="osTab" href="#windows" id="tab-windows" data-tab="windows"
+            ><svg
+              class="i-windows"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <path d="M3 5l8-1v7H3zM14 3.6l7-.8V11h-7zM3 14h8v6l-8-1zm11 0h7v7.2l-7-.8Z" /></svg
+            ><span>Windows</span></a
+          ><a class="osTab" href="#macos" id="tab-macos" data-tab="macos"
+            ><svg
+              class="i-macos"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <path d="M3 5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v11H3ZM2 19h20M10 16h4" /></svg
+            ><span>macOS</span></a
+          ><a class="osTab" href="#linux" id="tab-linux" data-tab="linux"
+            ><svg
+              class="i-linux"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <path d="M3 4h18v16H3zM7 9l3 3-3 3m6 0h4" /></svg
+            ><span>Linux</span></a
+          >
+        </div>
+        <div class="grid">
+          <article id="android" data-os="android" class="card" aria-labelledby="androidTitle">
+            <div class="cardIntro">
+              <h3 id="androidTitle">
+                Android
+                <span class="badge" data-badge hidden
+                  ><svg
+                    class="i-check"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    aria-hidden="true"
+                  >
+                    <path d="m5 12 4 4 10-10" /></svg
+                  >お使いのOS</span
+                >
+              </h3>
+              <p class="requirements">Android 9 以上 · 16 KB ページ対応</p>
+              <p>
+                アプリからモデルをダウンロードするなら4B版、手元のモデルだけを使うならLite版がおすすめです。
+              </p>
+              <div class="warning">
+                <svg
+                  class="i-info"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v5m0-9v.4" />
+                </svg>
+                <div>
+                  <strong>インストール前に署名が必要です。</strong>
+                  未署名APKのままではインストールできません。更新には旧版と同じ署名鍵が必要です。<a
+                    href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/blob/v2.0.1/README.md#github-pages向けの未署名apk"
+                    >署名方法</a
+                  >
+                </div>
+              </div>
             </div>
-            <div class="cardTitle">
-              <h2>Windows <span class="badge" data-badge hidden>あなたの端末</span></h2>
-              <small>v2.0.0 · Windows 10 / 11（x86_64・AVX2）</small>
+            <div class="actions">
+              <a
+                class="dlBtn secondary"
+                title="Nagi-4B-2.0.1-unsigned.apk"
+                href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/a0647a83225f37ed89fae17d53c714fc075fd4be/downloads/v2.0.1/android/Nagi-4B-2.0.1-unsigned.apk"
+                download="Nagi-4B-2.0.1-unsigned.apk"
+              >
+                <svg
+                  class="i-down"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3v13m-6-6 6 6 6-6M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg
+                ><span class="dlMain">4B版・未署名</span><span class="dlMeta">APK · 93.4 MiB</span></a
+              ><a
+                class="dlBtn secondary"
+                title="Nagi-Lite-2.0.1-unsigned.apk"
+                href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/a0647a83225f37ed89fae17d53c714fc075fd4be/downloads/v2.0.1/android/Nagi-Lite-2.0.1-unsigned.apk"
+                download="Nagi-Lite-2.0.1-unsigned.apk"
+              >
+                <svg
+                  class="i-down"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3v13m-6-6 6 6 6-6M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg
+                ><span class="dlMain">Lite版・未署名</span><span class="dlMeta">APK · 98.6 MiB</span></a
+              >
             </div>
-          </div>
-          <p class="desc">ZIPをフォルダごと展開し、<code>Nagi.exe</code> を開いてください。Edge または Chrome の専用ウィンドウで起動します。</p>
-          <p class="editionNote"><strong>旧版から更新する方へ</strong>　「モデル管理」→「Nagiを終了」で旧版を終了し、新しいフォルダから起動してください。</p>
-          <div class="actions">
-            <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/windows/Nagi-2.0.0-windows-x86_64.zip" download title="Nagi-2.0.0-windows-x86_64.zip">
-              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> Windows版</span>
-              <span class="dlMeta">ZIP · 59.4 MiB</span>
-            </a>
-          </div>
-          <details>
-            <summary>使い方・データ保存先</summary>
-            <ol>
-              <li>ZIP を展開し、任意のフォルダ（例: <code>C:\Apps\Nagi</code>）へ置きます。</li>
-              <li><code>Nagi.exe</code> をダブルクリックします。Windows版は未署名のため、配布元と下記のSHA-256を確認してください。</li>
-              <li>ウィンドウを閉じてもバックグラウンド常駐し、再起動すると再接続します。終了は「モデル管理」→「Nagiを終了」または <code>Nagi.exe --quit</code>（<code>--exit-on-close</code> で自動終了）。</li>
-              <li>通常保存先は <code>%LOCALAPPDATA%\Nagi</code>。<code>Nagi.exe</code> と同じ場所に <code>data</code> フォルダを作るとポータブル保存になります。</li>
-            </ol>
-          </details>
-        </article>
-
-        <article class="card" data-os="linux">
-          <div class="cardHead">
-            <div class="osIcon amber" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="4" width="18" height="16" rx="2" />
-                <path d="m7 9 3 3-3 3M12 15h5" />
-              </svg>
+            <details class="install">
+              <summary>対応端末・署名手順と旧版</summary>
+              <div>
+                <ul>
+                  <li>4B版はARM64・x86_64専用です。Qwen3.5 4Bの取得には約3 GBの空きが必要です。</li>
+                  <li>
+                    Lite版は32ビットのARM・x86でもCPUを使って会話できます。GPUと画像生成には64ビット端末が必要です。
+                  </li>
+                  <li>
+                    どちらも通信権限があります。4B版とLite版ではアプリIDが違うため、相互に上書きできません。アンインストールすると履歴や登録済みのモデルが消えます。
+                  </li>
+                </ul>
+                <p><strong>インストールまでの手順</strong></p>
+                <ol>
+                  <li>ダウンロードしたAPKを、署名する前に<a href="#checksums">このページで照合</a>します。</li>
+                  <li>
+                    PCのAndroid SDK Build Toolsで、<code>zipalign</code> の確認後に
+                    <code>apksigner</code> で署名します。使った鍵は次の更新に必要です。
+                  </li>
+                  <li>
+                    署名の検証に成功したAPKを端末に移し、開いてインストールします。<a
+                      href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/blob/v2.0.1/README.md#github-pages向けの未署名apk"
+                      >署名と検証のコマンド
+                      <svg
+                        class="i-external"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-linecap="round"
+                        stroke-linejoin="round"
+                        stroke-width="1.8"
+                        aria-hidden="true"
+                      >
+                        <path d="M6 18 18 6M7 6h11v11" /></svg
+                    ></a>
+                  </li>
+                </ol>
+                <p class="legacy">
+                  署名済みの旧版 v1.5.8.2（端末間の連携機能なし）<br />
+                  <a
+                    href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/android/Nagi-4B-1.5.8.2.apk"
+                    >旧4B版</a
+                  >　<a
+                    href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/f5aecccf4782af282ae1121c8833903a067b0ce6/downloads/v1.5.8.2/android/Nagi-Lite-1.5.8.2.apk"
+                    >旧Lite版</a
+                  >　<a href="downloads/v1.5.8.2/SHA256SUMS.txt">旧版のSHA-256</a>
+                </p>
+              </div>
+            </details>
+          </article>
+          <article id="windows" data-os="windows" class="card" aria-labelledby="windowsTitle">
+            <div class="cardIntro">
+              <h3 id="windowsTitle">
+                Windows
+                <span class="badge" data-badge hidden
+                  ><svg
+                    class="i-check"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    aria-hidden="true"
+                  >
+                    <path d="m5 12 4 4 10-10" /></svg
+                  >お使いのOS</span
+                >
+              </h3>
+              <p class="requirements">Windows 10 / 11 · x86_64 · AVX2</p>
+              <p>
+                ZIPをフォルダごと展開し、Nagi.exe を開きます。Edge または Chrome の専用ウィンドウで起動します。
+              </p>
+              <div class="warning">
+                <svg
+                  class="i-info"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v5m0-9v.4" />
+                </svg>
+                <div>
+                  Windows版は未署名です。実行前に配布元と<a href="#checksums">SHA-256</a>を確認してください。
+                </div>
+              </div>
             </div>
-            <div class="cardTitle">
-              <h2>Linux <span class="badge" data-badge hidden>あなたの端末</span></h2>
-              <small>v2.0.0 · x86_64・AVX2（ポータブル版）</small>
+            <div class="actions">
+              <a
+                class="dlBtn"
+                title="Nagi-2.0.1-windows-x86_64.zip"
+                href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/a0647a83225f37ed89fae17d53c714fc075fd4be/downloads/v2.0.1/windows/Nagi-2.0.1-windows-x86_64.zip"
+                download="Nagi-2.0.1-windows-x86_64.zip"
+              >
+                <svg
+                  class="i-down"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3v13m-6-6 6 6 6-6M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg
+                ><span class="dlMain">Windows版を入手</span><span class="dlMeta">ZIP · 59.4 MiB</span></a
+              >
             </div>
-          </div>
-          <p class="desc">展開したフォルダで <code>./nagi</code> を実行します。アプリメニューに登録するスクリプトも付属しています。</p>
-          <p class="editionNote"><strong>旧版から更新する方へ</strong>　「モデル管理」→「Nagiを終了」で旧版を終了し、新しいフォルダから起動してください。</p>
-          <div class="actions">
-            <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/linux/Nagi-2.0.0-linux-x86_64.tar.gz" download title="Nagi-2.0.0-linux-x86_64.tar.gz">
-              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> Linux版</span>
-              <span class="dlMeta">tar.gz · 58.8 MiB</span>
-            </a>
-          </div>
-          <details>
-            <summary>起動コマンド・データ保存先</summary>
-            <pre>tar -xzf Nagi-2.0.0-linux-x86_64.tar.gz
-cd Nagi-2.0.0-linux-x86_64
-./nagi</pre>
-            <ul>
-              <li>Linux版にはglibc 2.39以降と、GLIBCXX_3.4.32に対応するlibstdc++が必要です。</li>
-              <li>ファイル選択には <code>zenity</code> または <code>kdialog</code> を使用します。</li>
-              <li>ウィンドウを閉じてもバックグラウンド常駐し、再起動すると再接続します。終了は「モデル管理」→「Nagiを終了」または <code>./nagi --quit</code>。</li>
-              <li>通常保存先は <code>~/.local/share/nagi</code>（同じ場所に <code>data</code> フォルダを作るとポータブル保存）。</li>
-            </ul>
-          </details>
-        </article>
-
-        <article class="card" data-os="macos">
-          <div class="cardHead">
-            <div class="osIcon alt" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 3 4 7.5v9L12 21l8-4.5v-9L12 3Z" />
-                <path d="m12 12 8-4.5M12 12v9M12 12 4 7.5" />
-              </svg>
-            </div>
-            <div class="cardTitle">
-              <h2>
+            <details class="install">
+              <summary>起動方法とデータの保存先</summary>
+              <div>
+                <p>
+                  展開先の例は <code>C:\Apps\Nagi</code> です。通常は
+                  <code>%LOCALAPPDATA%\Nagi</code> にデータを保存します。実行ファイルと同じ場所に
+                  <code>data</code> フォルダを作るとポータブル保存になります。
+                </p>
+                <p>
+                  ウィンドウを閉じても常駐します。更新前に「モデル管理」→「Nagiを終了」または
+                  <code>Nagi.exe --quit</code> で終了し、新しいフォルダから起動してください。起動時に
+                  <code>--exit-on-close</code> を指定すると、ウィンドウを閉じた後に自動終了します。
+                </p>
+              </div>
+            </details>
+          </article>
+          <article id="macos" data-os="macos" class="card" aria-labelledby="macosTitle">
+            <div class="cardIntro">
+              <h3 id="macosTitle">
                 macOS
-                <span class="badge" data-badge hidden>あなたの端末</span>
-              </h2>
-              <small>v2.0.0 · Apple Silicon / Intel Mac（Metal 対応）</small>
+                <span class="badge" data-badge hidden
+                  ><svg
+                    class="i-check"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    aria-hidden="true"
+                  >
+                    <path d="m5 12 4 4 10-10" /></svg
+                  >お使いのOS</span
+                >
+              </h3>
+              <p class="requirements">macOS 12 以上 · Apple Silicon / Intel · Metal</p>
+              <p>「このMacについて」でチップを確認し、対応するZIPを展開して Nagi.app を開いてください。</p>
+              <div class="warning">
+                <svg
+                  class="i-info"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v5m0-9v.4" />
+                </svg>
+                <div>
+                  Appleの公証は受けていません。配布元と<a href="#checksums">SHA-256</a>を確認してください。
+                </div>
+              </div>
             </div>
-          </div>
-          <p class="desc">「このMacについて」でチップを確認し、対応するZIPを展開して <code>Nagi.app</code> を開きます。macOS 12以降が対象です。</p>
-          <p class="editionNote">Appleの公証は受けていません。配布元とSHA-256を確認してください。</p>
-          <div class="actions">
-            <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/macos/Nagi-2.0.0-macos-arm64.zip" download title="Nagi-2.0.0-macos-arm64.zip">
-              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> Apple Silicon</span>
-              <span class="dlMeta">ZIP · 21.4 MiB</span>
-            </a>
-            <a class="dlBtn" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/macos/Nagi-2.0.0-macos-x86_64.zip" download title="Nagi-2.0.0-macos-x86_64.zip">
-              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> Intel Mac</span>
-              <span class="dlMeta">ZIP · 22.6 MiB</span>
-            </a>
-            <a class="dlBtn secondary" href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0/macos/Nagi-2.0.0-macos-source.tar.gz" download title="Nagi-2.0.0-macos-source.tar.gz">
-              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> ビルドキット</span>
-              <span class="dlMeta">tar.gz · 463.1 KiB</span>
-            </a>
-            <a class="dlBtn secondary" href="downloads/v2.0.0/macos/README-macOS.txt" download title="README-macOS.txt">
-              <span class="dlMain"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 19h16" /></svg> ビルド手順</span>
-              <span class="dlMeta">TXT · 2.5 KiB</span>
-            </a>
-          </div>
-          <details>
-            <summary>Mac でのビルド手順</summary>
-            <pre>tar -xzf Nagi-2.0.0-macos-source.tar.gz
-cd Nagi-2.0.0-macos-source
-./build-macos-app.sh</pre>
-            <ul>
-              <li>Xcode Command Line Tools・Homebrew（<code>cmake</code>, <code>ninja</code>）・Rust が必要です。</li>
-              <li>ウィンドウを閉じてもバックグラウンド常駐し、再起動すると再接続します。終了は「モデル管理」→「Nagiを終了」または <code>--quit</code>。</li>
-              <li>通常保存先は <code>~/Library/Application Support/Nagi</code>。</li>
-            </ul>
-          </details>
-        </article>
-      </section>
-
-      <section id="sharing" class="sectionCard" aria-labelledby="sharingTitle">
-        <h2 id="sharingTitle">Wi-Fi・Tailscale で計算を分担する</h2>
-        <p class="desc">分散は初期設定でオフです。使う端末をすべて v2.0.0 にそろえてください。試験版の履歴とモデルは自動移行されません。</p>
-        <ol>
-          <li>信頼できる同じLANかTailscaleに接続し、各端末の「生成設定」から「Wi-Fi・Tailscale」を開きます。</li>
-          <li>協力する端末で「リソース提供側」を選び、IPとメモリ上限を確認して「提供を開始」を押します。</li>
-          <li>モデルを登録した端末で「ホスト側」を選び、提供側のIPと6桁のPINを入力して「接続する」を押します。</li>
-          <li>終了時は「提供を停止」または「すべて切断」を押します。デスクトップ版はウィンドウを閉じても常駐します。</li>
-        </ol>
-        <p class="editionNote">提供側にモデルの重みと入力に由来する中間データが渡ります。PINは信頼できる相手だけに伝えてください。<a href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/blob/v2.0.0/README.md#セキュリティと接続時の注意">接続時の注意点</a></p>
-      </section>
-
-      <section class="sectionCard">
-        <div class="sectionHead">
-          <h3>GPU設定とメモリの確認</h3>
+            <div class="actions">
+              <a
+                class="dlBtn"
+                title="Nagi-2.0.1-macos-arm64.zip"
+                href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/a0647a83225f37ed89fae17d53c714fc075fd4be/downloads/v2.0.1/macos/Nagi-2.0.1-macos-arm64.zip"
+                download="Nagi-2.0.1-macos-arm64.zip"
+              >
+                <svg
+                  class="i-down"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3v13m-6-6 6 6 6-6M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg
+                ><span class="dlMain">Apple Silicon版</span><span class="dlMeta">ZIP · 21.4 MiB</span></a
+              ><a
+                class="dlBtn secondary"
+                title="Nagi-2.0.1-macos-x86_64.zip"
+                href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/a0647a83225f37ed89fae17d53c714fc075fd4be/downloads/v2.0.1/macos/Nagi-2.0.1-macos-x86_64.zip"
+                download="Nagi-2.0.1-macos-x86_64.zip"
+              >
+                <svg
+                  class="i-down"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3v13m-6-6 6 6 6-6M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg
+                ><span class="dlMain">Intel Mac版</span><span class="dlMeta">ZIP · 22.6 MiB</span></a
+              >
+            </div>
+            <details class="install">
+              <summary>保存先とソースからのビルド</summary>
+              <div>
+                <p>
+                  データは
+                  <code>~/Library/Application Support/Nagi</code>
+                  に保存します。更新前に「モデル管理」→「Nagiを終了」で常駐を終了してください。
+                </p>
+                <p>
+                  自分でビルドする場合は Xcode Command Line Tools、Homebrew（cmake、ninja）、Rust
+                  を用意してください。
+                </p>
+                <pre tabindex="0">
+tar -xzf Nagi-2.0.1-macos-source.tar.gz
+cd Nagi-2.0.1-macos-source
+./build-macos-app.sh</pre
+                >
+                <div class="actions">
+                  <a
+                    class="dlBtn secondary"
+                    title="Nagi-2.0.1-macos-source.tar.gz"
+                    href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/a0647a83225f37ed89fae17d53c714fc075fd4be/downloads/v2.0.1/macos/Nagi-2.0.1-macos-source.tar.gz"
+                    download="Nagi-2.0.1-macos-source.tar.gz"
+                  >
+                    <svg
+                      class="i-down"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="1.8"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 3v13m-6-6 6 6 6-6M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg
+                    ><span class="dlMain">ビルドキット</span><span class="dlMeta">tar.gz · 482.3 KiB</span></a
+                  ><a
+                    class="dlBtn secondary"
+                    title="README-macOS.txt"
+                    href="downloads/v2.0.1/macos/README-macOS.txt"
+                    download="README-macOS.txt"
+                  >
+                    <svg
+                      class="i-down"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                      stroke-width="1.8"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 3v13m-6-6 6 6 6-6M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg
+                    ><span class="dlMain">ビルド手順</span><span class="dlMeta">TXT · 2.5 KiB</span></a
+                  >
+                </div>
+              </div>
+            </details>
+          </article>
+          <article id="linux" data-os="linux" class="card" aria-labelledby="linuxTitle">
+            <div class="cardIntro">
+              <h3 id="linuxTitle">
+                Linux
+                <span class="badge" data-badge hidden
+                  ><svg
+                    class="i-check"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    aria-hidden="true"
+                  >
+                    <path d="m5 12 4 4 10-10" /></svg
+                  >お使いのOS</span
+                >
+              </h3>
+              <p class="requirements">Linux · x86_64 · AVX2</p>
+              <p>
+                展開したフォルダで ./nagi を実行します。アプリメニューに登録できるスクリプトも付属しています。
+              </p>
+              <div class="warning">
+                <svg
+                  class="i-info"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 11v5m0-9v.4" />
+                </svg>
+                <div>glibc 2.39 以上と GLIBCXX_3.4.32 対応の libstdc++ が必要です。</div>
+              </div>
+            </div>
+            <div class="actions">
+              <a
+                class="dlBtn"
+                title="Nagi-2.0.1-linux-x86_64.tar.gz"
+                href="https://raw.githubusercontent.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/a0647a83225f37ed89fae17d53c714fc075fd4be/downloads/v2.0.1/linux/Nagi-2.0.1-linux-x86_64.tar.gz"
+                download="Nagi-2.0.1-linux-x86_64.tar.gz"
+              >
+                <svg
+                  class="i-down"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path d="M12 3v13m-6-6 6 6 6-6M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg
+                ><span class="dlMain">Linux版を入手</span><span class="dlMeta">tar.gz · 58.8 MiB</span></a
+              >
+            </div>
+            <details class="install">
+              <summary>必要なライブラリと起動コマンド</summary>
+              <div>
+                <pre tabindex="0">
+tar -xzf Nagi-2.0.1-linux-x86_64.tar.gz
+cd Nagi-2.0.1-linux-x86_64
+./nagi</pre
+                >
+                <p>
+                  ファイルの選択には zenity または kdialog を使用します。通常のデータ保存先は
+                  <code>~/.local/share/nagi</code> です。実行ファイルと同じ場所に
+                  <code>data</code> フォルダを作るとポータブル保存になります。
+                </p>
+                <p>
+                  ウィンドウを閉じても常駐します。更新前に「モデル管理」→「Nagiを終了」または
+                  <code>./nagi --quit</code> で終了してください。
+                </p>
+              </div>
+            </details>
+          </article>
         </div>
-        <p class="desc">「生成設定」→「生成に使う機器」で「自動で選ぶ」を選ぶと、専用GPU、内蔵GPU、CPUの順に優先します。機種名を選んで「設定を保存」を押すと、次の生成からその機器を使います。</p>
-        <p class="desc" style="margin-top: 8px">「性能を優先」をオンにすると、チャットと画像生成で使えるCPUコアを活用し、メモリに余裕があれば長い入力をまとめて処理します。発熱や電池消費が増える場合があります。</p>
-        <p class="desc" style="margin-top: 8px">Android・Windows・LinuxでGPUを使うには、64ビット環境とVulkan 1.2以上の対応ドライバーが必要です。macOSではMetalの既定GPUを使います。GPUのメモリ不足などで生成できない場合は「CPUのみ」を選んでください。</p>
-        <p class="desc" style="margin-top: 8px">「端末情報」ではCPU・GPU・メモリの型番と、端末全体のメモリ使用量を確認できます。OSが公開していない型番は取得できません。生成中は返答欄からも開けます。</p>
-      </section>
-
-      <section class="sectionCard">
-        <div class="sectionHead">
-          <h3>画像生成モデル（全11方式・64ビット版）</h3>
-        </div>
-        <div class="formats">
-          <span class="chip verified">SD 1.5（対応済み）</span>
-          <span class="chip verified">Anima Base v1.0（対応済み）</span>
-          <span class="chip">SD 2.x</span>
-          <span class="chip">SDXL</span>
-          <span class="chip">SD 3</span>
-          <span class="chip">SD 3.5</span>
-          <span class="chip">FLUX.1</span>
-          <span class="chip">FLUX.2 Klein</span>
-          <span class="chip">Z-Image</span>
-          <span class="chip">Chroma</span>
-          <span class="chip">Qwen-Image</span>
-        </div>
-        <p class="desc" style="margin-top: 10px">
-          SD 1.5・Anima以外の9方式は、Linuxで一部のモデルを検証しています。<a href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm#画像モデルの登録">モデルの一覧と登録方法</a><br />チャットモデルは llama.cpp v1.2.0 対応の単体 GGUF v2/v3、画像モデルは Safetensors 形式に対応しています。モデルの重みは同梱していません。会話と画像生成は端末内で実行します。
+        <p class="note">
+          モデルは別途ご用意ください。<a href="#models">対応モデル</a>・<a href="#sharing">端末同士の接続方法</a
+          >・<a href="#updates">更新時の注意点</a>
         </p>
       </section>
-
-      <section class="sectionCard">
-        <div class="sectionHead">
-          <h3>SHA-256 チェックサム（v2.0.0）</h3>
-          <div class="linksRow">
-            <a href="downloads/v2.0.0/SHA256SUMS.txt" download>SHA256SUMS.txt</a>
+      <section class="showcase" id="features" aria-labelledby="featuresTitle">
+        <div class="wrap showInner">
+          <div class="guideCopy">
+            <p class="eyebrow" lang="en">Inside Nagi</p>
+            <h2 id="featuresTitle">Nagiの画面を見てみる</h2>
+            <div class="featureList" role="group" aria-label="表示するアプリ画面">
+              <button
+                type="button"
+                class="feature"
+                disabled
+                aria-pressed="true"
+                aria-controls="example"
+                data-picture="conversation"
+                data-alt="旅の相談に対する回答に、時間と行き先をまとめた表が表示された画面"
+              >
+                <span class="featureIcon"
+                  ><svg
+                    class="i-chat"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M20 14a5 5 0 0 1-5 5H9l-5 3v-6a6 6 0 0 1-1-3V9a6 6 0 0 1 6-6h6a5 5 0 0 1 5 5zM8 9h7M8 13h5"
+                    /></svg></span
+                ><span
+                  ><strong>回答を読む</strong
+                  ><span class="featureText"
+                    >見出しや表で回答を読みやすく表示します。会話内で検索したり、コードだけをコピーしたりできます。</span
+                  ></span
+                ></button
+              ><button
+                type="button"
+                class="feature"
+                disabled
+                aria-pressed="false"
+                aria-controls="example"
+                data-picture="prompts"
+                data-alt="入力欄から開けるプロンプト集と、用途別の例文"
+              >
+                <span class="featureIcon"
+                  ><svg
+                    class="i-book"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M5 6a3 3 0 0 1 3-3h11v18H8a3 3 0 0 1-3-3V6ZM5 18a3 3 0 0 1 3-3h11M14 3v8l-2.5-2L9 11V3"
+                    /></svg></span
+                ><span
+                  ><strong>例文を使う</strong
+                  ><span class="featureText"
+                    >入力欄の本のアイコンから例文を選択。よく使うプロンプトは端末に60件まで保存できます。</span
+                  ></span
+                ></button
+              ><button
+                type="button"
+                class="feature"
+                disabled
+                aria-pressed="false"
+                aria-controls="example"
+                data-picture="gallery"
+                data-alt="折り鶴のイラストとプロンプト、生成設定を表示した画像の詳細画面"
+              >
+                <span class="featureIcon"
+                  ><svg
+                    class="i-photo"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM3 17l5-5 4 4 5-6 4 5M11 8a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0Z"
+                    /></svg></span
+                ><span
+                  ><strong>画像を見比べる</strong
+                  ><span class="featureText"
+                    >生成した画像を拡大して、同じ会話の画像を左右に切り替えられます。プロンプトや設定の確認もできます。</span
+                  ></span
+                ></button
+              ><button
+                type="button"
+                class="feature"
+                disabled
+                aria-pressed="false"
+                aria-controls="example"
+                data-picture="night"
+                data-alt="暗い配色の新しい会話画面に並ぶ、旅行や文章作成などの入力例"
+              >
+                <span class="featureIcon"
+                  ><svg
+                    class="i-moon"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 14a9 9 0 0 1-11-11 9.2 9.2 0 1 0 11 11Z" /></svg></span
+                ><span
+                  ><strong>表示を変える</strong
+                  ><span class="featureText"
+                    >ライトとダークを手動で切り替えたり、端末の設定に合わせたりできます。文字サイズは4段階から選べます。</span
+                  ></span
+                >
+              </button>
+            </div>
+            <p class="activeText" aria-live="polite"></p>
           </div>
+          <figure id="example">
+            <div class="phone">
+              <img
+                src="assets/conversation.png"
+                width="585"
+                height="1266"
+                alt="旅の相談に対する回答に、時間と行き先をまとめた表が表示された画面"
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
+            <figcaption>
+              <div class="previewActions">
+                <a href="assets/conversation.png" id="zoomShot"
+                  ><svg
+                    class="i-expand"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    aria-hidden="true"
+                  >
+                    <path d="M8 3H3v5M16 3h5v5M3 16v5h5m8 0h5v-5" /></svg
+                  >拡大する</a
+                >
+                <a href="assets/pc-conversation.png" id="desktopShot"
+                  ><svg
+                    class="i-monitor"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    aria-hidden="true"
+                  >
+                    <path d="M4 4h16a1 1 0 0 1 1 1v11H3V5a1 1 0 0 1 1-1ZM12 16v4m-4 0h8" /></svg
+                  >PC版を見る</a
+                >
+              </div>
+              画面内の会話と画像は説明用のサンプルです。
+            </figcaption>
+          </figure>
         </div>
-        <table class="hashTable">
-          <tbody>
-            <tr>
-              <td class="hashFile">Nagi-4B-2.0.0-unsigned.apk</td>
-              <td class="hashVal">71f34aacde851713c5f6c8807273ad60f99af1b487b248bf07d5d58356cdd3a4</td>
-              <td><button class="copyBtn" data-copy="71f34aacde851713c5f6c8807273ad60f99af1b487b248bf07d5d58356cdd3a4" aria-label="Nagi-4B-2.0.0-unsigned.apk のSHA-256をコピー">コピー</button></td>
-            </tr>
-            <tr>
-              <td class="hashFile">Nagi-Lite-2.0.0-unsigned.apk</td>
-              <td class="hashVal">7c7f8c9a54490915d97a655e396263d96c19ea8c6f8c7adebeb74be823a90ff9</td>
-              <td><button class="copyBtn" data-copy="7c7f8c9a54490915d97a655e396263d96c19ea8c6f8c7adebeb74be823a90ff9" aria-label="Nagi-Lite-2.0.0-unsigned.apk のSHA-256をコピー">コピー</button></td>
-            </tr>
-            <tr>
-              <td class="hashFile">Nagi-2.0.0-windows-x86_64.zip</td>
-              <td class="hashVal">ab29418bff87d81ddb6ef71abff3c55ff3e24134ea915e8288d5183c34ca80f2</td>
-              <td><button class="copyBtn" data-copy="ab29418bff87d81ddb6ef71abff3c55ff3e24134ea915e8288d5183c34ca80f2" aria-label="Nagi-2.0.0-windows-x86_64.zip のSHA-256をコピー">コピー</button></td>
-            </tr>
-            <tr>
-              <td class="hashFile">Nagi-2.0.0-linux-x86_64.tar.gz</td>
-              <td class="hashVal">19e082c504187c574222d80ba6a89f3ff679677019dc6156eebc88516fb71b01</td>
-              <td><button class="copyBtn" data-copy="19e082c504187c574222d80ba6a89f3ff679677019dc6156eebc88516fb71b01" aria-label="Nagi-2.0.0-linux-x86_64.tar.gz のSHA-256をコピー">コピー</button></td>
-            </tr>
-            <tr>
-              <td class="hashFile">Nagi-2.0.0-macos-arm64.zip</td>
-              <td class="hashVal">3a4633710710a47c012ddc275291c6645b7f94846ac55120755bf53d1697d914</td>
-              <td><button class="copyBtn" data-copy="3a4633710710a47c012ddc275291c6645b7f94846ac55120755bf53d1697d914" aria-label="Nagi-2.0.0-macos-arm64.zip のSHA-256をコピー">コピー</button></td>
-            </tr>
-            <tr>
-              <td class="hashFile">Nagi-2.0.0-macos-x86_64.zip</td>
-              <td class="hashVal">0312830bf0358be3b6c87fe6c584891697fa012ae89a6096f6a8736728d5d616</td>
-              <td><button class="copyBtn" data-copy="0312830bf0358be3b6c87fe6c584891697fa012ae89a6096f6a8736728d5d616" aria-label="Nagi-2.0.0-macos-x86_64.zip のSHA-256をコピー">コピー</button></td>
-            </tr>
-            <tr>
-              <td class="hashFile">Nagi-2.0.0-macos-source.tar.gz</td>
-              <td class="hashVal">e6bb6b62b0db3edbe0ca593a0dd10a014b28c951c20163239676f777c82e6cff</td>
-              <td><button class="copyBtn" data-copy="e6bb6b62b0db3edbe0ca593a0dd10a014b28c951c20163239676f777c82e6cff" aria-label="Nagi-2.0.0-macos-source.tar.gz のSHA-256をコピー">コピー</button></td>
-            </tr>
-            <tr>
-              <td class="hashFile">README-macOS.txt</td>
-              <td class="hashVal">fb4211f4c7fd937bbc888a738695f3bc283d8348ebf07b20ee12941e9d3e5d7c</td>
-              <td><button class="copyBtn" data-copy="fb4211f4c7fd937bbc888a738695f3bc283d8348ebf07b20ee12941e9d3e5d7c" aria-label="README-macOS.txt のSHA-256をコピー">コピー</button></td>
-            </tr>
-          </tbody>
-        </table>
       </section>
-
-      <footer class="footer">
-        Copyright (c) 2026 Naya-Kami. All rights reserved. ·
-        <a href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm" rel="noopener">GitHub</a>
-      </footer>
+      <section id="guide" class="wrap block narrow" aria-labelledby="startTitle">
+        <div class="sectionHead">
+          <div>
+            <p class="eyebrow" lang="en">Get started</p>
+            <h2 id="startTitle">使い方</h2>
+          </div>
+          <a
+            class="inlineLink"
+            href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/blob/v2.0.1/README.md"
+            >詳しい使い方
+            <svg
+              class="i-external"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <path d="M6 18 18 6M7 6h11v11" /></svg
+          ></a>
+        </div>
+        <div class="faq">
+          <details id="models">
+            <summary>最初のモデルを登録する</summary>
+            <div>
+              <p>
+                ホームで「登録」を開き、チャット用の単体GGUF v2/v3か、画像用のSafetensorsを選びます。チャットは
+                llama.cpp v1.2.0
+                対応の軽い量子化モデルからお試しください。4B版とデスクトップ版では、アプリからモデルをダウンロードできます。
+              </p>
+              <p>
+                登録後はホームでモデルを選び、入力欄に質問や絵の説明を書いて送信します。チャットは本のアイコンから例文を呼び出せます。
+              </p>
+              <p>
+                画像生成は64ビット環境で利用できます。SD 1.5とAnima Base
+                v1.0のほか、Linuxでは次の9方式で一部のモデルを検証しています。
+              </p>
+              <div class="formats">
+                <span>SD 2.x</span><span>SDXL</span><span>SD 3</span><span>SD 3.5</span><span>FLUX.1</span
+                ><span>FLUX.2 Klein</span><span>Z-Image</span><span>Chroma</span><span>Qwen-Image</span>
+              </div>
+              <a
+                href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/blob/v2.0.1/README.md#画像モデルの登録"
+                >モデルと必要な部品の一覧
+                <svg
+                  class="i-external"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path d="M6 18 18 6M7 6h11v11" /></svg
+              ></a>
+            </div>
+          </details>
+          <details id="sharing">
+            <summary>Wi-Fi・Tailscaleで複数の端末を使う</summary>
+            <div>
+              <p>初期設定では分散はオフです。使う端末を同じ版にそろえ、最大4台の提供側と計算を分担できます。</p>
+              <ol>
+                <li>
+                  信頼できる同じLANかTailscaleに接続し、各端末の「生成設定」から「Wi-Fi・Tailscale」を開きます。
+                </li>
+                <li>
+                  協力する端末で「リソース提供側」を選び、IPとメモリ上限を確認して「提供を開始」を押します。
+                </li>
+                <li>
+                  モデルを登録した端末で「ホスト側」を選び、提供側のIPと6桁のPINを入力して「接続する」を押します。TailscaleではIPの先頭に
+                  <code>ts:</code> を付けてください。
+                </li>
+                <li>
+                  終了時は「提供を停止」または「すべて切断」を押します。デスクトップ版はウィンドウを閉じても常駐します。
+                </li>
+              </ol>
+              <p>
+                モデルの重みと入力に由来する中間データが提供側に渡ります。PINは信頼できる相手だけに伝えてください。<a
+                  href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/blob/v2.0.1/README.md#セキュリティと接続時の注意"
+                  >接続時の注意点
+                  <svg
+                    class="i-external"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 18 18 6M7 6h11v11" /></svg
+                ></a>
+              </p>
+            </div>
+          </details>
+          <details id="gpu">
+            <summary>GPUを選ぶ・メモリ使用量を確かめる</summary>
+            <div>
+              <p>
+                「生成設定」→「生成に使う機器」で「自動で選ぶ」を選ぶと、専用GPU、内蔵GPU、CPUの順に優先します。機種名を選んで「設定を保存」を押すと、次の生成からその機器を使います。
+              </p>
+              <p>
+                Android・Windows・LinuxのGPU利用には64ビット環境とVulkan
+                1.2以上の対応ドライバーが必要です。macOSではMetalの既定GPUを使います。GPUのメモリ不足で生成できないときは「CPUのみ」をお試しください。
+              </p>
+              <p>
+                「性能を優先」をオンにすると、利用できるCPUコアを活用し、メモリに余裕があれば長い入力をまとめて処理します。発熱や電池消費が増える場合があります。
+              </p>
+              <p>
+                「端末情報」ではCPU・GPU・メモリの型番と端末全体のメモリ使用量を確認できます。OSが公開していない型番は表示できません。生成中は返答欄からも開けます。
+              </p>
+            </div>
+          </details>
+          <details id="updates">
+            <summary>旧版から更新する</summary>
+            <div>
+              <p>
+                2.0.1（ビルド21）は、2.0.0（ビルド20）と同じアプリIDと保存先を使います。現在のビルド番号は「生成設定」の下部にあります。
+              </p>
+              <p>
+                デスクトップでは「モデル管理」→「Nagiを終了」で常駐を止めてから、新しいフォルダに展開します。ポータブル保存の場合は、元の
+                <code>data</code> フォルダをバックアップしてから、新しいフォルダへコピーしてください。
+              </p>
+              <p>
+                Androidでは同じアプリIDと署名鍵が必要です。アンインストールするとアプリ内のデータが消えるため、同じ鍵の署名済みファイルを入手するまで旧版を残してください。
+              </p>
+              <p>
+                試験版の履歴やモデルは自動移行されません。必要なデータがある場合は、旧アプリの削除前に<a
+                  href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/blob/v2.0.1/README.md#更新時の注意"
+                  >移行手順
+                  <svg
+                    class="i-external"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 18 18 6M7 6h11v11" /></svg></a
+                >をご確認ください。
+              </p>
+              <p class="legacy">
+                2.0.0（ビルド20）のアーカイブ　<a
+                  href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/95cf369a343f43c93da75d55322226890eb23a3f/downloads/v2.0.0"
+                  >配布ファイル
+                  <svg
+                    class="i-external"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    stroke-width="1.8"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 18 18 6M7 6h11v11" /></svg></a
+                >　<a href="downloads/v2.0.0/SHA256SUMS.txt">SHA-256</a>
+              </p>
+            </div>
+          </details>
+        </div>
+      </section>
+      <section id="checksums" class="wrap block narrow" aria-labelledby="hashTitle">
+        <div class="sectionHead">
+          <div>
+            <p class="eyebrow" lang="en">Verify</p>
+            <h2 id="hashTitle">ファイルの確認</h2>
+          </div>
+          <a class="inlineLink" download href="downloads/v2.0.1/SHA256SUMS.txt"
+            ><svg
+              class="i-down"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <path d="M12 3v13m-6-6 6 6 6-6M4 17v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg
+            >SHA256SUMS.txt</a
+          >
+        </div>
+        <p class="intro">
+          展開や署名をする前に、ファイルのSHA-256が2.0.1の配布データと一致するか確認できます。
+        </p>
+        <div class="verifyBox" id="verify" hidden>
+          <div class="verifyInner">
+            <div>
+              <strong>この端末で照合</strong>
+              <p>
+                <span class="dropHint">ここにファイルをドロップすることもできます。<br /></span
+                >ファイルは外部に送信されません。
+              </p>
+            </div>
+            <button type="button" id="choose">
+              <svg
+                class="i-lock"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                stroke-width="1.8"
+                aria-hidden="true"
+              >
+                <path d="M6 10h12a2 2 0 0 1 2 2v8H4v-8a2 2 0 0 1 2-2zm1 0V7a5 5 0 0 1 10 0v3m-5 4v2" /></svg
+              >ファイルを選択
+            </button>
+            <input type="file" id="file" hidden aria-label="確認するファイル" />
+          </div>
+          <div id="result" role="status"></div>
+        </div>
+        <details id="digests" class="allHashes">
+          <summary>SHA-256 一覧（全8ファイル）</summary>
+          <ul class="hashes">
+            <li>
+              <div>
+                <span class="hashFile">Nagi-4B-2.0.1-unsigned.apk</span
+                ><code class="hashVal">6ea9d6b8b7e5ee8af8b36c77efde70faf307436f679f2eed9aa45d95e813d29f</code>
+              </div>
+              <button
+                type="button"
+                class="copyBtn"
+                hidden
+                data-copy="6ea9d6b8b7e5ee8af8b36c77efde70faf307436f679f2eed9aa45d95e813d29f"
+                data-bytes="97915033"
+                aria-label="Nagi-4B-2.0.1-unsigned.apk のSHA-256をコピー"
+              >
+                <svg
+                  class="i-copy"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM3 16V5a2 2 0 0 1 2-2h11"
+                  /></svg
+                ><span>コピー</span>
+              </button>
+            </li>
+            <li>
+              <div>
+                <span class="hashFile">Nagi-Lite-2.0.1-unsigned.apk</span
+                ><code class="hashVal">41f0b28d15615e6256c9c81980bdf28cb2722f469f41733c0e076eb239b7e6dc</code>
+              </div>
+              <button
+                type="button"
+                class="copyBtn"
+                hidden
+                data-copy="41f0b28d15615e6256c9c81980bdf28cb2722f469f41733c0e076eb239b7e6dc"
+                data-bytes="103439067"
+                aria-label="Nagi-Lite-2.0.1-unsigned.apk のSHA-256をコピー"
+              >
+                <svg
+                  class="i-copy"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM3 16V5a2 2 0 0 1 2-2h11"
+                  /></svg
+                ><span>コピー</span>
+              </button>
+            </li>
+            <li>
+              <div>
+                <span class="hashFile">Nagi-2.0.1-windows-x86_64.zip</span
+                ><code class="hashVal">a83b1df1ec8ca86c447f2e538ede1e578cae99761a7a507b2c11d6c654df0cc8</code>
+              </div>
+              <button
+                type="button"
+                class="copyBtn"
+                hidden
+                data-copy="a83b1df1ec8ca86c447f2e538ede1e578cae99761a7a507b2c11d6c654df0cc8"
+                data-bytes="62275339"
+                aria-label="Nagi-2.0.1-windows-x86_64.zip のSHA-256をコピー"
+              >
+                <svg
+                  class="i-copy"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM3 16V5a2 2 0 0 1 2-2h11"
+                  /></svg
+                ><span>コピー</span>
+              </button>
+            </li>
+            <li>
+              <div>
+                <span class="hashFile">Nagi-2.0.1-macos-arm64.zip</span
+                ><code class="hashVal">4a4150d89149644170968af6f607ad1e7603313136bb6d03862af39aec44c317</code>
+              </div>
+              <button
+                type="button"
+                class="copyBtn"
+                hidden
+                data-copy="4a4150d89149644170968af6f607ad1e7603313136bb6d03862af39aec44c317"
+                data-bytes="22460296"
+                aria-label="Nagi-2.0.1-macos-arm64.zip のSHA-256をコピー"
+              >
+                <svg
+                  class="i-copy"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM3 16V5a2 2 0 0 1 2-2h11"
+                  /></svg
+                ><span>コピー</span>
+              </button>
+            </li>
+            <li>
+              <div>
+                <span class="hashFile">Nagi-2.0.1-macos-x86_64.zip</span
+                ><code class="hashVal">9db2f6b625d6f0bf5a65e9e8c7aa0c8c991e8598908e1dc45328d0f1d0112244</code>
+              </div>
+              <button
+                type="button"
+                class="copyBtn"
+                hidden
+                data-copy="9db2f6b625d6f0bf5a65e9e8c7aa0c8c991e8598908e1dc45328d0f1d0112244"
+                data-bytes="23692810"
+                aria-label="Nagi-2.0.1-macos-x86_64.zip のSHA-256をコピー"
+              >
+                <svg
+                  class="i-copy"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM3 16V5a2 2 0 0 1 2-2h11"
+                  /></svg
+                ><span>コピー</span>
+              </button>
+            </li>
+            <li>
+              <div>
+                <span class="hashFile">Nagi-2.0.1-macos-source.tar.gz</span
+                ><code class="hashVal">87de5f324b849f60f5ebae6ba7e08768a9cbb191536764982c7fd92eff32516f</code>
+              </div>
+              <button
+                type="button"
+                class="copyBtn"
+                hidden
+                data-copy="87de5f324b849f60f5ebae6ba7e08768a9cbb191536764982c7fd92eff32516f"
+                data-bytes="493894"
+                aria-label="Nagi-2.0.1-macos-source.tar.gz のSHA-256をコピー"
+              >
+                <svg
+                  class="i-copy"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM3 16V5a2 2 0 0 1 2-2h11"
+                  /></svg
+                ><span>コピー</span>
+              </button>
+            </li>
+            <li>
+              <div>
+                <span class="hashFile">README-macOS.txt</span
+                ><code class="hashVal">f84dd27aec3ca9f99cd1042d7f6ae182af5c687b46349ae9a892154986b6de35</code>
+              </div>
+              <button
+                type="button"
+                class="copyBtn"
+                hidden
+                data-copy="f84dd27aec3ca9f99cd1042d7f6ae182af5c687b46349ae9a892154986b6de35"
+                data-bytes="2536"
+                aria-label="README-macOS.txt のSHA-256をコピー"
+              >
+                <svg
+                  class="i-copy"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM3 16V5a2 2 0 0 1 2-2h11"
+                  /></svg
+                ><span>コピー</span>
+              </button>
+            </li>
+            <li>
+              <div>
+                <span class="hashFile">Nagi-2.0.1-linux-x86_64.tar.gz</span
+                ><code class="hashVal">e4f55492614f2a9bc1a1dc4560a5f37acb9be53110f22818b21eb1b51d4304a8</code>
+              </div>
+              <button
+                type="button"
+                class="copyBtn"
+                hidden
+                data-copy="e4f55492614f2a9bc1a1dc4560a5f37acb9be53110f22818b21eb1b51d4304a8"
+                data-bytes="61646689"
+                aria-label="Nagi-2.0.1-linux-x86_64.tar.gz のSHA-256をコピー"
+              >
+                <svg
+                  class="i-copy"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="1.8"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M9 8h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM3 16V5a2 2 0 0 1 2-2h11"
+                  /></svg
+                ><span>コピー</span>
+              </button>
+            </li>
+          </ul>
+        </details>
+      </section>
     </main>
-
-    <script>
-      (() => {
-        const ua = navigator.userAgent.toLowerCase();
-        const os = ua.includes('android')
-          ? 'android'
-          : ua.includes('windows')
-            ? 'windows'
-            : ua.includes('mac') && !/iphone|ipad|ipod/.test(ua) && navigator.maxTouchPoints < 2
-              ? 'macos'
-              : ua.includes('linux')
-                ? 'linux'
-                : '';
-        if (os) {
-          const card = document.querySelector(`.card[data-os="${os}"]`);
-          if (card) {
-            card.classList.add('recommended');
-            card.parentNode.prepend(card);
-            const badge = card.querySelector('[data-badge]');
-            if (badge) badge.hidden = false;
-          }
-        }
-        document.querySelectorAll('.copyBtn').forEach((btn) => {
-          btn.addEventListener('click', () => {
-            const val = btn.dataset.copy || '';
-            const selectHash = () => {
-              const range = document.createRange();
-              range.selectNodeContents(btn.closest('tr').querySelector('.hashVal'));
-              const selection = window.getSelection();
-              selection.removeAllRanges();
-              selection.addRange(range);
-            };
-            if (!navigator.clipboard) return selectHash();
-            navigator.clipboard.writeText(val).then(() => {
-              clearTimeout(btn.copyTimer);
-              btn.textContent = 'コピー済み';
-              btn.copyTimer = setTimeout(() => (btn.textContent = 'コピー'), 1400);
-            }).catch(selectHash);
-          });
-        });
-      })();
-    </script>
+    <footer>
+      <div class="wrap foot">
+        <div>
+          <a class="brand" href="#top" aria-label="Nagi トップへ"
+            ><img width="36" height="36" src="assets/icon.svg" alt="" />Nagi</a
+          >
+          <small>© 2026 Naya-Kami. All rights reserved.</small>
+        </div>
+        <div class="footerLinks">
+          <a href="#downloads">ダウンロード</a
+          ><a href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/blob/v2.0.1/README.md"
+            >使い方
+            <svg
+              class="i-external"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <path d="M6 18 18 6M7 6h11v11" /></svg></a
+          ><a href="https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm"
+            >GitHub
+            <svg
+              class="i-external"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="1.8"
+              aria-hidden="true"
+            >
+              <path d="M6 18 18 6M7 6h11v11" /></svg
+          ></a>
+        </div>
+      </div>
+    </footer>
+    <dialog id="viewer" aria-labelledby="viewerName">
+      <div class="viewerHead">
+        <strong id="viewerName" aria-live="polite"></strong>
+        <a
+          id="rawShot"
+          target="_blank"
+          rel="noopener"
+          href="assets/conversation.png"
+          aria-label="元の画像を新しいタブで開く"
+          ><svg
+            class="i-external"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <path d="M6 18 18 6M7 6h11v11" /></svg
+        ></a>
+        <button type="button" id="dismiss" aria-label="画面紹介を閉じる" autofocus>
+          <svg
+            class="i-close"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <path d="m6 6 12 12M6 18 18 6" />
+          </svg>
+        </button>
+      </div>
+      <div class="zoomArea">
+        <img id="fullShot" alt="" hidden />
+        <p id="shotLoading" role="status"></p>
+      </div>
+      <div class="viewerControls">
+        <button type="button" id="backShot" aria-label="前の画面">
+          <svg
+            class="i-left"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <path d="m14 6-6 6 6 6" />
+          </svg>
+        </button>
+        <button type="button" id="switchShot">PC版を見る</button>
+        <button type="button" id="nextShot" aria-label="次の画面">
+          <svg
+            class="i-right"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width="1.8"
+            aria-hidden="true"
+          >
+            <path d="m10 6 6 6-6 6" />
+          </svg>
+        </button>
+      </div>
+    </dialog>
+    <div id="status" role="status"></div>
   </body>
 </html>

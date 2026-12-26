@@ -188,8 +188,8 @@ Android（4B版・Lite版）、Windows、Linux、macOSで、生成側と計算�
 | 指示の強さ | CFG 1.0〜15.0（0.5刻み） |
 | シード | 空欄で毎回ランダム。0〜2,147,483,647 を指定して固定可能 |
 | 除外したい要素 | ネガティブプロンプトを600文字まで指定 |
-| サンプラー | 自動、Euler a、Euler、DPM++ 2M、DPM++ 2M SDE、Heun |
-| スケジューラー | 自動、Discrete、Karras、Exponential |
+| サンプラー | 自動、Euler a、Euler、DPM++ 2M、DPM++ 2M v2、DPM++ 2M SDE、DPM++ 2M SDE (Brownian)、DPM++ 2S a、DPM2、Heun、RES Multistep、RES 2S、ER-SDE、Euler a CFG++、Euler CFG++、Euler GE、LCM、TCD、DDIM Trailing、iPNDM、iPNDM-v、LMS |
+| スケジューラー | 自動、Discrete、Karras、Exponential、Simple、SGM Uniform、Beta、SmoothStep、KL Optimal、Bong Tangent、GITS、LCM、Flux、Flux2、Logit-Normal |
 | CLIPスキップ | CLIP を用いる方式のみ（SD 1.5 / SD 2.x / SDXL / SD 3 / SD 3.5 / FLUX.1）。自動、1、2 |
 
 - 最初は 384 × 384 px、16ステップ、CFG 7 が目安です。画質は描き込む工程数を変えます。PNGはどの画質でも可逆圧縮です。ステップ数を増やしても絵の良さが必ず上がるわけではありません。

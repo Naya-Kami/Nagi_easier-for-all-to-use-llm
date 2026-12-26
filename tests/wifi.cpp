@@ -156,8 +156,10 @@ static void batched3dProduct() {
     munmap(raw, bytes);
 }
 
-static void product(ggml_type type, bool disconnect, bool large = false, bool backup = false) {
-    const int k = large ? 32 : 1024, m = large ? 8192 : 1024, n = large ? 257 : 3;
+static void product(ggml_type type, bool disconnect, bool large = false, bool backup = false, bool tiny = false) {
+    // Cached products with <= 8 columns may bypass a slow link. Keep the
+    // dispatch/failover assertions independent of scheduling and measured RTT.
+    const int k = large ? 32 : 1024, m = large ? 8192 : 1024, n = large ? 257 : tiny ? 3 : 9;
     const auto bytes = ggml_row_size(type, k)*m;
     // POSIX shared anonymous pages retain contents across MADV_DONTNEED.
     auto* raw = mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
@@ -178,7 +180,7 @@ static void product(ggml_type type, bool disconnect, bool large = false, bool ba
         ggml_quantize_chunk(type, row.data(), left+i*a->nb[1], 0, 1, k, weights.data());
     }
     check(!mprotect(raw, bytes, PROT_READ), "protect");
-    unsigned before = products();
+    unsigned before = products(), previous = before;
     nagi_wifi_map(a, raw, bytes);
     nagi_wifi_trim(a, raw, 4096); // partially unmapped tensors must stay local
     auto traits = ggml_get_type_traits_cpu(type);
@@ -200,7 +202,10 @@ static void product(ggml_type type, bool disconnect, bool large = false, bool ba
         if (pass != 3 || !disconnect) {
             const unsigned expected = before+pass*(large ? 2 : 1);
             const auto actual = products();
-            const bool valid = large ? actual >= expected && actual <= before+pass*n : actual == expected;
+            const bool valid = large ? actual >= expected && actual <= before+pass*n :
+                               tiny && pass > 1 ? actual == previous || actual == previous+1 :
+                               actual == expected;
+            previous = actual;
             if (!valid)
                 fprintf(stderr, "%s %dx%dx%d pass %d: expected %u, got %u, assigned %d MiB\n",
                         ggml_type_name(type), k, m, n, pass, expected, actual, stats.remote_mib);
@@ -267,8 +272,9 @@ static void mappingLifecycle() {
     std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(
         ggml_init({3*bytes, nullptr, false}), ggml_free);
     auto* a = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, k, m);
-    auto* b = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, k, 1);
-    std::fill_n(static_cast<float*>(b->data), k, 1.f);
+    constexpr int columns = 9; // require dispatch even for cached fragments
+    auto* b = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, k, columns);
+    std::fill_n(static_cast<float*>(b->data), k*columns, 1.f);
     auto* c = ggml_mul_mat(ctx.get(), a, b);
     auto* graph = ggml_new_graph_custom(ctx.get(), 32, false);
     ggml_build_forward_expand(graph, c);
@@ -465,6 +471,7 @@ int main(int argc, char** argv) {
                    GGML_TYPE_Q5_0, GGML_TYPE_Q5_1, GGML_TYPE_Q2_K, GGML_TYPE_Q3_K, GGML_TYPE_Q4_K,
                    GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_IQ4_NL, GGML_TYPE_IQ4_XS})
         product(t, false);
+    product(GGML_TYPE_F16, false, false, false, true);
     product(GGML_TYPE_F32, false, true);
     product(GGML_TYPE_Q8_0, true);
     check(nagiWifiControl("clear") == "[]", "cleanup after disconnect test");

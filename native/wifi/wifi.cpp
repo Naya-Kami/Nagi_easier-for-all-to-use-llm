@@ -1034,18 +1034,26 @@ struct Client {
                     allCachedAndResident = false;
                     break;
                 }
-                const double rate = std::max(1., effectiveRate(node.capacity, s.rows, op.stride));
+                const uint32_t remoteGpuRows = s.rows > s.cpuRows ? s.rows - s.cpuRows : 0;
+                const double remoteComputeUs = splitComputeUs(
+                    op.request[2], s.cpuRows, remoteGpuRows, n, node.capacity.cpu, node.capacity.gpu);
                 const double remoteUs = node.link.latency +
                     4. * n * (op.request[2] + s.rows) / node.link.bandwidth +
-                    double(op.request[2]) * s.rows * n / rate;
+                    remoteComputeUs;
                 worstRemoteUs = std::max(worstRemoteUs, remoteUs);
             }
-            if (allCachedAndResident &&
-                fasterLocalOnly(op.request[2], op.request[3], n, op.stride, device->capacity(), worstRemoteUs)) {
-                Part fullLocal{plan.local.type, plan.local.k, op.pitch(), std::move(plan.local.gpu)};
-                const bool localOk = device->multiply(fullLocal, op.weights, op.x, op.y, op.pitch(), n);
-                plan.local.gpu = std::move(fullLocal.gpu);
-                return localOk;
+            if (allCachedAndResident) {
+                const auto localCap = device->capacity();
+                const uint32_t localGpuRows = plan.local.gpu ? uint32_t(plan.local.gpu->tensor->ne[1]) : 0;
+                const uint32_t localCpuRows = op.pitch() > localGpuRows ? op.pitch() - localGpuRows : 0;
+                const double localUs = splitComputeUs(
+                    op.request[2], localCpuRows, localGpuRows, n, localCap.cpu, localCap.gpu);
+                if (fasterLocalOnlyTime(n, localUs, worstRemoteUs)) {
+                    Part fullLocal{plan.local.type, plan.local.k, op.pitch(), std::move(plan.local.gpu)};
+                    const bool localOk = device->multiply(fullLocal, op.weights, op.x, op.y, op.pitch(), n);
+                    plan.local.gpu = std::move(fullLocal.gpu);
+                    return localOk;
+                }
             }
         }
         struct Job {
@@ -1077,21 +1085,28 @@ struct Client {
         bool ok = device->multiply(plan.local, op.at(first), op.x, op.y+first, op.pitch(), n);
         for (auto& ticket : pending) ok &= ticket.wait();
         if (!ok) return false;
+        auto scheduleReconnect = [&] {
+            const auto now = Clock::now();
+            if (now >= nextReconnect) nextReconnect = now + seconds(3);
+        };
         for (unsigned j = 0; j < plan.count; ++j) {
             auto& s = plan.slices[j];
             if (s.done) continue;
             // Recompute only an incomplete interval, including any columns
             // received before failure. Successes in other intervals stay valid.
             const auto lost = s.peer;
-            nextReconnect = Clock::now() + seconds(3);
+            if (lost < peerCount && peers[lost] && !peers[lost]->channel) scheduleReconnect();
             if (s.slot != maxSlots) peers[lost]->forget(s, op.stride, op.request[5]);
             s.slot = maxSlots;
             s.peer = maxPeers;
             for (unsigned i = 0; i < peerCount; ++i) {
-                if (i != lost && peers[i]->compute(op, s)) {
+                if (i == lost || !peers[i]) continue;
+                const bool hadChannel = peers[i]->channel != nullptr;
+                if (peers[i]->compute(op, s)) {
                     s.peer = i;
                     break;
                 }
+                if (hadChannel && !peers[i]->channel) scheduleReconnect();
             }
             if (s.peer == maxPeers &&
                 !device->cpu.multiply(plan.local.type, plan.local.k, s.rows, n, op.at(s.first),
@@ -1147,8 +1162,8 @@ struct Client {
             if (!plan.count && !plan.local.gpu) return false;
             found = placed.emplace(id, std::move(plan)).first;
         } else distribute(op, found->second, true);
-        if (!found->second.local.gpu && std::none_of(peers.begin(), peers.end(),
-            [](const auto& peer) { return peer && peer->channel; })) return false;
+        if (!found->second.local.gpu && (!found->second.count || std::none_of(peers.begin(), peers.end(),
+            [](const auto& peer) { return peer && peer->channel; }))) return false;
         return execute(op, found->second);
     }
 };

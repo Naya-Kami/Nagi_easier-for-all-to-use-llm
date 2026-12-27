@@ -80,16 +80,32 @@ inline double effectiveRate(const Capacity& c, uint32_t rows, size_t stride) {
     return rows/std::max(cpuTime, video/c.gpu);
 }
 
+inline double splitComputeUs(uint32_t k, uint32_t cpuRows, uint32_t gpuRows, uint32_t n,
+                             double cpuRate, double gpuRate) {
+    if (gpuRows && !(gpuRate > 0)) {
+        cpuRows += gpuRows;
+        gpuRows = 0;
+    }
+    const double cpuUs = cpuRows ? double(k) * double(cpuRows) * double(n) / std::max(1., cpuRate) : 0.;
+    const double gpuUs = gpuRows ? double(k) * double(gpuRows) * double(n) / gpuRate : 0.;
+    return std::max(cpuUs, gpuUs);
+}
+
 // When remote weights are already cached and the host still holds its clean
 // file mapping with ample spare RAM, skip network dispatch on tiny-batch (e.g.
 // single-token decode) steps whose round-trip latency exceeds local execution
 // of the entire matrix.
+inline bool fasterLocalOnlyTime(uint32_t n, double localUs, double worstRemoteUs) {
+    if (n > 8 || worstRemoteUs <= 0 || !(localUs > 0)) return false;
+    return worstRemoteUs > localUs * 1.25 && (worstRemoteUs - localUs) > 500.;
+}
+
 inline bool fasterLocalOnly(uint32_t k, uint32_t m, uint32_t n, size_t stride,
                             const Capacity& local, double worstRemoteUs) {
     if (n > 8 || worstRemoteUs <= 0) return false;
     const double rate = std::max(1., effectiveRate(local, m, stride));
     const double localUs = double(k) * double(m) * double(n) / rate;
-    return worstRemoteUs > localUs * 1.25 && (worstRemoteUs - localUs) > 500.;
+    return fasterLocalOnlyTime(n, localUs, worstRemoteUs);
 }
 
 struct Candidate {

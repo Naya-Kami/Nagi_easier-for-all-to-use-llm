@@ -33,6 +33,7 @@ printf 'status\n' >&"${SUPPORT[1]}"
 read -r status_after <&"${SUPPORT[0]}"
 # Three concurrent shares plus the failed first helper's last share.
 [[ $status_after == *'"products":4'* ]]
+NAGI_TEST_RECONNECT="$code" "$out/check"
 input=${SUPPORT[1]}
 exec {input}>&-
 wait "$pid"

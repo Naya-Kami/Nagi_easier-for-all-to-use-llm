@@ -111,6 +111,13 @@ static void planning() {
     check(!fasterLocalOnly(2560, 151936, 1, stride, {maxWeight, 0, maxWeight, 8000, 0}, 9000.),
           "large n=1 vocabulary head still dispatches to faster helper");
     check(!fasterLocalOnly(2560, 2560, 64, stride, fastHost, 3500.), "prefill and diffusion batches dispatch");
+    // Cached remote GPU slice must keep its GPU throughput even after remaining free VRAM hits zero.
+    const double remoteGpuUs = 200. + splitComputeUs(2560, 256, 3840, 1, 2000., 200000.);
+    const double localCpuUs = splitComputeUs(2560, 4096, 0, 1, 8000., 0.);
+    check(!fasterLocalOnlyTime(1, localCpuUs, remoteGpuUs), "cached remote GPU slice beats slower local CPU");
+    // Local suffix-only GPU must not assume remote rows run on the local GPU.
+    const double localPartialUs = splitComputeUs(2560, 3072, 1024, 1, 4000., 200000.);
+    check(!fasterLocalOnlyTime(1, localPartialUs, 1500.), "partial local GPU suffix still dispatches when CPU prefix dominates");
 }
 
 static void batched3dProduct() {
@@ -315,6 +322,89 @@ static bool waitConnected(bool wantConnected) {
     return false;
 }
 
+static void reconnectUnderLoad(const char* secondCode) {
+    auto status = nagiWifiControl("start 127.0.0.1 64 cpu");
+    check(status.find("\"active\":true") != std::string::npos, "reconnect start first helper");
+    const auto firstCode = nagiWifiControl("code");
+    check(nagiWifiControl("add " + firstCode).find("\"127.0.0.1\"") != std::string::npos, "reconnect pair first");
+    const auto both = nagiWifiControl(std::string("add ") + secondCode);
+    check(both.find("\"127.0.0.1\"") != std::string::npos &&
+          both.find("\"127.0.0.2\"") != std::string::npos, "reconnect pair second");
+    const auto fullConfig = nagiWifiControl("config");
+    const auto sep = fullConfig.find(' ');
+    check(sep != std::string::npos, "reconnect two configs");
+    const std::string firstConfig = fullConfig.substr(0, sep);
+    check(firstConfig.rfind("127.0.0.1/", 0) == 0, "reconnect first session config");
+    nagiWifiPeers() = fullConfig;
+
+    // 224 MiB weight matrix with n=32: compute dominates loopback transfer so both
+    // 64 MiB helpers receive >45 MiB each, making takeover by one helper impossible.
+    constexpr int k = 1024, m = 57344, n = 32;
+    const size_t bytes = size_t(k) * m * sizeof(float);
+    auto* raw = static_cast<float*>(mmap(nullptr, bytes, PROT_READ | PROT_WRITE,
+                                         MAP_SHARED | MAP_ANONYMOUS, -1, 0));
+    check(raw != MAP_FAILED, "reconnect map");
+    for (int i = 0; i < m; ++i) std::fill_n(raw + size_t(i) * k, k, float((i % 7) - 3) * 0.25f);
+    check(!mprotect(raw, bytes, PROT_READ), "reconnect protect");
+
+    std::unique_ptr<ggml_context, decltype(&ggml_free)> weightCtx(
+        ggml_init({ggml_tensor_overhead() * 4, nullptr, true}), ggml_free);
+    std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(
+        ggml_init({16 * 1024 * 1024, nullptr, false}), ggml_free);
+    auto* a = ggml_new_tensor_2d(weightCtx.get(), GGML_TYPE_F32, k, m);
+    auto* b = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, k, n);
+    a->data = raw;
+    auto* c = ggml_mul_mat(ctx.get(), a, b);
+    auto* graph = ggml_new_graph_custom(ctx.get(), 32, false);
+    ggml_build_forward_expand(graph, c);
+    auto* right = static_cast<float*>(b->data);
+    std::fill_n(right, size_t(k) * n, 0.5f);
+
+    nagi_wifi_map(a, raw, bytes);
+    check(ggml_graph_compute_with_ctx(ctx.get(), graph, 2) == GGML_STATUS_SUCCESS, "reconnect initial graph");
+    const auto initialStats = nagi_wifi_stats();
+    check(initialStats.peers == 2 && initialStats.remote_mib > 64, "reconnect initial two peers >64 MiB");
+    const unsigned beforeDrop = products();
+    check(beforeDrop >= 1, "reconnect first helper computed");
+
+    // Preempt the compute connection on 127.0.0.1 while keeping its session key
+    // valid, simulating a transient network drop of the first helper.
+    {
+        auto disrupt = wifi::connectSession(firstConfig, wifi::modeCompute);
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+
+    // Trigger failover while 127.0.0.2 stays active and cannot take over the slice.
+    check(ggml_graph_compute_with_ctx(ctx.get(), graph, 2) == GGML_STATUS_SUCCESS, "reconnect failover graph");
+    const auto dropStats = nagi_wifi_stats();
+    check(dropStats.peers == 1 && dropStats.remote_mib < initialStats.remote_mib,
+          "reconnect dropped to one active peer with unabsorbed slice");
+    const unsigned afterDrop = products();
+
+    // Keep issuing matrix products much faster than the 3s cooldown.
+    // Reconnection must still fire after 3s instead of being postponed forever.
+    bool recovered = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(5500);
+    while (std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        check(ggml_graph_compute_with_ctx(ctx.get(), graph, 2) == GGML_STATUS_SUCCESS, "reconnect loop graph");
+        const auto* out = static_cast<const float*>(c->data);
+        for (int row : {0, m / 2, m - 1}) {
+            const float expected = float((row % 7) - 3) * 0.25f * 0.5f * k;
+            check(std::abs(out[row] - expected) < 1e-2f, "reconnect result accuracy");
+        }
+        if (nagi_wifi_stats().peers == 2 && products() > afterDrop) {
+            recovered = true;
+            break;
+        }
+    }
+    check(recovered, "dropped peer must reconnect under continuous load");
+    nagi_wifi_unmap(a);
+    munmap(raw, bytes);
+    check(nagiWifiControl("clear") == "[]", "reconnect clear");
+    check(nagiWifiControl("stop") == "off", "reconnect stop");
+}
+
 int main(int argc, char** argv) {
     if (argc == 2 && std::string(argv[1]) == "--helper") {
         std::string line;
@@ -324,6 +414,11 @@ int main(int argc, char** argv) {
         return 0;
     }
     ggml_cpu_init();
+    if (const char* second = getenv("NAGI_TEST_RECONNECT")) {
+        reconnectUnderLoad(second);
+        puts("Wi-Fi continuous-load reconnect OK");
+        return 0;
+    }
     check(!nagi_wifi_enabled(), "disabled before peers configured");
     planning();
 

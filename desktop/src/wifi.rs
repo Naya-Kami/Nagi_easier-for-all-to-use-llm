@@ -154,7 +154,7 @@ impl Wifi {
         if start
             && self.provider.is_none()
             && self.control.is_some()
-            && Self::send(&mut self.control, "peers")? == "[]"
+            && Self::send(&mut self.control, "peers").ok().as_deref() == Some("[]")
         {
             // Release the idle address-listing process on provider-only devices.
             self.control = None;

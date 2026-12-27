@@ -78,8 +78,8 @@ async function main() {
     await page.addInitScript(() => {
       window.Native = {
         perform: window.bridge,
-        version: () => '2.0.2',
-        buildNumber: () => 22,
+        version: () => '2.0.3',
+        buildNumber: () => 23,
         images: () => !location.search.includes('text-only'),
       };
     });
@@ -133,7 +133,7 @@ async function main() {
     await shot('home');
     await click('settings');
     await shown('.versionRow');
-    assert.match(await page.locator('.versionRow').textContent(), /v2\.0\.2（ビルド22）/);
+    assert.match(await page.locator('.versionRow').textContent(), /v2\.0\.3（ビルド23）/);
     await key('Escape');
     await page.emulateMedia({ colorScheme: 'dark' });
     await theme('dark');

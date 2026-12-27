@@ -2,6 +2,7 @@
 #include "chat.h"
 #include "wifi/control.h"
 #include "protocol.h"
+#include <cmath>
 
 using namespace std;
 
@@ -36,8 +37,9 @@ int main(int argc, char** argv) {
             havePendingLora = true;
         } else if (f.key == "lora_weight") {
             if (!havePendingLora) return 5;
-            float w = strtof(f.value.c_str(), nullptr);
-            if (w < 0.05f || w > 2.0f) return 5;
+            char* endp = nullptr;
+            float w = std::strtof(f.value.c_str(), &endp);
+            if (endp == f.value.c_str() || *endp != '\0' || !std::isfinite(w) || w < 0.05f || w > 2.0f) return 5;
             adapters.emplace_back(pendingLora, w);
             havePendingLora = false;
         }

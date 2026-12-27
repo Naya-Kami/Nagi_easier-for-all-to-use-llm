@@ -29,10 +29,14 @@ function imageComponent(id) {
 function componentInfo(id) {
   return (state.componentState && state.componentState[id]) || { ready: false, bytes: 0, partBytes: 0 };
 }
-function presetButtons(part) {
+function presetButtons(part, baseVariant) {
   if (!isFourEdition() || !part.presets || !part.presets.length) return '';
-  const multi = part.presets.length > 1;
-  const rows = part.presets
+  const filtered = part.presets.filter((pid) => {
+    const c = imageComponent(pid);
+    return c && (!baseVariant || !c.variant || c.variant === baseVariant);
+  });
+  const multi = filtered.length > 1;
+  const rows = filtered
     .map((pid) => {
       const c = imageComponent(pid);
       if (!c) return '';
@@ -70,6 +74,12 @@ function presetButtons(part) {
     .join('');
   return rows ? '<div class="presetList">' + rows + '</div>' : '';
 }
+function flux2PairError(baseVariant, encoderVariant) {
+  if (!baseVariant || !encoderVariant || baseVariant === encoderVariant) return '';
+  return baseVariant === '9b'
+    ? 'FLUX.2 Klein 9B本体にはQwen3 8Bエンコーダが必要です。qwen_3_8b.safetensors 等を選んでください。'
+    : 'FLUX.2 Klein 4B本体にはQwen3 4Bエンコーダが必要です。qwen_3_4b.safetensors を選んでください。';
+}
 function renderFiles() {
   const d = imageDraft;
   const selected = d.method && imageFormat(d.method);
@@ -77,18 +87,33 @@ function renderFiles() {
     ? selected.parts
     : [{ role: 'base', title: 'モデル本体', example: '単体モデルまたは分割モデルの本体' }];
   const missing = parts.filter((p) => !d.items[p.role]);
-  const total = parts.reduce((sum, p) => sum + (d.items[p.role] ? d.items[p.role].size : 0), 0);
-  const copyTotal = parts.reduce(
-    (sum, p) => sum + (d.items[p.role] && !d.items[p.role].componentId ? d.items[p.role].size : 0),
+  const total = parts.reduce(
+    (sum, p) => sum + (d.items[p.role] ? d.items[p.role].size + (d.items[p.role].pad || 0) : 0),
     0,
   );
+  const copyTotal = parts.reduce((sum, p) => {
+    const item = d.items[p.role];
+    if (!item) return sum;
+    const pad = item.pad || 0;
+    return sum + (!item.componentId || pad > 0 ? item.size + pad : 0);
+  }, 0);
   const freeKnown = typeof d.free === 'number' && typeof d.reserve === 'number';
   const lowSpace = freeKnown && copyTotal + d.reserve > d.free;
   const issues = d.items.base && d.items.base.probe.issues;
   const mismatch = issues && selected && issues[selected.id];
+  const baseVariant =
+    selected && selected.id === 'flux2klein' && d.items.base && d.items.base.probe
+      ? d.items.base.probe.variant || ''
+      : '';
+  const encVariant =
+    selected && selected.id === 'flux2klein' && d.items.encoder && d.items.encoder.probe
+      ? d.items.encoder.probe.variant || ''
+      : '';
+  const pairError = flux2PairError(baseVariant, encVariant);
   const error =
     d.error ||
     mismatch ||
+    pairError ||
     (lowSpace
       ? 'コピーにはあと' + missingSpace(copyTotal + d.reserve - d.free) + '以上の空きが必要です。'
       : '');
@@ -127,8 +152,8 @@ function renderFiles() {
   const slots = parts
     .map((p, i) => {
       const item = d.items[p.role];
-      const ok = item && selected && !(p.role === 'base' && mismatch);
-      const presets = !item && selected ? presetButtons(p) : '';
+      const ok = item && selected && !(p.role === 'base' && mismatch) && !(p.role === 'encoder' && pairError);
+      const presets = !item && selected ? presetButtons(p, baseVariant) : '';
       return (
         '<button class="imageSlot' +
         (ok ? ' ready' : '') +
@@ -191,7 +216,7 @@ function renderFiles() {
     '">' +
     [error, pending, capacity].filter(Boolean).map(esc).join('<br>') +
     '</div></div>';
-  $('install').disabled = !!mismatch || lowSpace || !selected || !!missing.length;
+  $('install').disabled = !!mismatch || !!pairError || lowSpace || !selected || !!missing.length;
   $('imageLora').hidden = !!selected && !selected.lora;
 }
 function probeMatches(p) {
@@ -263,6 +288,16 @@ async function pickImage(role) {
       }
     } else if (role !== 'base') {
       throw new Error('追加ファイルの構成が一致しません。指定のファイルを選んでください。');
+    }
+    if (d.method === 'flux2klein' && role === 'encoder') {
+      const baseVariant = d.items.base && d.items.base.probe ? d.items.base.probe.variant || '' : '';
+      const pairErr = flux2PairError(baseVariant, p.variant || '');
+      if (pairErr) throw new Error(pairErr);
+    }
+    if (d.method === 'flux2klein' && role === 'base' && d.items.encoder && d.items.encoder.probe) {
+      if (flux2PairError(p.variant || '', d.items.encoder.probe.variant || '')) {
+        delete d.items.encoder;
+      }
     }
     d.items[role] = item;
     d.free = item.free;
@@ -369,6 +404,16 @@ function applyPickedItem(d, role, item) {
     }
   } else if (role !== 'base') {
     throw new Error('追加ファイルの構成が一致しません。指定のファイルを選んでください。');
+  }
+  if (d.method === 'flux2klein' && role === 'encoder') {
+    const baseVariant = d.items.base && d.items.base.probe ? d.items.base.probe.variant || '' : '';
+    const pairErr = flux2PairError(baseVariant, p.variant || '');
+    if (pairErr) throw new Error(pairErr);
+  }
+  if (d.method === 'flux2klein' && role === 'base' && d.items.encoder && d.items.encoder.probe) {
+    if (flux2PairError(p.variant || '', d.items.encoder.probe.variant || '')) {
+      delete d.items.encoder;
+    }
   }
   d.items[role] = item;
   d.free = item.free;

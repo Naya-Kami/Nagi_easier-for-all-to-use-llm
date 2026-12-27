@@ -11,6 +11,7 @@ import java.util.regex.Pattern;
 final class ModelFile {
     private static final Pattern OFFSETS = Pattern.compile(
         "\"data_offsets\"\\s*:\\s*\\[\\s*(\\d+)\\s*,\\s*(\\d+)\\s*\\]");
+    private static final Pattern TENSOR_KEY = Pattern.compile("\"([^\"]+)\"\\s*:\\s*\\{");
     private static final String BAD = "モデルの形式またはファイルサイズが正しくありません。";
 
     // Returns true only for a Qwen3.5 4B base model.
@@ -33,13 +34,40 @@ final class ModelFile {
                 max = Math.max(max, end);
             }
             if (max != size - len - 8) throw new Transfer.Problem("画像モデルのファイルが不完全です。");
-            boolean a = text.contains(".lora_down.weight\"") || text.contains(".lora_a.weight\"")
-                || text.contains(".lora.down.weight\"") || text.contains(".lora_linear_layer.down.weight\"");
-            boolean b = text.contains(".lora_up.weight\"") || text.contains(".lora_b.weight\"")
-                || text.contains(".lora.up.weight\"") || text.contains(".lora_linear_layer.up.weight\"");
-            if (a != b) throw new Transfer.Problem("LoRAの重みが不足しています。");
-            if (a && !lora) throw new Transfer.Problem("LoRAファイルです。「LoRA」から追加してください。");
-            if (!a && lora) throw new Transfer.Problem("画像用LoRAの .safetensors を選んでください。");
+            boolean a = false, b = false;
+            boolean hadaA = false, hadaB = false;
+            boolean lokr1 = false, lokr1a = false, lokr1b = false;
+            boolean lokr2 = false, lokr2a = false, lokr2b = false;
+            boolean diff = false;
+            Matcher keys = TENSOR_KEY.matcher(text);
+            while (keys.find()) {
+                String k = keys.group(1);
+                if ("__metadata__".equals(k)) continue;
+                if (k.endsWith(".lora_down.weight") || k.endsWith(".lora_a.weight")
+                        || k.endsWith(".lora_a.default.weight") || k.endsWith(".lora_a")
+                        || k.endsWith(".lora.down.weight") || k.endsWith("_lora.down.weight")
+                        || k.endsWith(".lora_linear_layer.down.weight")) a = true;
+                else if (k.endsWith(".lora_up.weight") || k.endsWith(".lora_b.weight")
+                        || k.endsWith(".lora_b.default.weight") || k.endsWith(".lora_b")
+                        || k.endsWith(".lora.up.weight") || k.endsWith("_lora.up.weight")
+                        || k.endsWith(".lora_linear_layer.up.weight")) b = true;
+                else if (k.endsWith(".hada_w1_a") || k.endsWith(".hada_w2_a")) hadaA = true;
+                else if (k.endsWith(".hada_w1_b") || k.endsWith(".hada_w2_b")) hadaB = true;
+                else if (k.endsWith(".lokr_w1")) lokr1 = true;
+                else if (k.endsWith(".lokr_w1_a")) lokr1a = true;
+                else if (k.endsWith(".lokr_w1_b")) lokr1b = true;
+                else if (k.endsWith(".lokr_w2")) lokr2 = true;
+                else if (k.endsWith(".lokr_w2_a")) lokr2a = true;
+                else if (k.endsWith(".lokr_w2_b")) lokr2b = true;
+                else if (k.endsWith(".diff")) diff = true;
+            }
+            boolean hasLokr1 = lokr1 || (lokr1a && lokr1b);
+            boolean hasLokr2 = lokr2 || (lokr2a && lokr2b);
+            if (a != b || hadaA != hadaB || lokr1a != lokr1b || lokr2a != lokr2b || hasLokr1 != hasLokr2)
+                throw new Transfer.Problem("LoRAの重みが不足しています。");
+            boolean isLora = a || hadaA || hasLokr1 || diff;
+            if (isLora && !lora) throw new Transfer.Problem("LoRAファイルです。「LoRA」から追加してください。");
+            if (!isLora && lora) throw new Transfer.Problem("画像用LoRAの .safetensors を選んでください。");
             if (!lora && (size < 1024*1024 || !text.contains("first_stage_model.")
                     || !(text.contains("cond_stage_model.") || text.contains("conditioner.embedders.")
                         || text.contains("text_encoders."))

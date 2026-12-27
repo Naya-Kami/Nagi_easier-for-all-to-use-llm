@@ -313,6 +313,66 @@ static void mappingLifecycle() {
     munmap(raw, 3*bytes);
 }
 
+static void castMappedProduct() {
+    // Exercise the stable-diffusion.cpp FP8 path: immutable mmap weight cast
+    // via ggml_cast(..., GGML_TYPE_BF16) before ggml_mul_mat.
+    constexpr int k = 1024, m = 256, n = 9;
+    const ggml_type srcType = ggml_get_type_traits(GGML_TYPE_F8_E4M3)->to_float
+        ? GGML_TYPE_F8_E4M3 : GGML_TYPE_F16;
+    const size_t srcBytes = size_t(m) * ggml_row_size(srcType, k);
+    auto* raw = static_cast<uint8_t*>(mmap(nullptr, srcBytes, PROT_READ | PROT_WRITE,
+                                           MAP_SHARED | MAP_ANONYMOUS, -1, 0));
+    check(raw != MAP_FAILED, "cast map");
+    std::vector<float> srcF32(size_t(k) * m);
+    for (size_t i = 0; i < srcF32.size(); ++i) srcF32[i] = float((int(i % 7) - 3)) * 0.25f;
+    ggml_get_type_traits_cpu(srcType)->from_float(srcF32.data(), raw, int(srcF32.size()));
+    check(!mprotect(raw, srcBytes, PROT_READ), "cast protect");
+
+    std::unique_ptr<ggml_context, decltype(&ggml_free)> weightCtx(
+        ggml_init({ggml_tensor_overhead() * 4, nullptr, true}), ggml_free);
+    std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(
+        ggml_init({8 * 1024 * 1024, nullptr, false}), ggml_free);
+    auto* orig = ggml_new_tensor_2d(weightCtx.get(), srcType, k, m);
+    orig->data = raw;
+    auto* b = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_F32, k, n);
+    auto* right = static_cast<float*>(b->data);
+    for (int i = 0; i < k * n; ++i) right[i] = float((i % 5) - 2) * 0.5f;
+    auto* castW = ggml_cast(ctx.get(), orig, GGML_TYPE_BF16);
+    auto* c = ggml_mul_mat(ctx.get(), castW, b);
+    auto* graph = ggml_new_graph_custom(ctx.get(), 32, false);
+    ggml_build_forward_expand(graph, c);
+
+    // Reference result computed from the exact cast BF16 values.
+    std::vector<float> deq(size_t(k) * m);
+    ggml_get_type_traits(srcType)->to_float(raw, deq.data(), int(deq.size()));
+
+    nagi_wifi_map(orig, raw, srcBytes);
+    const unsigned before = products();
+    for (int pass = 1; pass <= 2; ++pass) {
+        check(ggml_graph_compute_with_ctx(ctx.get(), graph, 2) == GGML_STATUS_SUCCESS, "cast graph");
+        const auto stats = nagi_wifi_stats();
+        check(stats.peers == 1 && stats.remote_mib > 0, "cast weight distributed");
+        check(products(stats.remote_mib) == before + unsigned(pass), "cast dispatch count");
+        auto* out = static_cast<float*>(c->data);
+        for (int j = 0; j < n; ++j) {
+            for (int i = 0; i < m; ++i) {
+                float expected = 0.f;
+                for (int t = 0; t < k; ++t) expected += deq[size_t(i) * k + t] * right[size_t(j) * k + t];
+                check(std::abs(expected - out[j * m + i]) < 2e-1f, "cast matrix result");
+            }
+        }
+        // Cast weights live in an anonymous compute buffer; discard() must never zero them.
+        std::vector<float> castCheck(size_t(k) * m);
+        ggml_get_type_traits(GGML_TYPE_BF16)->to_float(castW->data, castCheck.data(), int(castCheck.size()));
+        for (size_t idx : {size_t(0), size_t(k) * (m / 2) + 1, size_t(k) * m - 1}) {
+            check(std::abs(castCheck[idx] - deq[idx]) < 5e-2f, "cast buffer preserved after dispatch");
+        }
+    }
+    nagi_wifi_unmap(orig);
+    check(!nagi_wifi_stats().remote_mib, "cast cache teardown");
+    munmap(raw, srcBytes);
+}
+
 static bool waitConnected(bool wantConnected) {
     const std::string needle = wantConnected ? "\"connected\":true" : "\"connected\":false";
     for (int i = 0; i < 30; ++i) {
@@ -562,6 +622,7 @@ int main(int argc, char** argv) {
     check(nagi_wifi_enabled(), "dynamically enabled once peers configured");
     mappingLifecycle();
     batched3dProduct();
+    castMappedProduct();
     for (auto t : {GGML_TYPE_F32, GGML_TYPE_F16, GGML_TYPE_BF16, GGML_TYPE_Q4_0, GGML_TYPE_Q4_1,
                    GGML_TYPE_Q5_0, GGML_TYPE_Q5_1, GGML_TYPE_Q2_K, GGML_TYPE_Q3_K, GGML_TYPE_Q4_K,
                    GGML_TYPE_Q5_K, GGML_TYPE_Q6_K, GGML_TYPE_IQ4_NL, GGML_TYPE_IQ4_XS})

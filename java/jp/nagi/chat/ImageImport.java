@@ -21,6 +21,7 @@ final class ImageImport {
         final String token = UUID.randomUUID().toString();
         final String name;
         final Set<String> matches = new HashSet<>();
+        final String variant;
         final JSONObject issues;
         final long size;
         final int pad;
@@ -31,6 +32,7 @@ final class ImageImport {
             this.name = name;
             size = probe.getLong("size");
             this.pad = pad;
+            variant = probe.optString("variant");
             JSONArray list = probe.optJSONArray("matches");
             if (list != null) {
                 for (int i = 0; i < list.length(); i++) {
@@ -63,7 +65,7 @@ final class ImageImport {
         JSONObject probe = new JSONObject(Main.probeImage(header, length));
         if (probe.has("failure")) throw new Transfer.Problem(probe.getString("failure"));
         Selection item = new Selection(uri, null, name, probe, ImageHeader.pad(header.length));
-        result.put("size", item.size).put("probe", probe).put("token", item.token);
+        result.put("size", item.size).put("pad", item.pad).put("probe", probe).put("token", item.token);
         chosen.put(slot, item);
     }
 
@@ -79,7 +81,7 @@ final class ImageImport {
         JSONObject probe = new JSONObject(Main.probeImage(header, length));
         if (probe.has("failure")) throw new Transfer.Problem(probe.getString("failure"));
         Selection item = new Selection(null, file, name, probe, ImageHeader.pad(header.length));
-        result.put("file", name).put("size", item.size).put("probe", probe)
+        result.put("file", name).put("size", item.size).put("pad", item.pad).put("probe", probe)
             .put("token", item.token).put("componentId", componentId);
         chosen.put(slot, item);
     }
@@ -116,6 +118,16 @@ final class ImageImport {
             if (item.localFile == null || item.pad > 0) copyBytes = Math.addExact(copyBytes, alignedSize);
             targets.add(new File(dir, id + part.getString("suffix")));
         }
+        if ("flux2klein".equals(kind)) {
+            Selection base = chosen.get("base");
+            Selection enc = chosen.get("encoder");
+            if (base != null && enc != null && !base.variant.isEmpty() && !enc.variant.isEmpty()
+                    && !base.variant.equals(enc.variant)) {
+                throw new Transfer.Problem("9b".equals(base.variant)
+                    ? "FLUX.2 Klein 9B本体にはQwen3 8Bエンコーダが必要です。qwen_3_8b.safetensors 等を選んでください。"
+                    : "FLUX.2 Klein 4B本体にはQwen3 4Bエンコーダが必要です。qwen_3_4b.safetensors を選んでください。");
+            }
+        }
         Transfer.checkSpace(dir.getUsableSpace(), copyBytes);
         long copied = 0;
         // The index is committed only after every role has been copied and the
@@ -137,7 +149,7 @@ final class ImageImport {
                         android.system.Os.link(item.localFile.getPath(), targets.get(i).getPath());
                         linked = true;
                         copied += alignedSize;
-                        task.update(copied, total, false);
+                        task.update(alignedSize, total, false);
                     } catch (Throwable ignored) {
                         if (targets.get(i).exists()) targets.get(i).delete();
                     }

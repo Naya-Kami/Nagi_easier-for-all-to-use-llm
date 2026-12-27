@@ -26,6 +26,7 @@ struct ComponentPreset {
     uncensored: bool,
     note: &'static str,
     license: &'static str,
+    variant: Option<&'static str>,
 }
 
 const COMPONENTS: &[ComponentPreset] = &[
@@ -39,6 +40,7 @@ const COMPONENTS: &[ComponentPreset] = &[
         uncensored: false,
         note: "FLUX.1・Z-Image・Chroma 共通（VAEに検閲機能はありません）",
         license: "Apache-2.0",
+        variant: None,
     },
     ComponentPreset {
         id: "flux2_vae",
@@ -50,6 +52,7 @@ const COMPONENTS: &[ComponentPreset] = &[
         uncensored: false,
         note: "FLUX.2 Klein 用（VAEに検閲機能はありません）",
         license: "Apache-2.0",
+        variant: None,
     },
     ComponentPreset {
         id: "qwen_image_vae",
@@ -61,6 +64,7 @@ const COMPONENTS: &[ComponentPreset] = &[
         uncensored: false,
         note: "Anima・Qwen-Image 共通（VAEに検閲機能はありません）",
         license: "Apache-2.0",
+        variant: None,
     },
     ComponentPreset {
         id: "clip_l",
@@ -72,6 +76,7 @@ const COMPONENTS: &[ComponentPreset] = &[
         uncensored: false,
         note: "SD 3.5・FLUX.1 共通（標準CLIP）",
         license: "MIT",
+        variant: None,
     },
     ComponentPreset {
         id: "clip_g",
@@ -83,6 +88,7 @@ const COMPONENTS: &[ComponentPreset] = &[
         uncensored: false,
         note: "SD 3.5 用（標準OpenCLIP-G）",
         license: "MIT",
+        variant: None,
     },
     ComponentPreset {
         id: "t5xxl_fp8",
@@ -94,6 +100,7 @@ const COMPONENTS: &[ComponentPreset] = &[
         uncensored: false,
         note: "SD 3.5・FLUX.1・Chroma 共通（ベースエンコーダ）",
         license: "Apache-2.0",
+        variant: None,
     },
     ComponentPreset {
         id: "qwen3_06b_base",
@@ -105,6 +112,7 @@ const COMPONENTS: &[ComponentPreset] = &[
         uncensored: false,
         note: "Anima 用（事前学習ベースモデル）",
         license: "Apache-2.0",
+        variant: None,
     },
     ComponentPreset {
         id: "qwen3_4b_abliterated",
@@ -116,6 +124,7 @@ const COMPONENTS: &[ComponentPreset] = &[
         uncensored: true,
         note: "Z-Image・FLUX.2 Klein 4B 共通（Heretic による無検閲版）",
         license: "Apache-2.0",
+        variant: Some("4b"),
     },
     ComponentPreset {
         id: "qwen3_4b",
@@ -127,6 +136,7 @@ const COMPONENTS: &[ComponentPreset] = &[
         uncensored: false,
         note: "Z-Image・FLUX.2 Klein 4B 共通（標準版）",
         license: "Apache-2.0",
+        variant: Some("4b"),
     },
     ComponentPreset {
         id: "qwen3_8b_abliterated_fp8",
@@ -138,6 +148,7 @@ const COMPONENTS: &[ComponentPreset] = &[
         uncensored: true,
         note: "FLUX.2 Klein 9B 用（FP8軽量版・無検閲・コミュニティ変換）",
         license: "Apache-2.0",
+        variant: Some("9b"),
     },
     ComponentPreset {
         id: "qwen3_8b_fp8",
@@ -149,6 +160,7 @@ const COMPONENTS: &[ComponentPreset] = &[
         uncensored: false,
         note: "FLUX.2 Klein 9B 用（FP8軽量版・コミュニティ変換）",
         license: "Apache-2.0",
+        variant: Some("9b"),
     },
     ComponentPreset {
         id: "qwen3_8b",
@@ -160,6 +172,7 @@ const COMPONENTS: &[ComponentPreset] = &[
         uncensored: false,
         note: "FLUX.2 Klein 9B 用（標準BF16・大容量）",
         license: "Apache-2.0",
+        variant: Some("9b"),
     },
     ComponentPreset {
         id: "qwen25_vl_7b_uncensored",
@@ -171,6 +184,7 @@ const COMPONENTS: &[ComponentPreset] = &[
         uncensored: true,
         note: "Qwen-Image 用（Heretic による無検閲版・大容量）",
         license: "Apache-2.0",
+        variant: None,
     },
     ComponentPreset {
         id: "qwen25_vl_7b_fp8",
@@ -182,6 +196,7 @@ const COMPONENTS: &[ComponentPreset] = &[
         uncensored: false,
         note: "Qwen-Image 用（標準FP8版）",
         license: "Apache-2.0",
+        variant: None,
     },
 ];
 
@@ -745,7 +760,6 @@ fn is_base_checkpoint(h: &Header) -> bool {
         || h.starts("unet.")
         || h.starts("conditioner.embedders.1.")
         || h.starts("cond_stage_model.1.")
-        || h.starts("text_encoder_2.")
         || has_key(h, "joint_blocks.0.context_block.attn.qkv.weight")
         || h.names().any(|k| {
             k.contains("joint_blocks.")
@@ -763,7 +777,6 @@ fn is_base_checkpoint(h: &Header) -> bool {
 fn is_sdxl(h: &Header) -> bool {
     h.starts("conditioner.embedders.1.")
         || h.starts("cond_stage_model.1.")
-        || h.starts("text_encoder_2.")
         || (h.has("model.diffusion_model.input_blocks.0.0.weight")
             && h.has("model.diffusion_model.label_emb.0.0.weight"))
 }
@@ -899,6 +912,7 @@ fn has_sd_vae_4ch(h: &Header) -> bool {
 
 fn has_sd_vae_16ch(h: &Header) -> bool {
     h.shape("first_stage_model.decoder.conv_in.weight") == Some(&[512, 16, 3, 3])
+        && h.shape("first_stage_model.encoder.conv_in.weight") == Some(&[128, 3, 3, 3])
         && h.shape("first_stage_model.decoder.conv_out.weight") == Some(&[3, 128, 3, 3])
 }
 
@@ -1058,15 +1072,15 @@ fn sdxl(h: &Header) -> Result<()> {
     let has_clip_l =
         has_hf_clip(h, "conditioner.embedders.0.transformer.text_model.", 768, 12)
             || has_hf_clip(h, "cond_stage_model.transformer.text_model.", 768, 12);
-    let has_clip_g = has_open_clip(h, "conditioner.embedders.1.model.", 1280, 31)
+    let has_clip_g = has_open_clip(h, "conditioner.embedders.1.model.", 1280, 32)
         || has_hf_clip(
             h,
             "conditioner.embedders.1.transformer.text_model.",
             1280,
-            31,
+            32,
         )
-        || has_open_clip(h, "cond_stage_model.1.model.", 1280, 31)
-        || has_hf_clip(h, "cond_stage_model.1.transformer.text_model.", 1280, 31);
+        || has_open_clip(h, "cond_stage_model.1.model.", 1280, 32)
+        || has_hf_clip(h, "cond_stage_model.1.transformer.text_model.", 1280, 32);
     if !has_clip_l || !has_clip_g {
         return Err("SDXL用のCLIP（CLIP-L / CLIP-G）が不足しています。CLIPを含む単体ファイルを選んでください。");
     }
@@ -1085,8 +1099,8 @@ fn sdxl(h: &Header) -> Result<()> {
 fn sd3_aio(h: &Header) -> Result<()> {
     check_mmdit(h)?;
     let has_l = has_hf_clip(h, "text_encoders.clip_l.transformer.text_model.", 768, 12);
-    let has_g = has_hf_clip(h, "text_encoders.clip_g.transformer.text_model.", 1280, 31)
-        || has_open_clip(h, "text_encoders.clip_g.model.", 1280, 31);
+    // stable-diffusion.cpp only maps HF-named CLIP-G tensors under text_encoders.clip_g.
+    let has_g = has_hf_clip(h, "text_encoders.clip_g.transformer.text_model.", 1280, 32);
     if !has_l || !has_g {
         return Err("SD 3単体モデルにCLIP-L / CLIP-Gが含まれていません。分割構成の場合は「SD 3.5」を選んでください。");
     }
@@ -1118,19 +1132,17 @@ fn clip_l(h: &Header) -> Result<()> {
 }
 
 fn clip_g(h: &Header) -> Result<()> {
-    let hf = (0..31).all(|i| {
+    // stable-diffusion.cpp prefixes clip_g_path with text_encoders.clip_g.transformer.
+    // and only resolves HF-style text_model.encoder.layers.* tensors (not OpenCLIP resblocks.*).
+    let hf = (0..32).all(|i| {
         has_shape(
             h,
             &format!("encoder.layers.{i}.layer_norm1.weight"),
             &[1280],
         )
     });
-    let open = (0..31).all(|i| has_shape(h, &format!("resblocks.{i}.ln_1.weight"), &[1280]));
-    if !has_shape(h, "token_embedding.weight", &[49408, 1280])
-        || (!hf && !open)
-        || h.names().count() < 300
-    {
-        return Err("CLIP-Gの構成が一致しません。clip_g.safetensors を選んでください。");
+    if !has_shape(h, "token_embedding.weight", &[49408, 1280]) || !hf || h.names().count() < 300 {
+        return Err("CLIP-Gの構成が一致しません。HF形式の clip_g.safetensors を選んでください。");
     }
     Ok(())
 }
@@ -1413,6 +1425,7 @@ fn flux2_vae(h: &Header) -> Result<()> {
         _ => return Err("FLUX.2 VAEの構成が一致しません。flux2-vae.safetensors を選んでください。"),
     };
     if !has_shape(h, "decoder.conv_out.weight", &[3, ch, 3, 3])
+        || !has_shape(h, "encoder.conv_in.weight", &[ch, 3, 3, 3])
         || !has_shape(h, "post_quant_conv.weight", &[32, 32, 1, 1])
         || h.names().count() < 100
     {
@@ -1526,30 +1539,8 @@ fn find_component(id: &str) -> Result<&'static ComponentPreset> {
         .ok_or("この共有部品には対応していません。")
 }
 
-pub fn component_catalog() -> Value {
-    Value::Array(
-        COMPONENTS
-            .iter()
-            .map(|c| {
-                json!({
-                    "id": c.id,
-                    "label": c.label,
-                    "fileName": c.file_name,
-                    "url": c.url,
-                    "bytes": c.bytes,
-                    "sha256": c.sha256,
-                    "uncensored": c.uncensored,
-                    "note": c.note,
-                    "license": c.license,
-                })
-            })
-            .collect(),
-    )
-}
-
-pub fn component_json(id: &str) -> Result<Value> {
-    let c = find_component(id)?;
-    Ok(json!({
+fn component_to_json(c: &ComponentPreset) -> Value {
+    let mut v = json!({
         "id": c.id,
         "label": c.label,
         "fileName": c.file_name,
@@ -1559,7 +1550,19 @@ pub fn component_json(id: &str) -> Result<Value> {
         "uncensored": c.uncensored,
         "note": c.note,
         "license": c.license,
-    }))
+    });
+    if let Some(variant) = c.variant {
+        v["variant"] = json!(variant);
+    }
+    v
+}
+
+pub fn component_catalog() -> Value {
+    Value::Array(COMPONENTS.iter().map(component_to_json).collect())
+}
+
+pub fn component_json(id: &str) -> Result<Value> {
+    Ok(component_to_json(find_component(id)?))
 }
 
 pub fn component_dir(dir: &Path) -> PathBuf {
@@ -1619,10 +1622,27 @@ pub fn discard_component(dir: &Path, id: &str) -> Result<()> {
     Ok(())
 }
 
+fn is_lora_tensor_name(key: &str) -> bool {
+    let k = key.to_ascii_lowercase();
+    k.contains(".lora_")
+        || k.contains(".lora.")
+        || k.contains("_lora.")
+        || k.starts_with("lora_")
+        || k.ends_with(".hada_w1_a")
+        || k.ends_with(".hada_w1_b")
+        || k.ends_with(".hada_w2_a")
+        || k.ends_with(".hada_w2_b")
+        || k.ends_with(".lokr_w1")
+        || k.ends_with(".lokr_w1_a")
+        || k.ends_with(".lokr_w1_b")
+        || k.ends_with(".lokr_w2")
+        || k.ends_with(".lokr_w2_a")
+        || k.ends_with(".lokr_w2_b")
+        || k.ends_with(".diff")
+}
+
 fn unsupported(h: &Header) -> Result<()> {
-    if h.names()
-        .any(|k| k.contains(".lora_") || k.contains(".lora.") || k.starts_with("lora_"))
-    {
+    if h.names().any(is_lora_tensor_name) {
         return Err("LoRAファイルです。「LoRA」から追加してください。");
     }
     if has_key(h, "input_blocks.8.0.time_mixer.mix_factor")
@@ -1635,6 +1655,47 @@ fn unsupported(h: &Header) -> Result<()> {
         || has_key(h, "patch_embedder.weight")
     {
         return Err("動画生成モデルには対応していません。画像生成モデルを選んでください。");
+    }
+    Ok(())
+}
+
+fn flux2_variant(h: &Header) -> Option<&'static str> {
+    if is_flux2(h) {
+        match find_shape(h, "img_in.weight") {
+            Some([3072, 128]) => Some("4b"),
+            Some([4096, 128]) => Some("9b"),
+            _ => None,
+        }
+    } else if is_qwen3_4b(h) {
+        Some("4b")
+    } else if is_qwen3_8b(h) {
+        Some("9b")
+    } else {
+        None
+    }
+}
+
+fn check_pair(format_id: &str, headers: &[(&Part, Header)]) -> Result<()> {
+    if format_id == "flux2klein" {
+        let base = headers
+            .iter()
+            .find(|(p, _)| p.role == "base")
+            .map(|(_, h)| h);
+        let enc = headers
+            .iter()
+            .find(|(p, _)| p.role == "encoder")
+            .map(|(_, h)| h);
+        if let (Some(base), Some(enc)) = (base, enc) {
+            match find_shape(base, "img_in.weight") {
+                Some([3072, 128]) if !is_qwen3_4b(enc) => {
+                    return Err("FLUX.2 Klein 4B本体にはQwen3 4Bエンコーダが必要です。qwen_3_4b.safetensors を選んでください。");
+                }
+                Some([4096, 128]) if !is_qwen3_8b(enc) => {
+                    return Err("FLUX.2 Klein 9B本体にはQwen3 8Bエンコーダが必要です。qwen_3_8b.safetensors 等を選んでください。");
+                }
+                _ => {}
+            }
+        }
     }
     Ok(())
 }
@@ -1673,12 +1734,16 @@ pub fn probe(raw: &[u8], length: Option<u64>) -> Result<Value> {
             .iter()
             .map(|(f, p)| json!({"format": f.id, "role": p.role}))
             .collect();
-        Ok(json!({
+        let mut out = json!({
             "format": first_f.id,
             "role": first_p.role,
             "matches": matches,
             "size": h.size
-        }))
+        });
+        if let Some(variant) = flux2_variant(&h) {
+            out["variant"] = json!(variant);
+        }
+        Ok(out)
     } else {
         // Manual selection never bypasses validation or requires a full copy
         // merely to find out the file is incompatible.
@@ -1744,6 +1809,7 @@ pub fn accepts_lora(model: &Value) -> bool {
 pub fn check(dir: &Path, model: &Value) -> Result<()> {
     let f = format(id(model))?;
     let mut total = 0u64;
+    let mut headers = Vec::with_capacity(f.parts.len());
     for (p, path) in f.parts.iter().zip(paths(dir, model)?) {
         if !path.is_file() {
             return Err(p.missing);
@@ -1767,10 +1833,12 @@ pub fn check(dir: &Path, model: &Value) -> Result<()> {
         total = total
             .checked_add(h.size)
             .ok_or("モデルサイズが大きすぎます。")?;
+        headers.push((p, h));
     }
     if model["size"] != total {
         return Err("画像モデルの合計サイズが登録情報と一致しません。");
     }
+    check_pair(f.id, &headers)?;
     Ok(())
 }
 
@@ -1798,6 +1866,89 @@ pub fn register(model: &mut Value, a: &Value) -> Result<()> {
     if total != model["size"] || files.len() != f.parts.len() {
         return Err("ファイルの構成と合計サイズを確認してください。");
     }
+    Ok(())
+}
+
+fn has_ascii_word(haystack: &str, needle: &str) -> bool {
+    let bytes = haystack.as_bytes();
+    let mut start = 0;
+    while let Some(pos) = haystack[start..].find(needle) {
+        let abs = start + pos;
+        let end = abs + needle.len();
+        let left_ok = abs == 0 || !bytes[abs - 1].is_ascii_alphanumeric();
+        let right_ok = end == bytes.len() || !bytes[end].is_ascii_alphanumeric();
+        if left_ok && right_ok {
+            return true;
+        }
+        start = abs + 1;
+    }
+    false
+}
+
+fn has_step_hint(haystack: &str, digits: &str) -> bool {
+    for sep in ["", "-", "_", " "] {
+        for plural in ["", "s"] {
+            let needle = format!("{digits}{sep}step{plural}");
+            if has_ascii_word(haystack, &needle) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn recommended_params(f: &Format, model: &Value) -> (u32, f64) {
+    let mut parts = Vec::new();
+    for v in [
+        model["name"].as_str(),
+        model["fileName"].as_str(),
+        model["files"]["base"]["fileName"].as_str(),
+    ] {
+        if let Some(s) = v.filter(|s| !s.is_empty()) {
+            parts.push(s.to_ascii_lowercase());
+        }
+    }
+    let source = parts.join(" ");
+    if !source.is_empty() {
+        if has_ascii_word(&source, "schnell") || has_step_hint(&source, "4") {
+            return (4, 1.0);
+        }
+        if source.contains("z-image-turbo")
+            || source.contains("z_image_turbo")
+            || source.contains("z image turbo")
+            || source.contains("zimageturbo")
+            || has_step_hint(&source, "8")
+        {
+            return (8, 1.0);
+        }
+        if source.contains("turbo") {
+            return (4, 1.0);
+        }
+        if source.contains("lightning") || source.contains("lcm") || source.contains("hyper") {
+            return (6, 1.5);
+        }
+    }
+    (f.guide.steps, f.guide.cfg)
+}
+
+// Pre-populate per-model recommended steps/CFG when registering a format or
+// distilled variant whose defaults differ from SD 1.5's global 16 steps / CFG 7.
+pub fn seed_default_settings(model: &mut Value, base_settings: &Value) -> Result<()> {
+    if model["imageSettings"].is_object() {
+        return Ok(());
+    }
+    let f = format(id(model))?;
+    let (steps, cfg) = recommended_params(f, model);
+    if steps == 16 && (cfg - 7.0).abs() < f64::EPSILON && f.clip {
+        return Ok(());
+    }
+    let mut seeded = crate::picture::checked(base_settings)?;
+    seeded["steps"] = json!(steps);
+    seeded["cfg"] = json!(cfg);
+    if !f.clip {
+        seeded["clipSkip"] = json!(0);
+    }
+    model["imageSettings"] = seeded;
     Ok(())
 }
 

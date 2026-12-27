@@ -424,6 +424,7 @@ public final class Main extends Activity {
                 case "savePrompt":
                 case "deletePrompt":
                 case "storage":
+                case "componentStatus":
                 case "select":
                     break;
                 case "forget":
@@ -616,9 +617,16 @@ public final class Main extends Activity {
             } else {
                 if (uri == null || name == null || !name.toLowerCase(Locale.ROOT).endsWith(ext))
                     throw new Transfer.Problem(ext + " ファイルを選んでください。");
-                Transfer.checkSpace(filesDir.getUsableSpace(), size);
+                int pad = 0;
+                if (image && size > 0) {
+                    try (InputStream hin = app.getContentResolver().openInputStream(uri)) {
+                        pad = ImageHeader.pad(ImageHeader.read(hin, size).length);
+                    }
+                }
+                Transfer.checkSpace(filesDir.getUsableSpace(), size > 0 ? Math.addExact(size, pad) : size);
                 try (InputStream in = app.getContentResolver().openInputStream(uri)) {
-                    task.copy(in, stage, 0, size > 0 ? size : -1);
+                    if (image && size > 0) task.copySafetensors(in, stage, size, pad);
+                    else task.copy(in, stage, 0, size > 0 ? size : -1);
                 }
             }
             task.check();

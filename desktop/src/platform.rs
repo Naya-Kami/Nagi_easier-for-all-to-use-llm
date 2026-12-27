@@ -307,6 +307,17 @@ pub fn free_disk_space(dir: &Path) -> u64 {
         use std::ffi::CString;
         use std::os::unix::ffi::OsStrExt;
 
+        #[cfg(target_os = "macos")]
+        #[repr(C)]
+        struct StatVfs {
+            f_bsize: std::os::raw::c_ulong,
+            f_frsize: std::os::raw::c_ulong,
+            f_blocks: u32,
+            f_bfree: u32,
+            f_bavail: u32,
+            _rest: [u64; 16],
+        }
+        #[cfg(not(target_os = "macos"))]
         #[repr(C)]
         struct StatVfs {
             f_bsize: std::os::raw::c_ulong,
@@ -323,7 +334,7 @@ pub fn free_disk_space(dir: &Path) -> u64 {
             let mut st: StatVfs = unsafe { std::mem::zeroed() };
             if unsafe { statvfs(cpath.as_ptr(), &mut st) } == 0 {
                 let unit = if st.f_frsize > 0 { st.f_frsize } else { st.f_bsize } as u64;
-                return st.f_bavail.saturating_mul(unit);
+                return (st.f_bavail as u64).saturating_mul(unit);
             }
         }
         0
@@ -729,5 +740,19 @@ pub fn launch_app_window(url: &str, profile_dir: &Path) {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn free_disk_space_returns_sane_value() {
+        let dir = std::env::temp_dir();
+        let free = free_disk_space(&dir);
+        assert!(free > 0, "expected non-zero free disk space");
+        // Sanity upper bound (< 1 PiB) catches StatVfs field-offset corruption.
+        assert!(free < (1u64 << 50), "implausibly huge free_disk_space: {free}");
     }
 }

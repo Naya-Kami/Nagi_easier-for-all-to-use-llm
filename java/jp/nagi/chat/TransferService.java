@@ -15,6 +15,7 @@ public final class TransferService extends Service {
     private PowerManager.WakeLock wakeLock;
     private long lastNotify;
     private boolean started;
+    private volatile int latestStartId;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -23,9 +24,11 @@ public final class TransferService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        latestStartId = startId;
         String action = intent == null ? null : intent.getAction();
         if (ACTION_STOP.equals(action)) {
             BackgroundState.cancelTransfer();
+            if (!started) finishService();
             return START_NOT_STICKY;
         }
         String label = BackgroundState.transferLabel();
@@ -49,20 +52,21 @@ public final class TransferService extends Service {
                 this,
                 Notifications.ID_TRANSFER,
                 buildNotification(text, prog, max, total <= 0 || verifying, isDownload));
-        }, () -> finishService(startId));
+        }, this::finishService);
         if (!dispatched) {
-            finishService(startId);
+            finishService();
         }
         return START_NOT_STICKY;
     }
 
     @Override
     public void onTimeout(int startId, int fgsType) {
+        latestStartId = startId;
         BackgroundState.cancelTransfer();
         if (!BackgroundState.isUiVisible()) {
             Notifications.postDone(this, Notifications.ID_DONE_TRANSFER, "処理を一時停止しました。アプリを開いて再開できます。");
         }
-        finishService(startId);
+        finishService();
     }
 
     private PendingIntent stopIntent() {
@@ -75,12 +79,12 @@ public final class TransferService extends Service {
             this, text, progress, max, indeterminate, stopIntent(), download ? "一時停止" : "中止");
     }
 
-    private void finishService(int startId) {
+    private void finishService() {
         Notifications.releaseWakeLock(wakeLock);
         wakeLock = null;
         Notifications.stopForegroundCompat(this);
         started = false;
-        stopSelf(startId);
+        stopSelf(latestStartId);
     }
 
     @Override

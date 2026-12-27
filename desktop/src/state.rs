@@ -23,6 +23,7 @@ struct ImageSelection {
     token: String,
     name: String,
     matches: HashSet<String>,
+    variant: String,
     issues: Value,
     size: u64,
     pad: u64,
@@ -447,21 +448,23 @@ impl AppState {
                 let size = probe["size"].as_u64().unwrap_or(real_len);
                 let token = platform::uuid_v4();
                 let free = platform::free_disk_space(&self.data_dir);
+                let pad = inspect::safetensors_pad(header.len() as u64);
                 let item = json!({
                     "file": name,
                     "size": size,
+                    "pad": pad,
                     "free": free,
                     "reserve": download::RESERVE,
                     "probe": probe.clone(),
                     "token": token,
                     "componentId": cid,
                 });
-                let pad = inspect::safetensors_pad(header.len() as u64);
                 let sel = ImageSelection {
                     path,
                     token,
                     name,
                     matches,
+                    variant: probe["variant"].as_str().unwrap_or("").to_string(),
                     issues: probe["issues"].clone(),
                     size,
                     pad,
@@ -532,15 +535,17 @@ impl AppState {
                         }
                     }
                     let token = platform::uuid_v4();
+                    let pad = inspect::safetensors_pad(header.len() as u64);
                     item["size"] = json!(probe["size"].as_u64().unwrap_or(size));
+                    item["pad"] = json!(pad);
                     item["probe"] = probe.clone();
                     item["token"] = json!(token);
-                    let pad = inspect::safetensors_pad(header.len() as u64);
                     let sel = ImageSelection {
                         path,
                         token,
                         name,
                         matches,
+                        variant: probe["variant"].as_str().unwrap_or("").to_string(),
                         issues: probe["issues"].clone(),
                         size: item["size"].as_u64().unwrap_or(size),
                         pad,
@@ -822,8 +827,18 @@ impl AppState {
                     return Err(format!("{ext} ファイルを選んでください。"));
                 }
                 let free = platform::free_disk_space(&self.data_dir);
-                download::check_space(free, pick.size)?;
-                self.copy_with_progress(&pick.path, &stage, 0, pick.size, Some(pick.size))?;
+                if image {
+                    let (header, len) = inspect::read_safetensors_header(&pick.path)?;
+                    let pad = inspect::safetensors_pad(header.len() as u64);
+                    let aligned = len
+                        .checked_add(pad)
+                        .ok_or_else(|| "ファイルサイズが大きすぎます。".to_string())?;
+                    download::check_space(free, aligned)?;
+                    self.copy_safetensors_aligned(&pick.path, &stage, 0, aligned, len, pad)?;
+                } else {
+                    download::check_space(free, pick.size)?;
+                    self.copy_with_progress(&pick.path, &stage, 0, pick.size, Some(pick.size))?;
+                }
                 file_name = pick.name;
             }
 
@@ -951,6 +966,21 @@ impl AppState {
                 size: aligned_size,
                 is_component: item.is_component,
             });
+        }
+        if kind == "flux2klein" {
+            if let (Some(base), Some(enc)) = (slots_guard.get("base"), slots_guard.get("encoder")) {
+                if !base.variant.is_empty()
+                    && !enc.variant.is_empty()
+                    && base.variant != enc.variant
+                {
+                    return Err(if base.variant == "9b" {
+                        "FLUX.2 Klein 9B本体にはQwen3 8Bエンコーダが必要です。qwen_3_8b.safetensors 等を選んでください。"
+                    } else {
+                        "FLUX.2 Klein 4B本体にはQwen3 4Bエンコーダが必要です。qwen_3_4b.safetensors を選んでください。"
+                    }
+                    .to_string());
+                }
+            }
         }
         drop(slots_guard);
 

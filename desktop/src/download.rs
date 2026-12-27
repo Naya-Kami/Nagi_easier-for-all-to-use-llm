@@ -186,6 +186,7 @@ where
         platform::no_window(&mut cmd);
         cmd.args([
             "-sS",
+            "--fail",
             "--proto",
             "=https",
             "--proto-redir",
@@ -258,21 +259,11 @@ where
                 discard(part)?;
                 return Err("配布先を確認できませんでした。".to_string());
             }
-            if !output.status.success() {
-                if output.status.code() == Some(33) || code == 416 {
-                    return Err(
-                        "配布元が再開に対応できません。一時データを削除すると最初から取得できます。"
-                            .to_string(),
-                    );
+            if let Err(msg) = check_transfer_response(output.status.success(), output.status.code(), code, offset) {
+                if offset == 0 && code > 0 && code != 200 {
+                    let _ = discard(part);
                 }
-                if code >= 400 {
-                    return Err(format!(
-                        "配布元に接続できませんでした（HTTP {code}）。時間をおいて再試行してください。"
-                    ));
-                }
-                return Err(
-                    "通信が中断されました。接続を確認して再試行してください。".to_string(),
-                );
+                return Err(msg);
             }
         }
     }
@@ -414,6 +405,32 @@ impl Sha256 {
     }
 }
 
+fn check_transfer_response(
+    success: bool,
+    exit_code: Option<i32>,
+    http_code: u16,
+    offset: u64,
+) -> Result<(), String> {
+    if exit_code == Some(33) || http_code == 416 || (offset > 0 && http_code == 200) {
+        return Err(
+            "配布元が再開に対応できません。一時データを削除すると最初から取得できます。"
+                .to_string(),
+        );
+    }
+    if http_code >= 400 {
+        return Err(format!(
+            "配布元に接続できませんでした（HTTP {http_code}）。時間をおいて再試行してください。"
+        ));
+    }
+    let expected_http = if offset > 0 { 206 } else { 200 };
+    if !success || http_code != expected_http {
+        return Err(
+            "通信が中断されました。接続を確認して再試行してください。".to_string(),
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -447,5 +464,23 @@ mod tests {
         assert!(!is_allowed_https_url("http://huggingface.co/foo"));
         assert!(!is_allowed_https_url("https://evilhuggingface.co/foo"));
         assert!(!is_allowed_https_url("https://user@huggingface.co/foo"));
+    }
+
+    #[test]
+    fn transfer_response_rejects_http_errors_and_bad_resume() {
+        assert!(check_transfer_response(true, Some(0), 200, 0).is_ok());
+        assert!(check_transfer_response(true, Some(0), 206, 1024).is_ok());
+        // Even if curl exited 0 without --fail, HTTP 4xx/5xx must be rejected.
+        let e404 = check_transfer_response(true, Some(0), 404, 0).unwrap_err();
+        assert!(e404.contains("HTTP 404"), "{e404}");
+        let e503 = check_transfer_response(false, Some(22), 503, 1024).unwrap_err();
+        assert!(e503.contains("HTTP 503"), "{e503}");
+        // Server ignoring Range on resume (200 or 416 or curl exit 33) must error.
+        assert!(check_transfer_response(true, Some(0), 200, 1024).unwrap_err().contains("再開"));
+        assert!(check_transfer_response(false, Some(22), 416, 1024).unwrap_err().contains("再開"));
+        assert!(check_transfer_response(false, Some(33), 200, 1024).unwrap_err().contains("再開"));
+        // Unexpected 3xx or truncated exit 18 must fail.
+        assert!(check_transfer_response(true, Some(0), 302, 0).is_err());
+        assert!(check_transfer_response(false, Some(18), 200, 0).is_err());
     }
 }

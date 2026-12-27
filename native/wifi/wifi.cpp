@@ -613,6 +613,7 @@ struct Operation {
     float* y;
     uint64_t values;
     bool lowRam = false;
+    bool fileBacked = false;
     uint32_t pitch() const { return request[3]; }
     const uint8_t* at(uint32_t row) const { return weights+row*stride; }
 };
@@ -777,7 +778,7 @@ struct Peer {
             slice.slot = r[0];
             slots.set(r[0]);
             assigned += bytes;
-            if (op.lowRam) {
+            if (op.lowRam && op.fileBacked) {
                 discard(op.at(slice.first), bytes);
                 slice.discarded = true;
             }
@@ -1012,7 +1013,7 @@ struct Client {
             const auto size = (op.pitch()-gpuStart)*op.stride;
             try {
                 plan.local.gpu->write(op.at(gpuStart), 0, size);
-                discard(op.at(gpuStart), size);
+                if (op.fileBacked) discard(op.at(gpuStart), size);
             } catch (...) { plan.local.gpu.reset(); }
         }
     }
@@ -1115,6 +1116,38 @@ struct Client {
         return true;
     }
 
+    struct MappedWeight {
+        uint32_t id;
+        uintptr_t ptr;
+        bool fileBacked;
+    };
+
+    // Identify an immutable mmap-backed weight matrix, including a one-step
+    // type cast (ggml_cast, e.g. FP8 -> BF16 in stable-diffusion.cpp) from an
+    // immutable mapped weight of the same 2D shape. Keying placement by the
+    // source mapping keeps cache slots stable across reused compute buffers,
+    // while fileBacked stays false for cast buffers so discard() never zeroes
+    // anonymous compute memory.
+    std::optional<MappedWeight> mappedWeight(const ggml_tensor* a) const {
+        auto lookup = [&](const ggml_tensor* t, size_t size, bool fileBacked) -> std::optional<MappedWeight> {
+            const auto ptr = reinterpret_cast<uintptr_t>(t->data);
+            auto it = mappings.upper_bound(ptr);
+            if (it == mappings.begin()) return std::nullopt;
+            --it;
+            if (ptr >= it->second.end || size > it->second.end - ptr) return std::nullopt;
+            return MappedWeight{it->second.id, ptr, fileBacked};
+        };
+        if (auto found = lookup(a, ggml_nbytes(a), true)) return found;
+        if (a->op == GGML_OP_CPY && a->src[0] && a->src[1] == a && !a->src[2] && !a->src[3]) {
+            const auto* src = a->src[0];
+            if (ggml_is_matrix(src) && ggml_is_contiguous(src) &&
+                src->ne[0] == a->ne[0] && src->ne[1] == a->ne[1]) {
+                return lookup(src, ggml_nbytes(src), false);
+            }
+        }
+        return std::nullopt;
+    }
+
     bool compute(ggml_tensor* dst, unsigned threads) {
         auto a = dst->src[0], b = dst->src[1];
         // The wire operation is a plain product. Preserve explicit precision
@@ -1140,21 +1173,18 @@ struct Client {
         if (bytes < 256ull*1024 || bytes != ggml_nbytes(a) ||
             uint64_t(std::max(r[2], r[3]))*cols > SIZE_MAX/sizeof(float)) return false;
         std::lock_guard<std::mutex> lock(mutex);
-        const auto ptr = reinterpret_cast<uintptr_t>(a->data);
-        auto it = mappings.upper_bound(ptr);
-        if (it == mappings.begin()) return false;
-        --it;
-        if (ptr >= it->second.end || bytes > it->second.end-ptr) return false;
+        const auto mapped = mappedWeight(a);
+        if (!mapped) return false;
         r[4] = cols;
-        r[5] = it->second.id;
+        r[5] = mapped->id;
         ensureConnected(threads);
         device->refresh();
 
         const bool lowRam = device->low || device->ram < (1024ull << 20);
         Operation op{r, ggml_row_size(a->type, r[2]), static_cast<const uint8_t*>(a->data),
                      static_cast<const float*>(b->data), static_cast<float*>(dst->data),
-                     batchValues(device->ram), lowRam};
-        Identity id{r[5], ptr, r[1], r[2], r[3]};
+                     batchValues(device->ram), lowRam, mapped->fileBacked};
+        Identity id{mapped->id, mapped->ptr, r[1], r[2], r[3]};
         auto found = placed.find(id);
         if (found == placed.end()) {
             Plan plan;
@@ -1211,14 +1241,18 @@ extern "C" void nagi_wifi_trim(const void* owner, void* ptr, size_t size) {
     std::lock_guard<std::mutex> lock(c.mutex);
     auto it = c.mappings.upper_bound(first);
     if (it != c.mappings.begin()) --it;
-    uint32_t id = 0;
+    std::vector<uint32_t> released;
+    auto mark = [&](uint32_t id) {
+        if (id && std::find(released.begin(), released.end(), id) == released.end())
+            released.push_back(id);
+    };
     while (it != c.mappings.end() && it->first < last) {
         auto range = it->second;
         if (range.owner != owner || range.end <= first) {
             ++it;
             continue;
         }
-        id = range.id;
+        mark(range.id);
         if (it->first < first) {
             it->second.end = first;
             ++it;
@@ -1229,20 +1263,22 @@ extern "C" void nagi_wifi_trim(const void* owner, void* ptr, size_t size) {
             break;
         }
     }
-    if (id) c.release(id);
+    for (uint32_t id : released) c.release(id);
 }
 extern "C" void nagi_wifi_unmap(const void* owner) {
     if (!nagi_wifi_enabled()) return;
     auto& c = wifi::client();
     std::lock_guard<std::mutex> lock(c.mutex);
-    uint32_t id = 0;
+    std::vector<uint32_t> released;
     for (auto it = c.mappings.begin(); it != c.mappings.end();) {
         if (it->second.owner == owner) {
-            id = it->second.id;
+            const uint32_t id = it->second.id;
+            if (id && std::find(released.begin(), released.end(), id) == released.end())
+                released.push_back(id);
             it = c.mappings.erase(it);
         } else ++it;
     }
-    if (id) c.release(id);
+    for (uint32_t id : released) c.release(id);
 }
 extern "C" bool nagi_wifi_compute(ggml_tensor* dst, unsigned threads) {
     try { return wifi::client().compute(dst, threads); }

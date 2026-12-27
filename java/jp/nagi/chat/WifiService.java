@@ -54,12 +54,6 @@ public final class WifiService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (!Wifi.sharing) {
-            releaseLocks();
-            Notifications.stopForegroundCompat(this);
-            stopSelf(startId);
-            return START_NOT_STICKY;
-        }
         String text = intent == null ? null : intent.getStringExtra("status");
         if (text == null || text.isEmpty()) {
             text = "Wi-Fi分散のリソースを提供中";
@@ -68,6 +62,12 @@ public final class WifiService extends Service {
         Notification n = Notifications.ongoing(this, text, 0, 0, false, stop, "停止");
         Notifications.startForegroundCompat(
             this, Notifications.ID_WIFI, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        if (!Wifi.sharing) {
+            releaseLocks();
+            Notifications.stopForegroundCompat(this);
+            stopSelf(startId);
+            return START_NOT_STICKY;
+        }
         if (wakeLock == null || !wakeLock.isHeld()) {
             wakeLock = Notifications.acquireWakeLock(this, "Nagi:WifiProvider");
         }

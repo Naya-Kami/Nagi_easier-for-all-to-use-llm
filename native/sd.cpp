@@ -7,6 +7,7 @@ using namespace std;
 bool nagiStartEmulatorGemm();
 #endif
 static string utf8(JNIEnv* env, jbyteArray input) {
+    if (!input) return {};
     string out(env->GetArrayLength(input), 0);
     if (!out.empty()) env->GetByteArrayRegion(input, 0, out.size(), (jbyte*)out.data());
     return out;

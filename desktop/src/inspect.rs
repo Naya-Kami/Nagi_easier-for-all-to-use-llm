@@ -367,21 +367,65 @@ pub fn inspect_model_file(path: &Path, image: bool, lora: bool) -> Result<bool, 
     if max_end != size - (header.len() as u64) - 8 {
         return Err("画像モデルのファイルが不完全です。".to_string());
     }
-    let a = text.contains(".lora_down.weight\"")
-        || text.contains(".lora_a.weight\"")
-        || text.contains(".lora.down.weight\"")
-        || text.contains(".lora_linear_layer.down.weight\"");
-    let b = text.contains(".lora_up.weight\"")
-        || text.contains(".lora_b.weight\"")
-        || text.contains(".lora.up.weight\"")
-        || text.contains(".lora_linear_layer.up.weight\"");
-    if a != b {
+    let (mut a, mut b) = (false, false);
+    let (mut hada_a, mut hada_b) = (false, false);
+    let (mut lokr1, mut lokr1a, mut lokr1b) = (false, false, false);
+    let (mut lokr2, mut lokr2a, mut lokr2b) = (false, false, false);
+    let mut diff = false;
+    for k in obj.keys() {
+        if k == "__metadata__" {
+            continue;
+        }
+        let kl = k.to_ascii_lowercase();
+        if kl.ends_with(".lora_down.weight")
+            || kl.ends_with(".lora_a.weight")
+            || kl.ends_with(".lora_a.default.weight")
+            || kl.ends_with(".lora_a")
+            || kl.ends_with(".lora.down.weight")
+            || kl.ends_with("_lora.down.weight")
+            || kl.ends_with(".lora_linear_layer.down.weight")
+        {
+            a = true;
+        } else if kl.ends_with(".lora_up.weight")
+            || kl.ends_with(".lora_b.weight")
+            || kl.ends_with(".lora_b.default.weight")
+            || kl.ends_with(".lora_b")
+            || kl.ends_with(".lora.up.weight")
+            || kl.ends_with("_lora.up.weight")
+            || kl.ends_with(".lora_linear_layer.up.weight")
+        {
+            b = true;
+        } else if kl.ends_with(".hada_w1_a") || kl.ends_with(".hada_w2_a") {
+            hada_a = true;
+        } else if kl.ends_with(".hada_w1_b") || kl.ends_with(".hada_w2_b") {
+            hada_b = true;
+        } else if kl.ends_with(".lokr_w1") {
+            lokr1 = true;
+        } else if kl.ends_with(".lokr_w1_a") {
+            lokr1a = true;
+        } else if kl.ends_with(".lokr_w1_b") {
+            lokr1b = true;
+        } else if kl.ends_with(".lokr_w2") {
+            lokr2 = true;
+        } else if kl.ends_with(".lokr_w2_a") {
+            lokr2a = true;
+        } else if kl.ends_with(".lokr_w2_b") {
+            lokr2b = true;
+        } else if kl.ends_with(".diff") {
+            diff = true;
+        }
+    }
+    let has_lokr1 = lokr1 || (lokr1a && lokr1b);
+    let has_lokr2 = lokr2 || (lokr2a && lokr2b);
+    if a != b || hada_a != hada_b || lokr1a != lokr1b || lokr2a != lokr2b || has_lokr1 != has_lokr2
+    {
         return Err("LoRAの重みが不足しています。".to_string());
     }
-    if a && !lora {
+    let is_lora = a || hada_a || has_lokr1 || diff;
+    if is_lora && !lora {
         return Err("LoRAファイルです。「LoRA」から追加してください。".to_string());
     }
-    if !a && lora {
+    if !is_lora && lora {
         return Err("画像用LoRAの .safetensors を選んでください。".to_string());
     }
     if !lora
@@ -455,28 +499,50 @@ mod tests {
     fn gguf_validation_and_lora_checks() {
         let p = tmp_path("qwen4b.gguf");
         fs::write(&p, make_gguf("qwen35", None, None, Some("4B"))).unwrap();
-        assert_eq!(inspect_model_file(&p, false, false).unwrap(), true);
+        assert!(inspect_model_file(&p, false, false).unwrap());
         assert!(inspect_model_file(&p, false, true).is_err());
 
         fs::write(&p, make_gguf("qwen35", Some("adapter"), Some("lora"), None)).unwrap();
         assert!(inspect_model_file(&p, false, false).is_err());
-        assert_eq!(inspect_model_file(&p, false, true).unwrap(), false);
+        assert!(!inspect_model_file(&p, false, true).unwrap());
 
         fs::write(&p, make_gguf("clip", Some("projector"), None, None)).unwrap();
         assert!(inspect_model_file(&p, false, false).is_err());
         let _ = fs::remove_file(p);
     }
 
+    fn write_safetensors(path: &Path, hdr: &[u8], body_len: usize) {
+        let mut f = File::create(path).unwrap();
+        f.write_all(&(hdr.len() as u64).to_le_bytes()).unwrap();
+        f.write_all(hdr).unwrap();
+        f.write_all(&vec![0u8; body_len]).unwrap();
+    }
+
     #[test]
     fn safetensors_lora_validation() {
         let p = tmp_path("lora.safetensors");
-        let hdr = br#"{"lora_unet.lora_down.weight":{"dtype":"F16","shape":[4,4],"data_offsets":[0,32]},"lora_unet.lora_up.weight":{"dtype":"F16","shape":[4,4],"data_offsets":[32,64]}}"#;
-        let mut f = File::create(&p).unwrap();
-        f.write_all(&(hdr.len() as u64).to_le_bytes()).unwrap();
-        f.write_all(hdr).unwrap();
-        f.write_all(&[0u8; 64]).unwrap();
-        assert_eq!(inspect_model_file(&p, true, true).unwrap(), false);
-        assert!(inspect_model_file(&p, true, false).is_err());
+        for hdr in [
+            br#"{"lora_unet.lora_down.weight":{"dtype":"F16","shape":[4,4],"data_offsets":[0,32]},"lora_unet.lora_up.weight":{"dtype":"F16","shape":[4,4],"data_offsets":[32,64]}}"#.as_slice(),
+            br#"{"transformer.blocks.0.attn.to_q.lora_A.default.weight":{"dtype":"F16","shape":[4,4],"data_offsets":[0,32]},"transformer.blocks.0.attn.to_q.lora_B.default.weight":{"dtype":"F16","shape":[4,4],"data_offsets":[32,64]}}"#.as_slice(),
+            br#"{"transformer.blocks.0.attn.to_q.lora_A":{"dtype":"F16","shape":[4,4],"data_offsets":[0,32]},"transformer.blocks.0.attn.to_q.lora_B":{"dtype":"F16","shape":[4,4],"data_offsets":[32,64]}}"#.as_slice(),
+            br#"{"unet.down_blocks.0.to_q_lora.down.weight":{"dtype":"F16","shape":[4,4],"data_offsets":[0,32]},"unet.down_blocks.0.to_q_lora.up.weight":{"dtype":"F16","shape":[4,4],"data_offsets":[32,64]}}"#.as_slice(),
+            br#"{"lora_unet.hada_w1_a":{"dtype":"F16","shape":[4,4],"data_offsets":[0,32]},"lora_unet.hada_w1_b":{"dtype":"F16","shape":[4,4],"data_offsets":[32,64]}}"#.as_slice(),
+            br#"{"lora_unet.lokr_w1":{"dtype":"F16","shape":[4,4],"data_offsets":[0,32]},"lora_unet.lokr_w2":{"dtype":"F16","shape":[4,4],"data_offsets":[32,64]}}"#.as_slice(),
+            br#"{"lora_unet.diff":{"dtype":"F16","shape":[4,4],"data_offsets":[0,64]}}"#.as_slice(),
+        ] {
+            write_safetensors(&p, hdr, 64);
+            assert!(!inspect_model_file(&p, true, true).unwrap());
+            assert!(inspect_model_file(&p, true, false).is_err());
+        }
+        // Missing matching pair must fail.
+        for bad in [
+            br#"{"transformer.blocks.0.lora_A.default.weight":{"dtype":"F16","shape":[4,4],"data_offsets":[0,32]}}"#.as_slice(),
+            br#"{"lora_unet.hada_w1_a":{"dtype":"F16","shape":[4,4],"data_offsets":[0,32]}}"#.as_slice(),
+            br#"{"lora_unet.lokr_w1":{"dtype":"F16","shape":[4,4],"data_offsets":[0,32]}}"#.as_slice(),
+        ] {
+            write_safetensors(&p, bad, 32);
+            assert!(inspect_model_file(&p, true, true).is_err());
+        }
         let _ = fs::remove_file(p);
     }
 }

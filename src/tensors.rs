@@ -38,7 +38,7 @@ impl<'de> Visitor<'de> for TensorMap {
                 if metadata {
                     return Err(M::Error::duplicate_field("__metadata__"));
                 }
-                map.next_value::<HashMap<String, String>>()?;
+                map.next_value::<HashMap<String, serde_json::Value>>()?;
                 metadata = true;
                 continue;
             }

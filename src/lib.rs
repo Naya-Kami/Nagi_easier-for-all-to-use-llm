@@ -337,6 +337,7 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
             }
             if model["type"] == "image" {
                 image_formats::register(&mut model, a)?;
+                image_formats::seed_default_settings(&mut model, &st["imageSettings"])?;
             }
             if a["preferred"] == true {
                 edit(st, "models").insert(0, model);

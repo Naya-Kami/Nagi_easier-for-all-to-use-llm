@@ -109,7 +109,7 @@ public:
         const auto dot = traits->vec_dot;
         const auto format = traits->vec_dot_type;
         const auto convert = ggml_get_type_traits_cpu(format)->from_float;
-        if (!dot || !convert) return false;
+        if (!dot || (format != GGML_TYPE_F32 && !convert)) return false;
         const auto rowBytes = ggml_row_size(type, k);
         const auto inputBytes = ggml_row_size(format, k);
         size_t cols = std::min(n, std::max<size_t>(1, nagiMiB/inputBytes));

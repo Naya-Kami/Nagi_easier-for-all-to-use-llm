@@ -367,6 +367,10 @@ fn extended_fixture(which: &str) -> (Vec<u8>, u64) {
                 &[512, 16, 3, 3],
             );
             push(
+                "first_stage_model.encoder.conv_in.weight".into(),
+                &[128, 3, 3, 3],
+            );
+            push(
                 "first_stage_model.decoder.conv_out.weight".into(),
                 &[3, 128, 3, 3],
             );
@@ -484,6 +488,7 @@ fn extended_fixture(which: &str) -> (Vec<u8>, u64) {
         "flux2_vae" => {
             push("decoder.conv_in.weight".into(), &[512, 32, 3, 3]);
             push("decoder.conv_out.weight".into(), &[3, 128, 3, 3]);
+            push("encoder.conv_in.weight".into(), &[128, 3, 3, 3]);
             push("post_quant_conv.weight".into(), &[32, 32, 1, 1]);
             100
         }
@@ -1175,5 +1180,226 @@ fn sgm_sd2_and_compact_flux2_klein_4b_are_accepted() {
     let kprobed = image_formats::probe(&kraw, Some(ksize)).unwrap();
     assert_eq!(kprobed["format"], "flux2klein");
     assert_eq!(kprobed["role"], "base");
+    assert_eq!(kprobed["variant"], "4b");
 }
 
+#[test]
+fn flux2_klein_pair_matching_clip_g_vae_lora_and_seeded_defaults() {
+    // 1. FLUX.2 Klein 4B/9B variant tagging & cross-part validation.
+    let make_flux2_9b = || {
+        let mut e: Vec<(String, Vec<u64>, &str)> = vec![
+            (
+                "double_stream_modulation_img.lin.weight".into(),
+                vec![24576, 4096],
+                "F16",
+            ),
+            ("img_in.weight".into(), vec![4096, 128], "F16"),
+            ("txt_in.weight".into(), vec![4096, 12288], "F16"),
+            ("final_layer.linear.weight".into(), vec![128, 4096], "F16"),
+        ];
+        for i in 0..8 {
+            e.push((
+                format!("double_blocks.{i}.img_attn.qkv.weight"),
+                vec![12288, 4096],
+                "F16",
+            ));
+        }
+        for i in 0..24 {
+            e.push((
+                format!("single_blocks.{i}.linear1.weight"),
+                vec![20480, 4096],
+                "F16",
+            ));
+        }
+        build_header(&e, 150)
+    };
+    let (k9_raw, k9_size) = make_flux2_9b();
+    let k9_probe = image_formats::probe(&k9_raw, Some(k9_size)).unwrap();
+    assert_eq!(k9_probe["format"], "flux2klein");
+    assert_eq!(k9_probe["variant"], "9b");
+    let (q4_raw, q4_size) = extended_fixture("qwen3_4b");
+    assert_eq!(
+        image_formats::probe(&q4_raw, Some(q4_size)).unwrap()["variant"],
+        "4b"
+    );
+    let (q8_raw, q8_size) = extended_fixture("qwen3_8b");
+    assert_eq!(
+        image_formats::probe(&q8_raw, Some(q8_size)).unwrap()["variant"],
+        "9b"
+    );
+
+    // Component catalog advertises 4b/9b variants on Qwen3 presets.
+    let comps = image_formats::component_catalog();
+    let comp_variant = |cid: &str| {
+        comps
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == cid)
+            .and_then(|c| c.get("variant"))
+            .and_then(|v| v.as_str())
+    };
+    assert_eq!(comp_variant("qwen3_4b"), Some("4b"));
+    assert_eq!(comp_variant("qwen3_8b_fp8"), Some("9b"));
+    assert_eq!(comp_variant("flux2_vae"), None);
+
+    let dir = temp("flux2pair");
+    let write_raw = |path: &Path, raw: &[u8], size: u64| {
+        let mut f = File::create(path).unwrap();
+        f.write_all(&(raw.len() as u64).to_le_bytes()).unwrap();
+        f.write_all(raw).unwrap();
+        f.set_len(size).unwrap();
+        size
+    };
+    let register_flux2 = |mid: &str, name: &str, base_raw: &[u8], base_size: u64, enc_kind: &str| {
+        let b_n = write_raw(&dir.0.join(format!("{mid}.model")), base_raw, base_size);
+        let e_n = fake_ext(&dir.0.join(format!("{mid}.model.encoder")), enc_kind);
+        let v_n = fake_ext(&dir.0.join(format!("{mid}.model.vae")), "flux2_vae");
+        execute(
+            &dir.0,
+            json!({
+                "op": "register",
+                "id": mid,
+                "type": "image",
+                "name": name,
+                "imageFormat": "flux2klein",
+                "fileName": format!("{name}.safetensors"),
+                "files": {
+                    "base": {"fileName": format!("{name}.safetensors"), "size": b_n},
+                    "encoder": {"fileName": format!("{enc_kind}.safetensors"), "size": e_n},
+                    "vae": {"fileName": "flux2-vae.safetensors", "size": v_n},
+                },
+                "size": b_n + e_n + v_n,
+                "verifyFiles": true,
+                "lite": true,
+            }),
+        )
+    };
+    let (k4_raw, k4_size) = extended_fixture("flux2klein");
+    // Mismatched pairs must fail validation.
+    let err_4b_8b = register_flux2(
+        "37764a75-c32a-49c0-8cb3-b87abc25e911",
+        "klein-4b-bad",
+        &k4_raw,
+        k4_size,
+        "qwen3_8b",
+    )
+    .unwrap_err();
+    assert!(err_4b_8b.contains("4B"), "{err_4b_8b}");
+    let err_9b_4b = register_flux2(
+        "37764a75-c32a-49c0-8cb3-b87abc25e912",
+        "klein-9b-bad",
+        &k9_raw,
+        k9_size,
+        "qwen3_4b",
+    )
+    .unwrap_err();
+    assert!(err_9b_4b.contains("9B"), "{err_9b_4b}");
+
+    // Matching 4B + 4B and 9B + 8B succeed and seed recommended 4 steps / CFG 1.0 / clipSkip 0.
+    let ok_4b = register_flux2(
+        "37764a75-c32a-49c0-8cb3-b87abc25e913",
+        "flux-2-klein-4b",
+        &k4_raw,
+        k4_size,
+        "qwen3_4b",
+    )
+    .unwrap();
+    let m4 = ok_4b["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == "37764a75-c32a-49c0-8cb3-b87abc25e913")
+        .unwrap();
+    assert_eq!(m4["imageSettings"]["steps"], 4);
+    assert_eq!(m4["imageSettings"]["cfg"], 1.0);
+    assert_eq!(m4["imageSettings"]["clipSkip"], 0);
+
+    register_flux2(
+        "37764a75-c32a-49c0-8cb3-b87abc25e914",
+        "flux-2-klein-9b",
+        &k9_raw,
+        k9_size,
+        "qwen3_8b",
+    )
+    .unwrap();
+
+    // 2. OpenCLIP-format clip_g and OpenCLIP SD3 AIO must be rejected.
+    let mut open_clip_g: Vec<(String, Vec<u64>, &str)> = vec![(
+        "model.token_embedding.weight".into(),
+        vec![49408, 1280],
+        "F16",
+    )];
+    for i in 0..32 {
+        open_clip_g.push((
+            format!("model.transformer.resblocks.{i}.ln_1.weight"),
+            vec![1280],
+            "F16",
+        ));
+    }
+    let (ocg_raw, ocg_size) = build_header(&open_clip_g, 300);
+    assert!(image_formats::probe(&ocg_raw, Some(ocg_size)).is_err());
+
+    // 3. 31-layer pruned clip_g (missing layer 31) must be rejected.
+    let mut short_clip_g: Vec<(String, Vec<u64>, &str)> = vec![(
+        "text_model.embeddings.token_embedding.weight".into(),
+        vec![49408, 1280],
+        "F16",
+    )];
+    for i in 0..31 {
+        short_clip_g.push((
+            format!("text_model.encoder.layers.{i}.layer_norm1.weight"),
+            vec![1280],
+            "F16",
+        ));
+    }
+    let (scg_raw, scg_size) = build_header(&short_clip_g, 300);
+    assert!(image_formats::probe(&scg_raw, Some(scg_size)).is_err());
+
+    // 4. Decode-only FLUX.2 VAE (missing encoder.conv_in.weight) must be rejected.
+    let (dec_only_raw, dec_only_size) = build_header(
+        &[
+            ("decoder.conv_in.weight".into(), vec![512, 32, 3, 3], "F16"),
+            ("decoder.conv_out.weight".into(), vec![3, 128, 3, 3], "F16"),
+            ("post_quant_conv.weight".into(), vec![32, 32, 1, 1], "F16"),
+        ],
+        100,
+    );
+    assert!(image_formats::probe(&dec_only_raw, Some(dec_only_size)).is_err());
+
+    // 5. Expanded LoRA naming formats must be rejected as LoRA in image model probe.
+    for key in [
+        "unet.down_blocks.0.to_q_lora.down.weight",
+        "lora_unet.hada_w1_a",
+        "lora_unet.lokr_w1",
+        "lora_unet.diff",
+    ] {
+        let (lraw, lsize) = build_header(&[(key.into(), vec![4, 4], "F16")], 0);
+        let err = image_formats::probe(&lraw, Some(lsize)).unwrap_err();
+        assert!(err.contains("LoRA"), "{key}: {err}");
+    }
+}
+
+#[test]
+fn safetensors_metadata_tolerates_non_string_values() {
+    let (base_raw, base_size) = extended_fixture("flux_vae");
+    let data_bytes = base_size - 8 - base_raw.len() as u64;
+    let mut parsed: Value = serde_json::from_slice(&base_raw).unwrap();
+    parsed["__metadata__"] = json!({
+        "format": "pt",
+        "version": 2,
+        "quant": null,
+        "flags": {"fp8": true}
+    });
+    let raw = serde_json::to_vec(&parsed).unwrap();
+    let total = 8 + raw.len() as u64 + data_bytes;
+    let res = image_formats::probe(&raw, Some(total))
+        .expect("non-string __metadata__ values should parse");
+    assert_eq!(res["role"], "vae");
+
+    // Non-object __metadata__ and duplicate __metadata__ must still be rejected.
+    let bad_type = br#"{"__metadata__":"invalid","model.diffusion_model.input_blocks.0.0.weight":{"dtype":"F16","shape":[320,4,3,3],"data_offsets":[0,23040]}}"#;
+    assert!(image_formats::probe(bad_type, Some(8 + bad_type.len() as u64 + 23040)).is_err());
+    let dup = br#"{"__metadata__":{"x":"1"},"__metadata__":{"y":"2"},"model.diffusion_model.input_blocks.0.0.weight":{"dtype":"F16","shape":[320,4,3,3],"data_offsets":[0,23040]}}"#;
+    assert!(image_formats::probe(dup, Some(8 + dup.len() as u64 + 23040)).is_err());
+}

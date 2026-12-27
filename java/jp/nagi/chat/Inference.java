@@ -166,6 +166,8 @@ public final class Inference extends Service {
 
     @Override
     public void onDestroy() {
+        Notifications.releaseWifiLock(wifiLock);
+        wifiLock = null;
         Notifications.releaseWakeLock(wakeLock);
         wakeLock = null;
         super.onDestroy();

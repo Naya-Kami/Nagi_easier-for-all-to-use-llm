@@ -5,4 +5,4 @@ ebc4c058e54d240363e790a84867e69e2b8c7639df643d1bf4a57e9c8f7266d8  linux/Nagi-2.0
 ab9b21f0f05a94dfcd0404dc62b7cf51c8efa8de10b8bf56afae7dbb857a468a  macos/Nagi-2.0.3-macos-source.tar.gz
 9bd4799c86d45bfed326a85cd73dff5ee00681ab1bf1ee2c5aaba48981dece82  macos/Nagi-2.0.3-macos-x86_64.zip
 d5214ae293cbbf7e9b5be43560690b52cab8e6ee9b041776d198d6f7e1529026  macos/README-macOS.txt
-df846249d3a49ca428b7dc8cd8754d814a684b9ce604d6bdd00546d608c670cd  windows/Nagi-2.0.3-windows-x86_64.zip
+bcf05adf1a96fdbcf638c3b027f75774a59ace8b99c61d09d03758db12231afc  windows/Nagi-2.0.3-windows-x86_64.zip

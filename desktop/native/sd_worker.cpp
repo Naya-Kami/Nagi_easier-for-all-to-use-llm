@@ -53,6 +53,22 @@ int main(int argc, char** argv) {
         else if (f.key == "negative") picture.negative = f.value;
         else if (f.key == "sampler") picture.sampler = f.value.empty() ? "auto" : f.value;
         else if (f.key == "schedule") picture.schedule = f.value.empty() ? "auto" : f.value;
+        else if (f.key == "prediction") picture.prediction = f.value.empty() ? "auto" : f.value;
+        else if (f.key == "rng_type") picture.rngType = f.value.empty() ? "auto" : f.value;
+        else if (f.key == "sampler_rng_type") picture.samplerRngType = f.value.empty() ? "auto" : f.value;
+        else if (f.key == "flow_shift") {
+            char* endp = nullptr;
+            picture.flowShift = strtof(f.value.c_str(), &endp);
+            if (endp == f.value.c_str() || *endp != '\0') return 1;
+        } else if (f.key == "eta") {
+            char* endp = nullptr;
+            picture.eta = strtof(f.value.c_str(), &endp);
+            if (endp == f.value.c_str() || *endp != '\0') return 1;
+        } else if (f.key == "distilled_guidance") {
+            char* endp = nullptr;
+            picture.distilledGuidance = strtof(f.value.c_str(), &endp);
+            if (endp == f.value.c_str() || *endp != '\0') return 1;
+        }
         else if (f.key == "width") {
             if (!parseInt(f.value, picture.width)) return 1;
         } else if (f.key == "height") {

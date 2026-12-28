@@ -376,6 +376,12 @@ fn legacy_picture_preferences_and_atomic_validation() {
     v["schedule"] = json!("karras");
     v["negative"] = json!("文字・ロゴ");
     v["clipSkip"] = json!(2);
+    v["prediction"] = json!("v");
+    v["rngType"] = json!("cuda");
+    v["samplerRngType"] = json!("cpu");
+    v["flowShift"] = json!(3.0);
+    v["eta"] = json!(0.5);
+    v["distilledGuidance"] = json!(3.5);
     v["seed"] = json!(0);
     a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
     v["steps"] = json!(1);
@@ -397,6 +403,15 @@ fn legacy_picture_preferences_and_atomic_validation() {
         ("seed", json!(-1)),
         ("seed", json!(2147483648u32)),
         ("clipSkip", json!(3)),
+        ("prediction", json!("invalid")),
+        ("rngType", json!("invalid")),
+        ("flowShift", json!(-0.5)),
+        ("flowShift", json!(20.5)),
+        ("samplerRngType", json!("invalid")),
+        ("eta", json!(-0.1)),
+        ("eta", json!(2.5)),
+        ("distilledGuidance", json!(-0.5)),
+        ("distilledGuidance", json!(15.5)),
         ("negative", json!("金".repeat(601))),
     ] {
         let mut invalid = v.clone();

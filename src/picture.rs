@@ -9,7 +9,9 @@ pub fn defaults(side: &Value) -> Value {
         _ => 384,
     };
     json!({"width":size, "height":size, "steps":16, "cfg":7, "seed":null,
-           "sampler":"auto","schedule":"auto","clipSkip":0,"negative":""})
+           "sampler":"auto","schedule":"auto","clipSkip":0,"negative":"",
+           "prediction":"auto","rngType":"auto","samplerRngType":"auto",
+           "flowShift":0.0,"eta":0.0,"distilledGuidance":0.0})
 }
 
 pub fn checked(v: &Value) -> Result<Value> {
@@ -61,6 +63,7 @@ pub fn checked(v: &Value) -> Result<Value> {
                 | "discrete"
                 | "karras"
                 | "exponential"
+                | "ays"
                 | "simple"
                 | "sgm_uniform"
                 | "beta"
@@ -77,6 +80,50 @@ pub fn checked(v: &Value) -> Result<Value> {
     {
         return Err("サンプラー、スケジューラー、CLIPスキップを確認してください。");
     }
+    let prediction = match v.get("prediction") {
+        None | Some(Value::Null) => "auto",
+        Some(x) => x.as_str().ok_or("予測方式（Prediction）を確認してください。")?,
+    };
+    if !matches!(prediction, "auto" | "eps" | "v" | "edm_v" | "flow" | "flux_flow") {
+        return Err("予測方式（Prediction）を確認してください。");
+    }
+    let rng_type = match v.get("rngType") {
+        None | Some(Value::Null) => "auto",
+        Some(x) => x.as_str().ok_or("乱数生成器（RNG）を確認してください。")?,
+    };
+    if !matches!(rng_type, "auto" | "cuda" | "cpu" | "std_default") {
+        return Err("乱数生成器（RNG）を確認してください。");
+    }
+    let flow_shift = match v.get("flowShift") {
+        None | Some(Value::Null) => 0.0,
+        Some(x) => x.as_f64().ok_or("Flow Shiftは0〜20の数値で入力してください。")?,
+    };
+    if !flow_shift.is_finite() || !(0.0..=20.0).contains(&flow_shift) {
+        return Err("Flow Shiftは0〜20の数値で入力してください。");
+    }
+    let sampler_rng_type = match v.get("samplerRngType") {
+        None | Some(Value::Null) => "auto",
+        Some(x) => x.as_str().ok_or("サンプラーRNGを確認してください。")?,
+    };
+    if !matches!(sampler_rng_type, "auto" | "cuda" | "cpu" | "std_default") {
+        return Err("サンプラーRNGを確認してください。");
+    }
+    let eta = match v.get("eta") {
+        None | Some(Value::Null) => 0.0,
+        Some(x) => x.as_f64().ok_or("ETAは0〜2の数値で入力してください。")?,
+    };
+    if !eta.is_finite() || !(0.0..=2.0).contains(&eta) {
+        return Err("ETAは0〜2の数値で入力してください。");
+    }
+    let distilled_guidance = match v.get("distilledGuidance") {
+        None | Some(Value::Null) => 0.0,
+        Some(x) => x
+            .as_f64()
+            .ok_or("Distilled Guidanceは0〜15の数値で入力してください。")?,
+    };
+    if !distilled_guidance.is_finite() || !(0.0..=15.0).contains(&distilled_guidance) {
+        return Err("Distilled Guidanceは0〜15の数値で入力してください。");
+    }
     let negative = v["negative"]
         .as_str()
         .ok_or("除外する内容を確認してください。")?;
@@ -86,7 +133,9 @@ pub fn checked(v: &Value) -> Result<Value> {
     Ok(
         json!({"width":v["width"], "height":v["height"],"steps":v["steps"],
                "cfg":v["cfg"],"seed":v["seed"],"sampler":v["sampler"],
-               "schedule":v["schedule"],"clipSkip":v["clipSkip"],"negative":s(v,"negative")}),
+               "schedule":v["schedule"],"clipSkip":v["clipSkip"],"negative":s(v,"negative"),
+               "prediction":prediction,"rngType":rng_type,"samplerRngType":sampler_rng_type,
+               "flowShift":flow_shift,"eta":eta,"distilledGuidance":distilled_guidance}),
     )
 }
 

@@ -215,17 +215,17 @@ where
         let child = cmd
             .spawn()
             .map_err(|_| "ダウンロード処理を起動できませんでした。".to_string())?;
-        *child_holder.lock().unwrap() = Some(child);
+        *child_holder.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
 
         loop {
             if cancelled.load(Ordering::Relaxed) {
-                if let Some(c) = child_holder.lock().unwrap().as_mut() {
+                if let Some(c) = child_holder.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                     let _ = c.kill();
                 }
                 break;
             }
             let done_opt = {
-                let mut guard = child_holder.lock().unwrap();
+                let mut guard = child_holder.lock().unwrap_or_else(|e| e.into_inner());
                 match guard.as_mut() {
                     Some(c) => c.try_wait().map_err(|_| "通信状態の確認に失敗しました。".to_string())?,
                     None => Some(std::process::ExitStatus::default()),
@@ -239,7 +239,7 @@ where
             thread::sleep(Duration::from_millis(200));
         }
 
-        let finished = child_holder.lock().unwrap().take();
+        let finished = child_holder.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(c) = finished {
             let output = c
                 .wait_with_output()

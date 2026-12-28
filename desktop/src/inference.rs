@@ -18,7 +18,7 @@ impl RunnerHandles {
     // that cancel_inference uses to kill an already running worker.
     fn register(&self, mut child: Child) -> (Option<ChildStdin>, Option<ChildStdout>) {
         let pipes = (child.stdin.take(), child.stdout.take());
-        let mut active = self.active_child.lock().unwrap();
+        let mut active = self.active_child.lock().unwrap_or_else(|e| e.into_inner());
         if self.cancelled.load(Ordering::Relaxed) {
             let _ = child.kill();
         }
@@ -27,7 +27,7 @@ impl RunnerHandles {
     }
 
     fn send_failed(&self) -> &'static str {
-        let child = self.active_child.lock().unwrap().take();
+        let child = self.active_child.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(mut child) = child {
             let _ = child.kill();
             let _ = child.wait();
@@ -221,7 +221,7 @@ pub fn run_job<S, D>(
     let finish_error = |reason: &str, on_done: &mut D| {
         let cmd = json!({"op": "finish", "id": entry_id, "reason": reason});
         let raw = {
-            let _g = disk_lock.lock().unwrap();
+            let _g = disk_lock.lock().unwrap_or_else(|e| e.into_inner());
             nagi::execute(data_dir, cmd)
                 .map(|v| v.to_string())
                 .unwrap_or_else(|_| "{}".to_string())
@@ -232,7 +232,7 @@ pub fn run_job<S, D>(
     let finish_ok = |reply: &str, status: &str, on_done: &mut D| {
         let cmd = json!({"op": "finish", "id": entry_id, "reply": reply, "status": status});
         let raw = {
-            let _g = disk_lock.lock().unwrap();
+            let _g = disk_lock.lock().unwrap_or_else(|e| e.into_inner());
             nagi::execute(data_dir, cmd)
                 .map(|v| v.to_string())
                 .unwrap_or_else(|_| "{}".to_string())
@@ -382,6 +382,48 @@ pub fn run_job<S, D>(
                     "schedule",
                     options["schedule"].as_str().unwrap_or("auto").as_bytes(),
                 )?;
+                write_field(
+                    &mut stdin,
+                    "prediction",
+                    options["prediction"].as_str().unwrap_or("auto").as_bytes(),
+                )?;
+                write_field(
+                    &mut stdin,
+                    "rng_type",
+                    options["rngType"].as_str().unwrap_or("auto").as_bytes(),
+                )?;
+                write_field(
+                    &mut stdin,
+                    "sampler_rng_type",
+                    options["samplerRngType"].as_str().unwrap_or("auto").as_bytes(),
+                )?;
+                write_field(
+                    &mut stdin,
+                    "flow_shift",
+                    options["flowShift"]
+                        .as_f64()
+                        .unwrap_or(0.0)
+                        .to_string()
+                        .as_bytes(),
+                )?;
+                write_field(
+                    &mut stdin,
+                    "eta",
+                    options["eta"]
+                        .as_f64()
+                        .unwrap_or(0.0)
+                        .to_string()
+                        .as_bytes(),
+                )?;
+                write_field(
+                    &mut stdin,
+                    "distilled_guidance",
+                    options["distilledGuidance"]
+                        .as_f64()
+                        .unwrap_or(0.0)
+                        .to_string()
+                        .as_bytes(),
+                )?;
                 for (k, p) in &inputs {
                     write_field(&mut stdin, "input_key", k.as_bytes())?;
                     write_field(&mut stdin, "input_path", p.as_bytes())?;
@@ -432,7 +474,7 @@ pub fn run_job<S, D>(
             }
         }
 
-        let child_opt = handles.active_child.lock().unwrap().take();
+        let child_opt = handles.active_child.lock().unwrap_or_else(|e| e.into_inner()).take();
         let status = child_opt.and_then(|mut c| c.wait().ok());
         if handles.cancelled.load(Ordering::Relaxed) {
             let _ = std::fs::remove_file(&out_path);
@@ -553,7 +595,7 @@ pub fn run_job<S, D>(
         }
     }
 
-    let child_opt = handles.active_child.lock().unwrap().take();
+    let child_opt = handles.active_child.lock().unwrap_or_else(|e| e.into_inner()).take();
     let code = child_opt
         .and_then(|mut c| c.wait().ok())
         .and_then(|s| s.code())

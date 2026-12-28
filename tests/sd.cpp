@@ -64,13 +64,19 @@ int main(int argc, char** argv) {
                                "dpm++2m_sde_bt","dpm++2s_a","dpm2","heun","res_multistep",
                                "res_2s","er_sde","euler_a_cfg_pp","euler_cfg_pp","euler_ge",
                                "lcm","tcd","ddim_trailing","ipndm","ipndm_v","lms"}) {
-        for (const auto schedule : {"auto","discrete","karras","exponential","simple",
+        for (const auto schedule : {"auto","discrete","karras","exponential","ays","simple",
                                     "sgm_uniform","beta","smoothstep","kl_optimal",
                                     "bong_tangent","gits","lcm","flux","flux2","logit_normal"}) {
             Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
             p.sampler = sampler;
             p.schedule = schedule;
             p.clipSkip = 2;
+            p.prediction = "v";
+            p.rngType = "cuda";
+            p.samplerRngType = "cpu";
+            p.flowShift = 3.0f;
+            p.eta = 0.5f;
+            p.distilledGuidance = 3.5f;
             p.width = 1024;
             p.adapters={{"a.safetensors",0.8f},{"b.safetensors",1.25f},{"c.safetensors",.05f}};
             require(p.configure(model.get(), gen.get(), {{"model_path","model.safetensors"}}), "SD 1.5 generation options");

@@ -1,14 +1,14 @@
 # Nagi-easier-for-all-to-use
 
-**Nagi 2.0.4（ビルド24）**　Android / Windows / Linux / macOS
+**Nagi 2.1.0（ビルド25）**　Android / Windows / Linux / macOS
 
 ホームからモデルの選択、会話の再開、端末情報の確認ができます。ライト・ダークの切り替え、文字サイズの調整、プロンプトの保存、会話内検索を追加しました。[使い方](#表示と入力)を参照してください。
 
-チャットと画像生成の計算を Wi-Fi・Tailscale 経由で最大4台の提供側と分担できます。分散は初期状態でオフです。使う端末をすべて 2.0.4 に更新し、[接続方法](#nagiの設定)を確認してください。
+チャットと画像生成の計算を Wi-Fi・Tailscale 経由で最大4台の提供側と分担できます。分散は初期状態でオフです。使う端末をすべて 2.1.0 に更新し、[接続方法](#nagiの設定)を確認してください。
 
-[ダウンロードとチェックサム](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/) ・ [ソースコード](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/v2.0.4)
+[ダウンロードとチェックサム](https://naya-kami.github.io/Nagi_easier-for-all-to-use-llm/) ・ [ソースコード](https://github.com/Naya-Kami/Nagi_easier-for-all-to-use-llm/tree/v2.1.0)
 
-**Android の配布について**　2.0.4 の4B版・Lite版は未署名APKです。そのままではインストールできません。[署名手順](#github-pages向けの未署名apk)を確認してください。従来の署名済みAPKをお使いの方は、更新用の署名済みファイルを入手するまで旧版を残してください。
+**Android の配布について**　2.1.0 の4B版・Lite版は未署名APKです。そのままではインストールできません。[署名手順](#github-pages向けの未署名apk)を確認してください。従来の署名済みAPKをお使いの方は、更新用の署名済みファイルを入手するまで旧版を残してください。
 
 ## 更新時の注意
 
@@ -205,8 +205,13 @@ Android（4B版・Lite版）、Windows、Linux、macOSで、生成側と計算�
 | シード | 空欄で毎回ランダム。0〜2,147,483,647 を指定して固定可能 |
 | 除外したい要素 | ネガティブプロンプトを600文字まで指定 |
 | サンプラー | 自動、Euler a、Euler、DPM++ 2M、DPM++ 2M v2、DPM++ 2M SDE、DPM++ 2M SDE (Brownian)、DPM++ 2S a、DPM2、Heun、RES Multistep、RES 2S、ER-SDE、Euler a CFG++、Euler CFG++、Euler GE、LCM、TCD、DDIM Trailing、iPNDM、iPNDM-v、LMS |
-| スケジューラー | 自動、Discrete、Karras、Exponential、Simple、SGM Uniform、Beta、SmoothStep、KL Optimal、Bong Tangent、GITS、LCM、Flux、Flux2、Logit-Normal |
+| スケジューラー | 自動、Discrete、Karras、Exponential、AYS (Align Your Steps)、Simple、SGM Uniform、Beta、SmoothStep、KL Optimal、Bong Tangent、GITS、LCM、Flux、Flux2、Logit-Normal |
 | CLIPスキップ | CLIP を用いる方式のみ（SD 1.5 / SD 2.x / SDXL / SD 3 / SD 3.5 / FLUX.1）。自動、1、2 |
+| 予測方式（Prediction） | 自動、EPS、V-pred、EDM V-pred、Flow、FLUX Flow（モデル名および `v_pred` / `edm_v` テンソルから自動検出対応） |
+| 乱数生成器（RNG / サンプラーRNG） | 自動、CUDA、CPU、標準（std） |
+| ETA（任意） | 0.0（自動）〜2.0（0.1刻み、SDE / DDIM 系向け） |
+| Flow Shift（任意） | 0.0（自動）〜20.0（0.5刻み、Flow 系モデル選択時のみ表示・プリセットチップ付き） |
+| Distilled Guidance（任意） | 0.0（自動）〜15.0（0.5刻み、FLUX.1 dev 等の蒸留ガイダンス向け） |
 
 - 最初は 384 × 384 px、16ステップ、CFG 7 が目安です。画質は描き込む工程数を変えます。PNGはどの画質でも可逆圧縮です。ステップ数を増やしても絵の良さが必ず上がるわけではありません。
 - 生成時の内部サイズは各辺を64の倍数に切り上げます。端数がある場合、中央を切り出して指定サイズで保存します。大きな画像では省メモリ用にVAEのタイル処理を使います。サイズやステップ数を増やすほど処理が重くなります。メモリ不足の場合はまず384 px程度まで小さくしてください。
@@ -247,7 +252,7 @@ Android（4B版・Lite版）、Windows、Linux、macOSで、生成側と計算�
 
 `src/tensors.rs` は Safetensors の構造を検査し、`ImageImport.java` は端末の選択結果を部品ごとに管理します。`Inference.java` と `native/image_options.h` は `stable-diffusion.cpp`（`master-1254-25168e5`）の C API へ渡します。新しい入力や別エンジンが要る場合は、ネイティブ側の許可リストと処理も追加します。登録・生成に成功するまで `verified_on` は `None` とし、成功した構成名だけを設定すると「対応済み」と表示されます。
 
-## 2.0.4 のビルド
+## 2.1.0 のビルド
 
 Android・Windows・Linuxの標準ビルドは、CPU版に加えてVulkan版の推論エンジンも同梱します。ビルドホストにVulkan SDK（Vulkan-Hpp、SPIRV-HeadersのCMake設定、glslcを含む）を用意してください。Debian 13では `libvulkan-dev spirv-headers glslc` を使用できます。llama.cppが初回ビルド時にShaderc関連のソースを取得します。Windows向けのクロスビルドではMinGWのdlltoolとKhronosのエクスポート定義を使用し、アイコンをInkscapeまたはChromiumで書き出します。CPU版だけを作る場合は、エンジンのビルドからパッケージ作成・検証まで `export NAGI_VULKAN=OFF` を設定してください。
 
@@ -257,7 +262,7 @@ Android・Windows・Linuxの標準ビルドは、CPU版に加えてVulkan版の�
 - Linux は `./desktop/build-linux.sh` を実行します。
 - Windows は Python 3、MinGW-w64（`g++-mingw-w64-x86-64-posix`）、Inkscape または Chromium を用意し、`rustup target add x86_64-pc-windows-gnu` のあとに `./desktop/build-windows.sh` を実行します。Windows 版は未署名です。
 - macOS は Apple Silicon または Intel Mac 上で、Xcode Command Line Tools、CMake、Ninja、Rust を用意し、`./desktop/build-macos.sh` を実行します。Metal を使用します。別の Mac へソースを渡す場合は `./desktop/package-macos-source.sh` でビルドキットを作成できます。
-- 成果物は `build/release/` 以下の `2.0.4` を含む名前のアーカイブです。Windows と Linux の CPU 専用ビルドと Vulkan 同梱ビルドは同じファイル名を使うため、両方を残す場合は別の場所にコピーしてください。
+- 成果物は `build/release/` 以下の `2.1.0` を含む名前のアーカイブです。Windows と Linux の CPU 専用ビルドと Vulkan 同梱ビルドは同じファイル名を使うため、両方を残す場合は別の場所にコピーしてください。
 
 ### Android
 
@@ -300,7 +305,7 @@ unset APK_7Z UNSIGNED
 
 ```bash
 for edition in 4B Lite; do
-  file="Nagi-$edition-2.0.4"
+  file="Nagi-$edition-2.1.0"
   if [ ! -f "$file-unsigned.apk" ]; then file="build/Nagi-$edition"; fi
   zipalign -c -P 16 4 "$file-unsigned.apk" || exit 1
   apksigner sign --ks "$KEYSTORE" --out "$file.apk" "$file-unsigned.apk" || exit 1
@@ -418,7 +423,7 @@ NAGI_AUTO=1 NAGI_PROMPT='a single bright red apple on a plain white background' 
 
 ## 通常版から引き継いだ過去の検証記録
 
-以下は過去のバージョンでの記録です。2.0.4 の検証結果とは異なります。
+以下は過去のバージョンでの記録です。2.1.0 の検証結果とは異なります。
 
 - Rust の通常テスト 25 件、Clippy、Java のヘッダー検査・ダウンロード再開、Chromium の登録・改名・再読み込みと画面サイズのテストに合格。モデルの構成違い、欠落、破損、分割モデルの削除と復旧を含みます。
 - Linux x86_64 で SD 1.5 の実モデルから 256 × 256 px の画像を生成しました。Android 9 x86_64 エミュレーターでは旧版から更新後、同モデルの FP16 版を標準のファイル選択画面から登録し、アプリで生成・表示・PNG 保存まで確認しました。

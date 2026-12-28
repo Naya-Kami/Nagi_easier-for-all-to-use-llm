@@ -162,7 +162,7 @@ impl SleepInhibitor {
     }
 
     pub fn hold(&self) -> SleepGuard<'_> {
-        let mut g = self.inner.lock().unwrap();
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.count += 1;
         if g.count == 1 {
             g.enable();
@@ -171,7 +171,7 @@ impl SleepInhibitor {
     }
 
     pub fn clear(&self) {
-        let mut g = self.inner.lock().unwrap();
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         g.count = 0;
         g.disable();
     }
@@ -179,7 +179,7 @@ impl SleepInhibitor {
 
 impl Drop for SleepGuard<'_> {
     fn drop(&mut self) {
-        let mut g = self.inhibitor.inner.lock().unwrap();
+        let mut g = self.inhibitor.inner.lock().unwrap_or_else(|e| e.into_inner());
         if g.count > 0 {
             g.count -= 1;
             if g.count == 0 {

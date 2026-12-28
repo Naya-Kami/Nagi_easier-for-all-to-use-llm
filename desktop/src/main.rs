@@ -393,11 +393,11 @@ fn remove_server_file_if_owned(path: &Path, token: &str) {
 fn main() {
     let args = parse_args();
     if args.show_version {
-        println!("Nagi Desktop 2.0.4 (build 24)");
+        println!("Nagi Desktop 2.1.0 (build 25)");
         return;
     }
     if args.show_help {
-        println!("Nagi Desktop 2.0.4 (build 24)\n  --data-dir <dir>   データの保存先を指定\n  --port <port>      ローカル待受ポートを指定\n  --no-browser       自動でウィンドウを開かない\n  --keep-alive       ウィンドウを閉じても終了しない（既定）\n  --exit-on-close    ウィンドウを閉じたあと自動終了する\n  --quit             バックグラウンドのNagiを終了する");
+        println!("Nagi Desktop 2.1.0 (build 25)\n  --data-dir <dir>   データの保存先を指定\n  --port <port>      ローカル待受ポートを指定\n  --no-browser       自動でウィンドウを開かない\n  --keep-alive       ウィンドウを閉じても終了しない（既定）\n  --exit-on-close    ウィンドウを閉じたあと自動終了する\n  --quit             バックグラウンドのNagiを終了する");
         return;
     }
 
@@ -485,7 +485,7 @@ fn main() {
                     }
                     continue;
                 }
-                if let Some(since) = *watch.hub.last_zero_at.lock().unwrap() {
+                if let Some(since) = *watch.hub.last_zero_at.lock().unwrap_or_else(|e| e.into_inner()) {
                     if since.elapsed() > Duration::from_secs(6) {
                         watch.shutdown();
                         remove_server_file_if_owned(&sf, &tok);

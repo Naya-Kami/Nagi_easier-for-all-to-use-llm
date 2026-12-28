@@ -3,8 +3,8 @@
 window.Native = {
   desktop: true,
   setup4B: () => true,
-  version: () => '2.0.4',
-  buildNumber: () => 24,
+  version: () => '2.1.0',
+  buildNumber: () => 25,
   images: () => true,
   cancelTransfer: () => {
     fetch('/api/cancel-transfer', { method: 'POST', credentials: 'same-origin' }).catch(() => {});

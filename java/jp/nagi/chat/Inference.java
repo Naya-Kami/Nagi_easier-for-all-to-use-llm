@@ -52,6 +52,7 @@ public final class Inference extends Service {
     private volatile boolean isImage;
     private volatile int lastKind = 1;
     private volatile String lastText = "モデルを読み込み中";
+    private volatile String imageError = "";
     private boolean running;
 
     private final Messenger channel = new Messenger(new Handler(Looper.getMainLooper(), msg -> {
@@ -406,15 +407,30 @@ public final class Inference extends Service {
         System.loadLibrary(library);
     }
 
-    // Called from JNI after the engine enumerates supported devices.
+    // Called from JNI after the engine enumerates supported devices or enters a fallback stage.
     private void device(String kind) {
+        if ("cpu-compact".equals(kind)) {
+            notifyUi(1, "省メモリモードで再試行中（CPU・量子化）");
+            return;
+        }
+        if ("cpu-disk".equals(kind)) {
+            notifyUi(1, "省メモリモードで再試行中（CPU・ディスク併用）");
+            return;
+        }
         String label = "wifi".equals(kind) ? "端末間の分散" : "integrated".equals(kind) ? "内蔵GPU" :
                        "discrete".equals(kind) ? "専用GPU" : "CPU";
         notifyUi(1, "モデルを読み込み中（" + label + "）");
     }
 
+    private void imageError(String detail) {
+        if (detail == null) return;
+        String clean = detail.trim();
+        if (!clean.isEmpty()) imageError = clean.length() > 200 ? clean.substring(0, 200) : clean;
+    }
+
     private void runJob(String raw) {
         try {
+            imageError = "";
             JSONObject job = new JSONObject(raw);
             File file = model(job.getString("model"));
             if (!file.isFile()) {
@@ -470,9 +486,10 @@ public final class Inference extends Service {
                     options.getString("sampler").getBytes(StandardCharsets.UTF_8),
                     options.getString("schedule").getBytes(StandardCharsets.UTF_8), paths, weights, wifiPeers);
                 if (colors == null || colors.length != width * height) {
-                    notifyUi(
-                        5, paths.length > 0 ? "LoRAと画像モデルの組み合わせを確認してください。LoRAをオフにして再試行できます。"
-                        : job.optString("imageFormat") + "で画像を生成できません。ファイルの組み合わせと空きメモリをご確認ください。");
+                    String base = paths.length > 0
+                        ? "LoRAと画像モデルの組み合わせを確認してください。LoRAをオフにして再試行できます。"
+                        : job.optString("imageFormat") + "で画像を生成できません。ファイルの組み合わせと空きメモリをご確認ください。";
+                    notifyUi(5, imageError.isEmpty() ? base : base + "（詳細: " + imageError + "）");
                     return;
                 }
                 Bitmap bitmap = Bitmap.createBitmap(colors, width, height, Bitmap.Config.ARGB_8888);

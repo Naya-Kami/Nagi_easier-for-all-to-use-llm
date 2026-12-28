@@ -16,6 +16,7 @@
 #include <cstring>
 #include <iostream>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -92,7 +93,21 @@ int main(int argc, char** argv) {
         return 1;
 
     try {
-        sd_set_log_callback([](sd_log_level_t, const char*, void*) {}, nullptr, false);
+        struct LogCapture {
+            mutex mu;
+            string lastError;
+        } logs;
+        sd_set_log_callback(
+            [](sd_log_level_t level, const char* text, void* data) {
+                if (level != SD_LOG_ERROR || !text || !*text || !data) return;
+                auto* cap = static_cast<LogCapture*>(data);
+                const string clean = nagi_image::sanitizeError(text);
+                if (clean.empty()) return;
+                lock_guard<mutex> lock(cap->mu);
+                cap->lastError = clean;
+            },
+            &logs, false);
+        string apiError;
         nagi_image::Result result(nullptr, sd_result_free);
         const int code = nagi_image::generate(
             picture, inputs, result,
@@ -104,8 +119,25 @@ int main(int argc, char** argv) {
                 const auto wifi = nagi_wifi_stats();
                 fprintf(stdout, "S %d %d %d %d %d\n", done, total, wifi.remote_mib, wifi.peers, wifi.gpu_mib);
                 fflush(stdout);
+            },
+            &apiError,
+            [](const char* stage) {
+                fprintf(stdout, "D %s\n", stage);
+                fflush(stdout);
             });
-        if (code) return code;
+        sd_set_log_callback(nullptr, nullptr, false);
+        if (code) {
+            string detail = apiError;
+            if (detail.empty()) {
+                lock_guard<mutex> lock(logs.mu);
+                detail = logs.lastError;
+            }
+            if (!detail.empty()) {
+                fprintf(stdout, "E %s\n", detail.c_str());
+                fflush(stdout);
+            }
+            return code;
+        }
         auto pixels = picture.pixels(sd_result_get_image(result.get(), 0));
         if (!pixels.data) return 4;
 
@@ -115,6 +147,7 @@ int main(int argc, char** argv) {
         }
         return 0;
     } catch (...) {
+        sd_set_log_callback(nullptr, nullptr, false);
         return 4;
     }
 }

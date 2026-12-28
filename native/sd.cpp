@@ -1,6 +1,7 @@
 #include "wifi/dispatch.h"
 #include "image_generation.h"
 #include <jni.h>
+#include <mutex>
 
 using namespace std;
 #ifdef NAGI_EMULATOR_GLES
@@ -16,9 +17,25 @@ extern "C" JNIEXPORT jintArray JNICALL Java_jp_nagi_chat_Inference_image(
         JNIEnv* env, jobject me, jobjectArray bindings, jbyteArray text, jbyteArray negative,
         jint width, jint height, jint steps, jint seed, jint clipSkip, jfloat cfg,
         jbyteArray sampler, jbyteArray schedule, jobjectArray paths, jfloatArray weights, jstring wifiPeers) {
+    struct LogCapture {
+        mutex mu;
+        string lastError;
+    } logs;
+    struct LogGuard {
+        ~LogGuard() { sd_set_log_callback(nullptr, nullptr, false); }
+    } guard;
     try {
         if (!nagiSetWifiPeers(env, wifiPeers)) return nullptr;
-        sd_set_log_callback([](sd_log_level_t, const char*, void*) {}, nullptr, false);
+        sd_set_log_callback(
+            [](sd_log_level_t level, const char* msg, void* data) {
+                if (level != SD_LOG_ERROR || !msg || !*msg || !data) return;
+                auto* cap = static_cast<LogCapture*>(data);
+                const string clean = nagi_image::sanitizeError(msg);
+                if (clean.empty()) return;
+                lock_guard<mutex> lock(cap->mu);
+                cap->lastError = clean;
+            },
+            &logs, false);
         NagiPicture picture{width, height, steps, seed, clipSkip, cfg, utf8(env, sampler),
                             utf8(env, schedule), utf8(env, text), utf8(env, negative)};
         if (!readAdapters(env, paths, weights, picture.adapters)) return nullptr;
@@ -36,6 +53,11 @@ extern "C" JNIEXPORT jintArray JNICALL Java_jp_nagi_chat_Inference_image(
             env->ReleaseStringUTFChars(item, raw);
             env->DeleteLocalRef(item);
         }
+        auto cls = env->GetObjectClass(me);
+        auto deviceMethod = env->GetMethodID(cls, "device", "(Ljava/lang/String;)V");
+        auto errorMethod = env->GetMethodID(cls, "imageError", "(Ljava/lang/String;)V");
+        auto method = env->GetMethodID(cls, "progress", "(IIIII)V");
+        if (!method) return nullptr;
         auto prepare = [&](const NagiDevice& device, sd_opt_t* model) {
             nagiReportDevice(env, me, device);
             if (env->ExceptionCheck()) return false;
@@ -54,15 +76,38 @@ extern "C" JNIEXPORT jintArray JNICALL Java_jp_nagi_chat_Inference_image(
 #endif
             return true;
         };
-        auto method = env->GetMethodID(env->GetObjectClass(me), "progress", "(IIIII)V");
-        if (!method) return nullptr;
+        string apiError;
         nagi_image::Result result(nullptr, sd_result_free);
-        const int code = nagi_image::generate(picture, inputs, result, prepare, [&](int done, int total) {
-            const auto wifi = nagi_wifi_stats();
-            if (!env->ExceptionCheck()) env->CallVoidMethod(me, method, done, total, wifi.remote_mib, wifi.peers, wifi.gpu_mib);
-        });
+        const int code = nagi_image::generate(
+            picture, inputs, result, prepare,
+            [&](int done, int total) {
+                const auto wifi = nagi_wifi_stats();
+                if (!env->ExceptionCheck()) env->CallVoidMethod(me, method, done, total, wifi.remote_mib, wifi.peers, wifi.gpu_mib);
+            },
+            &apiError,
+            [&](const char* stage) {
+                if (!deviceMethod || env->ExceptionCheck()) return;
+                auto label = env->NewStringUTF(stage);
+                if (!label) return;
+                env->CallVoidMethod(me, deviceMethod, label);
+                env->DeleteLocalRef(label);
+            });
         if (env->ExceptionCheck()) return nullptr;
-        if (code) return nullptr;
+        if (code) {
+            string detail = apiError;
+            if (detail.empty()) {
+                lock_guard<mutex> lock(logs.mu);
+                detail = logs.lastError;
+            }
+            if (errorMethod && !detail.empty()) {
+                auto msg = env->NewStringUTF(detail.c_str());
+                if (msg) {
+                    env->CallVoidMethod(me, errorMethod, msg);
+                    env->DeleteLocalRef(msg);
+                }
+            }
+            return nullptr;
+        }
         auto pixels = picture.pixels(sd_result_get_image(result.get(), 0));
         if (!pixels.data) return nullptr;
         auto colors = env->NewIntArray(width * height);

@@ -118,7 +118,7 @@ struct NagiPicture {
     bool configure(sd_opt_t* model, sd_opt_t* gen, const NagiImageInputs& inputs,
                    const NagiDevice& device = {},
                    NagiMiB available = nagiAvailableMiB(), bool boost = false,
-                   bool compactRetry = false) const {
+                   bool compactRetry = false, bool diskFallback = false) const {
         if (!gen || !bindImageInputs(model, inputs) || width < 256 || width > 1024 || height < 256 ||
             height > 1024 || steps < 1 || steps > 100 || clipSkip < 0 || clipSkip > 2 ||
             seed < 0 || !std::isfinite(cfg) || cfg < 1 || cfg > 15) return false;
@@ -133,29 +133,40 @@ struct NagiPicture {
         const auto winfo = nagiImageWeights(inputs, adapters);
         const auto room = nagiRemaining(available, winfo.totalMiB);
         const bool multiPhaseTight = available && winfo.totalMiB > *available;
-        const bool tight = nagiDistributed() || (room && *room < 1024) || multiPhaseTight;
-        const char* wtype = nagiImageQuantType(winfo, available, room, nagiDistributed() && !compactRetry);
-        // Keep the original model mmap eligible for CPU access. Never select
-        // the engine's disk parameter backend as a low-memory fallback.
-        const bool hostParams = device.devices[0] && tight;
+        const bool tight = diskFallback || nagiDistributed() || (room && *room < 1024) || multiPhaseTight;
+        // Disk fallback keeps weights unquantized so stable-diffusion.cpp can
+        // zero-copy mmap directly from the file instead of allocating anonymous
+        // conversion buffers in RAM.
+        const char* wtype = diskFallback
+            ? nullptr
+            : nagiImageQuantType(winfo, available, room, nagiDistributed() && !compactRetry);
+        // On normal GPU runs keep the original model mmap eligible for CPU
+        // access. Only enable the engine's disk parameter backend on the final
+        // CPU last-resort fallback.
+        const bool hostParams = !diskFallback && device.devices[0] && tight;
+        const bool diskParams = diskFallback && !device.devices[0];
+        const bool compact = compactRetry || diskFallback;
         int w = aligned(width), h = aligned(height);
         // Avoid materializing full attention matrices, im2col scratch buffers,
         // and full-size VAE buffers whenever supported by the backend.
         const bool large = w * h > 512 * 512;
-        const bool vaeTile = compactRetry || large || (tight && (w > 256 || h > 256));
-        const int tileW = compactRetry ? 128 : tileSize(w, room, large && boost);
-        const int tileH = compactRetry ? 128 : tileSize(h, room, large && boost);
+        const bool vaeTile = compact || large || (tight && (w > 256 || h > 256));
+        const int tileW = compact ? 128 : tileSize(w, room, large && boost);
+        const int tileH = compact ? 128 : tileSize(h, room, large && boost);
+        const char* attnMode = diskFallback ? "off" : "auto";
+        const char* convMode = diskFallback ? "off" : "auto";
         // Pin computation to the selected device, and let the engine run even
         // when RAM is tight while minimizing avoidable memory overhead.
         return !(sd_opt_set_string(model, "backend", device.backend()) ||
+                 (diskParams && sd_opt_set_string(model, "params_backend", "disk")) ||
                  (hostParams && sd_opt_set_string(model, "params_backend", "CPU")) ||
                  (wtype && sd_opt_set_string(model, "wtype", wtype)) ||
-                 sd_opt_set_int(model, "n_threads", compactRetry ? 1 : nagiThreads()) ||
+                 sd_opt_set_int(model, "n_threads", compact ? 1 : nagiThreads()) ||
                  sd_opt_set_bool(model, "enable_mmap", true) ||
                  sd_opt_set_bool(model, "run_once", true) ||
                  sd_opt_set_int(model, "conditioning_cache_size", 0) ||
-                 sd_opt_set_string(model, "flash_attn_mode", "auto") ||
-                 sd_opt_set_string(model, "conv_direct_mode", "auto") ||
+                 sd_opt_set_string(model, "flash_attn_mode", attnMode) ||
+                 sd_opt_set_string(model, "conv_direct_mode", convMode) ||
                  (tight && !loras.empty() && sd_opt_set_string(model, "lora_apply_mode", "forward")) ||
                  (tight && sd_opt_set_bool(model, "disable_prefetch", true)) ||
                  (tight && sd_opt_set_bool(model, "batched_cfg", false)) ||

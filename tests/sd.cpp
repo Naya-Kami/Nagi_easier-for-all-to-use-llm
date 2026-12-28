@@ -159,6 +159,13 @@ int main(int argc, char** argv) {
         Option compactModel(sd_ctx_opt_create(), sd_opt_free), compactGen(sd_img_gen_opt_create(), sd_opt_free);
         require(p.configure(compactModel.get(), compactGen.get(), split, cpu, 0, false, true),
                 "CPU retry accepts 128px tiles and a single worker");
+        Option diskModel(sd_ctx_opt_create(), sd_opt_free), diskGen(sd_img_gen_opt_create(), sd_opt_free);
+        require(p.configure(diskModel.get(), diskGen.get(), split, cpu, 0, false, true, true),
+                "CPU disk fallback accepts params_backend=disk with unquantized mmap, 128px tiles, and safe kernels");
+        require(nagi_image::sanitizeError("  line1\r\n\tline2\n").compare("line1 line2") == 0,
+                "sanitizeError collapses whitespace and newlines");
+        require(nagi_image::sanitizeError(nullptr).empty(),
+                "sanitizeError handles null");
         require(nagiImageQuantType({1024, 1024, 0}, 256, 0) == nullptr,
                 "do not quantize small image models");
         require(nagiImageQuantType({2048, 2048, 0}, {}, {}) == nullptr,

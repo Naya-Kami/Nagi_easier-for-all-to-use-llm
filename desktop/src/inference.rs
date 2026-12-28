@@ -151,6 +151,8 @@ fn device_status(line: &str) -> Option<&'static str> {
     match line.trim_end() {
         "D wifi" => Some("モデルを読み込み中（端末間の分散）"),
         "D cpu" => Some("モデルを読み込み中（CPU）"),
+        "D cpu-compact" => Some("省メモリモードで再試行中（CPU・量子化）"),
+        "D cpu-disk" => Some("省メモリモードで再試行中（CPU・ディスク併用）"),
         "D integrated" => Some("モデルを読み込み中（内蔵GPU）"),
         "D discrete" => Some("モデルを読み込み中（専用GPU）"),
         _ => None,
@@ -397,13 +399,20 @@ pub fn run_job<S, D>(
             }
         }
 
+        let mut last_error: Option<String> = None;
         if let Some(out) = stdout {
             let mut reader = BufReader::new(out);
             let mut line = String::new();
             while reader.read_line(&mut line).unwrap_or(0) > 0 {
-                if let Some(msg) = device_status(&line) {
+                let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
+                if let Some(msg) = device_status(trimmed) {
                     on_stream(entry_id, 1, msg);
-                } else if let Some(rest) = line.trim_end_matches(&['\r', '\n'][..]).strip_prefix("S ") {
+                } else if let Some(rest) = trimmed.strip_prefix("E ") {
+                    let detail = rest.trim();
+                    if !detail.is_empty() {
+                        last_error = Some(detail.chars().take(200).collect());
+                    }
+                } else if let Some(rest) = trimmed.strip_prefix("S ") {
                     let mut nums = rest.split_whitespace();
                     if let (Some(done_s), Some(tot_s)) = (nums.next(), nums.next()) {
                         if let (Ok(d), Ok(t)) = (done_s.parse::<i64>(), tot_s.parse::<i64>()) {
@@ -433,12 +442,16 @@ pub fn run_job<S, D>(
         let ok = status.map(|s| s.success()).unwrap_or(false) && out_path.is_file();
         if !ok {
             let _ = std::fs::remove_file(&out_path);
-            let msg = if !adapters.is_empty() {
+            let base = if !adapters.is_empty() {
                 "LoRAと画像モデルの組み合わせを確認してください。LoRAをオフにして再試行できます。"
                     .to_string()
             } else {
                 let fmt = job["imageFormat"].as_str().unwrap_or("この方式");
                 format!("{fmt}で画像を生成できません。ファイルの組み合わせと空きメモリをご確認ください。")
+            };
+            let msg = match last_error {
+                Some(detail) => format!("{base}（詳細: {detail}）"),
+                None => base,
             };
             finish_error(&msg, &mut on_done);
             return;

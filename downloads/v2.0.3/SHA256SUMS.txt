@@ -1,5 +1,5 @@
-1ce1ac9864e87362b3bb58c301ae9c7ef605967dda5dd98fed99c3739968b6e2  android/Nagi-4B-2.0.3-unsigned.apk
-9cf00305ffc072d16d8ff92e40f3c417dda3a851db2fc246a4de286a64a9c301  android/Nagi-Lite-2.0.3-unsigned.apk
+bd12a4ea725d4e90007021808d9cb2ba9f422b598cb63bc62614b7e3c68218c9  android/Nagi-4B-2.0.3.apk
+d802d329ca5ac2ddaadb21ab5c4481ecf8dd655a7f6db9118bc2c2ea8cd8783c  android/Nagi-Lite-2.0.3.apk
 ebc4c058e54d240363e790a84867e69e2b8c7639df643d1bf4a57e9c8f7266d8  linux/Nagi-2.0.3-linux-x86_64.tar.gz
 61d97236715049256449456b1e3fb7bf92f28defb367702fe09e453ed9f3d2a9  macos/Nagi-2.0.3-macos-arm64.zip
 ab9b21f0f05a94dfcd0404dc62b7cf51c8efa8de10b8bf56afae7dbb857a468a  macos/Nagi-2.0.3-macos-source.tar.gz

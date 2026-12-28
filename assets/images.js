@@ -168,7 +168,10 @@ function renderFiles() {
           ? esc(item.file) +
             ' · ' +
             modelSpace(item.size) +
-            (item.componentId ? '（共有部品）' : '')
+            (item.componentId ? '（共有部品）' : '') +
+            (p.role === 'base' && item.probe && item.probe.prediction === 'v' ? ' · V-pred検出' : '') +
+            (p.role === 'base' && item.probe && item.probe.prediction === 'edm_v' ? ' · EDM V-pred検出' : '') +
+            (p.role === 'base' && item.probe && item.probe.ztsnr ? ' · ZTSNR' : '')
           : esc(p.example)) +
         '</small></span>' +
         icon(item ? 'swap' : 'folder') +
@@ -348,12 +351,18 @@ async function installImage() {
   startTransfer(false);
   let value;
   try {
+    const baseProbe = d.items.base && d.items.base.probe;
+    const detectedPred =
+      baseProbe && (baseProbe.prediction === 'v' || baseProbe.prediction === 'edm_v')
+        ? baseProbe.prediction
+        : '';
     value = await call('register', {
       type: 'image',
       imageFormat: format.id,
       name,
       tokens,
       newChat,
+      ...(detectedPred ? { prediction: detectedPred } : {}),
     });
   } catch (e) {
     if (transferCancelled) toast(e.message);

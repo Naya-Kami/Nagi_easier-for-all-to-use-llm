@@ -84,23 +84,31 @@ impl Header {
         parser.end().map_err(|_| CORRUPT)?;
         let mut spans = Vec::with_capacity(tensors.len());
         for tensor in tensors.values() {
-            let width: u64 = match tensor.dtype.as_str() {
-                "I8" | "U8" | "F8_E4M3" | "F8_E5M2" => 1,
-                "F16" | "BF16" => 2,
-                "F32" | "I32" => 4,
-                "F64" | "I64" => 8,
+            let (width, marker_only): (u64, bool) = match tensor.dtype.as_str() {
+                "I8" | "U8" | "F8_E4M3" | "F8_E5M2" => (1, false),
+                "F16" | "BF16" => (2, false),
+                "F32" | "I32" => (4, false),
+                "F64" | "I64" => (8, false),
+                "BOOL" => (1, true),
+                "I16" | "U16" => (2, true),
+                "U32" => (4, true),
+                "U64" => (8, true),
                 _ => return Err("この画像モデルのデータ型には対応していません。"),
             };
             if tensor.shape.len() > 8 {
                 return Err(CORRUPT);
             }
-            let mut size = width;
+            let mut elems: u64 = 1;
             for &v in &tensor.shape {
                 if v > i32::MAX as u64 {
                     return Err(CORRUPT);
                 }
-                size = size.checked_mul(v).ok_or(CORRUPT)?;
+                elems = elems.checked_mul(v).ok_or(CORRUPT)?;
             }
+            if marker_only && elems > 1024 {
+                return Err("この画像モデルのデータ型には対応していません。");
+            }
+            let size = width.checked_mul(elems).ok_or(CORRUPT)?;
             let [start, end] = tensor.data_offsets;
             if start.checked_add(size) != Some(end) {
                 return Err(INCOMPLETE);

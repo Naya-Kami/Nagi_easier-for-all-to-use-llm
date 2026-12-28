@@ -24,6 +24,7 @@ struct ImageSelection {
     name: String,
     matches: HashSet<String>,
     variant: String,
+    prediction: String,
     issues: Value,
     size: u64,
     pad: u64,
@@ -49,23 +50,23 @@ impl SseHub {
 
     pub fn subscribe(&self) -> (mpsc::Receiver<String>, usize) {
         let (tx, rx) = mpsc::channel();
-        self.clients.lock().unwrap().push(tx);
+        self.clients.lock().unwrap_or_else(|e| e.into_inner()).push(tx);
         self.ever_connected.store(true, Ordering::Relaxed);
         let n = self.active_count.fetch_add(1, Ordering::Relaxed) + 1;
-        *self.last_zero_at.lock().unwrap() = None;
+        *self.last_zero_at.lock().unwrap_or_else(|e| e.into_inner()) = None;
         (rx, n)
     }
 
     pub fn disconnect(&self) {
         let prev = self.active_count.fetch_sub(1, Ordering::Relaxed);
         if prev <= 1 {
-            *self.last_zero_at.lock().unwrap() = Some(Instant::now());
+            *self.last_zero_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
         }
     }
 
     pub fn emit(&self, event: &str, data: Value) {
         let msg = format!("event: {event}\ndata: {data}\n\n");
-        let mut guard = self.clients.lock().unwrap();
+        let mut guard = self.clients.lock().unwrap_or_else(|e| e.into_inner());
         guard.retain(|tx| tx.send(msg.clone()).is_ok());
     }
 }
@@ -142,7 +143,7 @@ impl AppState {
 
     pub fn status_json(&self) -> Value {
         let mut out = json!({});
-        if let Some(j) = self.active_job.lock().unwrap().clone() {
+        if let Some(j) = self.active_job.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             out["activeJob"] = json!({
                 "id": j.id,
                 "chatId": j.chat_id,
@@ -150,7 +151,7 @@ impl AppState {
                 "text": j.text,
             });
         }
-        if let Some(t) = self.active_transfer.lock().unwrap().clone() {
+        if let Some(t) = self.active_transfer.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             out["activeTransfer"] = json!({
                 "download": t.download,
                 "title": t.title,
@@ -174,14 +175,14 @@ impl AppState {
 
     pub fn cancel_transfer(&self) {
         self.transfer_cancelled.store(true, Ordering::Relaxed);
-        if let Some(c) = self.transfer_child.lock().unwrap().as_mut() {
+        if let Some(c) = self.transfer_child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             let _ = c.kill();
         }
     }
 
     pub fn cancel_inference(&self) {
         self.inference_cancelled.store(true, Ordering::Relaxed);
-        if let Some(c) = self.inference_child.lock().unwrap().as_mut() {
+        if let Some(c) = self.inference_child.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             let _ = c.kill();
         }
     }
@@ -189,12 +190,12 @@ impl AppState {
     pub fn shutdown(&self) {
         self.cancel_transfer();
         self.cancel_inference();
-        self.wifi.lock().unwrap().shutdown();
+        self.wifi.lock().unwrap_or_else(|e| e.into_inner()).shutdown();
         self.sleep.clear();
     }
 
     fn startup_recover(&self) {
-        let _g = self.disk_lock.lock().unwrap();
+        let _g = self.disk_lock.lock().unwrap_or_else(|e| e.into_inner());
         let _ = fs::create_dir_all(&self.data_dir);
         if let Ok(entries) = fs::read_dir(&self.data_dir) {
             let mut adding_markers = Vec::new();
@@ -343,7 +344,7 @@ impl AppState {
     }
 
     fn emit_progress(&self, done: u64, total: u64, verifying: bool) {
-        if let Some(t) = self.active_transfer.lock().unwrap().as_mut() {
+        if let Some(t) = self.active_transfer.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
             t.done = done;
             t.total = total;
             t.verifying = verifying;
@@ -371,7 +372,7 @@ impl AppState {
 
         if op == "wifi" {
             let command = a["command"].as_str().unwrap_or_default();
-            let value = self.wifi.lock().unwrap().request(&self.exe_dir, command)?;
+            let value = self.wifi.lock().unwrap_or_else(|e| e.into_inner()).request(&self.exe_dir, command)?;
             return Ok(json!({"value": value}));
         }
         if op == "hardware" {
@@ -396,7 +397,7 @@ impl AppState {
             }
             "discard4B" => {
                 let p = download::partial_path(&self.data_dir);
-                let _g = self.disk_lock.lock().unwrap();
+                let _g = self.disk_lock.lock().unwrap_or_else(|e| e.into_inner());
                 download::discard(&p)?;
                 return Ok(json!({}));
             }
@@ -407,7 +408,7 @@ impl AppState {
                 return self.run_transfer(true, a);
             }
             "discardComponent" | "imageComponents" | "componentStatus" => {
-                let _g = self.disk_lock.lock().unwrap();
+                let _g = self.disk_lock.lock().unwrap_or_else(|e| e.into_inner());
                 return self.call_core(a);
             }
             "useComponent" => {
@@ -465,12 +466,13 @@ impl AppState {
                     name,
                     matches,
                     variant: probe["variant"].as_str().unwrap_or("").to_string(),
+                    prediction: probe["prediction"].as_str().unwrap_or("").to_string(),
                     issues: probe["issues"].clone(),
                     size,
                     pad,
                     is_component: true,
                 };
-                self.image_slots.lock().unwrap().insert(slot, sel);
+                self.image_slots.lock().unwrap_or_else(|e| e.into_inner()).insert(slot, sel);
                 return Ok(item);
             }
             "register" | "registerLora" => {
@@ -546,14 +548,15 @@ impl AppState {
                         name,
                         matches,
                         variant: probe["variant"].as_str().unwrap_or("").to_string(),
+                        prediction: probe["prediction"].as_str().unwrap_or("").to_string(),
                         issues: probe["issues"].clone(),
                         size: item["size"].as_u64().unwrap_or(size),
                         pad,
                         is_component: false,
                     };
-                    self.image_slots.lock().unwrap().insert(slot, sel);
+                    self.image_slots.lock().unwrap_or_else(|e| e.into_inner()).insert(slot, sel);
                 } else {
-                    *self.single_pick.lock().unwrap() = Some(SinglePick { path, name, size });
+                    *self.single_pick.lock().unwrap_or_else(|e| e.into_inner()) = Some(SinglePick { path, name, size });
                 }
                 return Ok(item);
             }
@@ -592,7 +595,7 @@ impl AppState {
                 a["id"] = json!(id);
                 a["time"] = json!(now);
 
-                let disk = self.disk_lock.lock().unwrap();
+                let disk = self.disk_lock.lock().unwrap_or_else(|e| e.into_inner());
                 // Admission and saving the turn must be one operation. A
                 // concurrent send must not leave an orphaned history entry.
                 if self.inference_running.load(Ordering::SeqCst) {
@@ -609,7 +612,7 @@ impl AppState {
                         .as_str()
                         .unwrap_or(&id)
                         .to_string();
-                    *self.active_job.lock().unwrap() = Some(ActiveJob {
+                    *self.active_job.lock().unwrap_or_else(|e| e.into_inner()) = Some(ActiveJob {
                         id: id.clone(),
                         chat_id,
                         code: 1,
@@ -623,7 +626,7 @@ impl AppState {
                         // Pairing can be slow. Wait only after accepting the
                         // turn and releasing the disk lock. Only the private
                         // job copy receives session keys.
-                        job["wifi"] = Value::String(me.wifi.lock().unwrap().config());
+                        job["wifi"] = Value::String(me.wifi.lock().unwrap_or_else(|e| e.into_inner()).config());
                         let handles = inference::RunnerHandles {
                             active_child: Arc::clone(&me.inference_child),
                             cancelled: Arc::clone(&me.inference_cancelled),
@@ -636,7 +639,7 @@ impl AppState {
                             &me.disk_lock,
                             handles,
                             |eid, code, text| {
-                                if let Some(cur) = me.active_job.lock().unwrap().as_mut() {
+                                if let Some(cur) = me.active_job.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
                                     if cur.id == eid {
                                         cur.code = code;
                                         cur.text = text.to_string();
@@ -650,7 +653,7 @@ impl AppState {
                             |raw_done| {
                                 // Release once. A second clear after run_job
                                 // could overwrite the following job's state.
-                                *me.active_job.lock().unwrap() = None;
+                                *me.active_job.lock().unwrap_or_else(|e| e.into_inner()) = None;
                                 me.inference_running.store(false, Ordering::SeqCst);
                                 me.hub.emit("done", json!({"raw": raw_done}));
                             },
@@ -658,9 +661,9 @@ impl AppState {
                     });
                     if worker.is_err() {
                         let reason = "生成用のスレッドを開始できませんでした。";
-                        let _disk = self.disk_lock.lock().unwrap();
+                        let _disk = self.disk_lock.lock().unwrap_or_else(|e| e.into_inner());
                         let _ = self.call_core(json!({"op":"finish", "id":id, "reason":reason}));
-                        *self.active_job.lock().unwrap() = None;
+                        *self.active_job.lock().unwrap_or_else(|e| e.into_inner()) = None;
                         self.inference_running.store(false, Ordering::SeqCst);
                         return Err(reason.into());
                     }
@@ -669,7 +672,7 @@ impl AppState {
             }
             "menu" | "load" => {
                 let mut out = {
-                    let _g = self.disk_lock.lock().unwrap();
+                    let _g = self.disk_lock.lock().unwrap_or_else(|e| e.into_inner());
                     self.call_core(a)?
                 };
                 self.attach_status(&mut out);
@@ -678,12 +681,12 @@ impl AppState {
             "favorite" | "history" | "rename" | "open" | "new" | "remove" | "settings"
             | "appearance" | "prompts" | "savePrompt" | "deletePrompt"
             | "storage" | "select" => {
-                let _g = self.disk_lock.lock().unwrap();
+                let _g = self.disk_lock.lock().unwrap_or_else(|e| e.into_inner());
                 return self.call_core(a);
             }
             "forget" | "renameModel" | "setLoras" | "forgetLora" | "disableBuiltin"
             | "restoreBuiltin" => {
-                let _g = self.disk_lock.lock().unwrap();
+                let _g = self.disk_lock.lock().unwrap_or_else(|e| e.into_inner());
                 if self.inference_running.load(Ordering::SeqCst) {
                     return Err("生成を停止してからモデルを管理してください。".to_string());
                 }
@@ -695,7 +698,7 @@ impl AppState {
 
     fn run_transfer(self: &Arc<Self>, download_4b: bool, a: Value) -> Result<Value, String> {
         {
-            let _disk = self.disk_lock.lock().unwrap();
+            let _disk = self.disk_lock.lock().unwrap_or_else(|e| e.into_inner());
             if self.inference_running.load(Ordering::SeqCst) {
                 return Err("生成中です。".into());
             }
@@ -718,7 +721,7 @@ impl AppState {
         } else {
             a["name"].as_str().unwrap_or("").to_string()
         };
-        *self.active_transfer.lock().unwrap() = Some(ActiveTransfer {
+        *self.active_transfer.lock().unwrap_or_else(|e| e.into_inner()) = Some(ActiveTransfer {
             download: download_4b,
             title,
             done: 0,
@@ -730,7 +733,7 @@ impl AppState {
             Ok(v) => v.to_string(),
             Err(msg) => json!({"failure": msg}).to_string(),
         };
-        *self.active_transfer.lock().unwrap() = None;
+        *self.active_transfer.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.transfer_active.store(false, Ordering::SeqCst);
         self.hub.emit("transferDone", json!({"raw": raw_event}));
         res
@@ -771,7 +774,7 @@ impl AppState {
                 fs::rename(&part, &target)
                     .map_err(|_| "共有部品を保存できませんでした。".to_string())?;
             }
-            let _g = self.disk_lock.lock().unwrap();
+            let _g = self.disk_lock.lock().unwrap_or_else(|e| e.into_inner());
             return Ok(json!({
                 "componentId": cid,
                 "componentState": nagi::image_formats::component_status(&self.data_dir),
@@ -864,7 +867,7 @@ impl AppState {
                 .to_string());
             }
 
-            let _g = self.disk_lock.lock().unwrap();
+            let _g = self.disk_lock.lock().unwrap_or_else(|e| e.into_inner());
             fs::rename(&stage, &target)
                 .map_err(|_| "ファイルを保存できませんでした。".to_string())?;
             let final_size = fs::metadata(&target).map(|m| m.len()).unwrap_or(0);
@@ -916,7 +919,7 @@ impl AppState {
             is_component: bool,
         }
 
-        let slots_guard = self.image_slots.lock().unwrap();
+        let slots_guard = self.image_slots.lock().unwrap_or_else(|e| e.into_inner());
         let mut meta = serde_json::Map::new();
         let mut total = 0u64;
         let mut copy_bytes = 0u64;
@@ -982,6 +985,10 @@ impl AppState {
                 }
             }
         }
+        let base_prediction = slots_guard
+            .get("base")
+            .map(|s| s.prediction.clone())
+            .unwrap_or_default();
         drop(slots_guard);
 
         let free = platform::free_disk_space(&self.data_dir);
@@ -1044,7 +1051,7 @@ impl AppState {
                 .first()
                 .map(|p| p.name.clone())
                 .unwrap_or_default();
-            let reg = json!({
+            let mut reg = json!({
                 "op": "register",
                 "id": id,
                 "type": "image",
@@ -1055,11 +1062,14 @@ impl AppState {
                 "size": total,
                 "newChat": request["newChat"].as_bool().unwrap_or(false),
             });
-            let _g = self.disk_lock.lock().unwrap();
+            if matches!(base_prediction.as_str(), "v" | "edm_v") {
+                reg["prediction"] = json!(base_prediction);
+            }
+            let _g = self.disk_lock.lock().unwrap_or_else(|e| e.into_inner());
             let st = self.call_core(reg)?;
             keep = st.get("failure").is_none();
             if keep {
-                self.image_slots.lock().unwrap().clear();
+                self.image_slots.lock().unwrap_or_else(|e| e.into_inner()).clear();
             }
             Ok(st)
         })();

@@ -55,6 +55,7 @@ const schedules = {
   discrete: 'Discrete',
   karras: 'Karras',
   exponential: 'Exponential',
+  ays: 'AYS (Align Your Steps)',
   simple: 'Simple',
   sgm_uniform: 'SGM Uniform',
   beta: 'Beta',
@@ -68,6 +69,37 @@ const schedules = {
   logit_normal: 'Logit-Normal',
 };
 const clipSkips = { 0: '自動', 1: '1', 2: '2' };
+const predictions = {
+  auto: '自動（モデルに合わせる）',
+  eps: 'EPS（標準ノイズ予測）',
+  v: 'V-pred（速度予測）',
+  edm_v: 'EDM V-pred',
+  flow: 'Flow（SD3 / Z-Image / Anima 等）',
+  flux_flow: 'FLUX Flow',
+};
+const predictionShort = {
+  eps: 'EPS',
+  v: 'V-pred',
+  edm_v: 'EDM V-pred',
+  flow: 'Flow',
+  flux_flow: 'FLUX Flow',
+};
+const flowFormatIds = new Set(['sd3', 'sd35', 'flux1', 'flux2klein', 'zimage', 'chroma', 'anima', 'qwenimage']);
+const flowShiftPresets = [0, 1, 2, 3, 5, 7];
+const predictionHints = {
+  auto: '自動（モデルヘッダーと方式から判定）。通常はこのままで問題ありません。',
+  eps: 'EPS: SD 1.5 / SDXL / Illustrious / Hassaku XL 等の標準ノイズ予測向け。',
+  v: 'V-pred: NoobAI-XL v-pred や SD 2.1 (768) 等の速度予測向け。ノイズや破綻が出る場合は EPS と切り替えてください。',
+  edm_v: 'EDM V-pred: CosXL / Playground v2.5 等の EDM 速度予測向け。',
+  flow: 'Flow: SD 3 / 3.5・Z-Image・Chroma・Anima・Qwen-Image 等の Flow 系向け。',
+  flux_flow: 'FLUX Flow: FLUX.1 / FLUX.2 系の Flow 予測向け。',
+};
+const rngTypes = {
+  auto: '自動',
+  cuda: 'CUDA（GPU互換）',
+  cpu: 'CPU',
+  std_default: '標準（std）',
+};
 const imageDefaults = {
   width: 384,
   height: 384,
@@ -78,6 +110,12 @@ const imageDefaults = {
   clipSkip: 0,
   seed: null,
   negative: '',
+  prediction: 'auto',
+  rngType: 'auto',
+  samplerRngType: 'auto',
+  flowShift: 0,
+  eta: 0,
+  distilledGuidance: 0,
 };
 let reuseEntry = null;
 let currentSettingsGuide = defaultGuide;
@@ -98,10 +136,12 @@ function buildGuide(format, model) {
         .join(' ')
         .toLowerCase()
     : '';
+  let result = { ...base, label, hint: '', prediction: 'auto' };
   if (source) {
+    const hints = [];
     if (/(?:^|[^a-z0-9])(schnell|4[-_ ]?steps?)(?:$|[^a-z0-9])/.test(source)) {
-      return {
-        ...base,
+      result = {
+        ...result,
         steps: 4,
         stepsMin: 2,
         stepsMax: 8,
@@ -109,13 +149,11 @@ function buildGuide(format, model) {
         cfg: 1,
         cfgMin: 1,
         cfgMax: 1.5,
-        label,
-        hint: '高速モデル（4ステップ目安）',
       };
-    }
-    if (/z[-_ ]?image[-_ ]?turbo|(?:^|[^a-z0-9])8[-_ ]?steps?(?:$|[^a-z0-9])/.test(source)) {
-      return {
-        ...base,
+      hints.push('高速モデル（4ステップ目安）');
+    } else if (/z[-_ ]?image[-_ ]?turbo|(?:^|[^a-z0-9])8[-_ ]?steps?(?:$|[^a-z0-9])/.test(source)) {
+      result = {
+        ...result,
         steps: 8,
         stepsMin: 4,
         stepsMax: 12,
@@ -123,13 +161,11 @@ function buildGuide(format, model) {
         cfg: 1,
         cfgMin: 1,
         cfgMax: 1.5,
-        label,
-        hint: '高速モデル（8ステップ目安）',
       };
-    }
-    if (/turbo/.test(source)) {
-      return {
-        ...base,
+      hints.push('高速モデル（8ステップ目安）');
+    } else if (/turbo/.test(source)) {
+      result = {
+        ...result,
         steps: 4,
         stepsMin: 1,
         stepsMax: 6,
@@ -137,13 +173,11 @@ function buildGuide(format, model) {
         cfg: 1,
         cfgMin: 1,
         cfgMax: 2,
-        label,
-        hint: 'Turbo系（1〜4ステップ目安）',
       };
-    }
-    if (/(lightning|lcm|hyper)/.test(source)) {
-      return {
-        ...base,
+      hints.push('Turbo系（1〜4ステップ目安）');
+    } else if (/(lightning|lcm|hyper)/.test(source)) {
+      result = {
+        ...result,
         steps: 6,
         stepsMin: 4,
         stepsMax: 8,
@@ -151,12 +185,25 @@ function buildGuide(format, model) {
         cfg: 1.5,
         cfgMin: 1,
         cfgMax: 2,
-        label,
-        hint: '蒸留・高速系（4〜8ステップ目安）',
       };
+      hints.push('蒸留・高速系（4〜8ステップ目安）');
     }
+    if ((model && model.detectedPrediction === 'v') || /v[-_ ]?pred/.test(source)) {
+      result.prediction = 'v';
+      hints.push('V-pred系（詳細設定でV-pred推奨）');
+    } else if ((model && model.detectedPrediction === 'edm_v') || /(edm[-_ ]?v|cosxl)/.test(source)) {
+      result.prediction = 'edm_v';
+      hints.push('EDM V-pred系');
+    }
+    result.hint = hints.join(' / ');
+  } else if (model && model.detectedPrediction === 'v') {
+    result.prediction = 'v';
+    result.hint = 'V-pred系（詳細設定でV-pred推奨）';
+  } else if (model && model.detectedPrediction === 'edm_v') {
+    result.prediction = 'edm_v';
+    result.hint = 'EDM V-pred系';
   }
-  return { ...base, label, hint: '' };
+  return result;
 }
 function presetLabel(guide, steps) {
   const idx = guide.presets.indexOf(steps);
@@ -168,8 +215,9 @@ function effectiveImageSettings(model) {
 function summaryText(opts, model = activeImageModel()) {
   const guide = buildGuide(model && imageFormat(model.imageFormat), model);
   const q = presetLabel(guide, opts.steps);
+  const pred = opts.prediction && opts.prediction !== 'auto' ? ' · ' + (predictionShort[opts.prediction] || opts.prediction) : '';
   return (
-    opts.width + ' × ' + opts.height + ' px　' + (q ? q + ' · ' : '') + opts.steps + 'ステップ'
+    opts.width + ' × ' + opts.height + ' px　' + (q ? q + ' · ' : '') + opts.steps + 'ステップ' + pred
   );
 }
 function updatePictureShortcut(model) {
@@ -326,6 +374,7 @@ function settings(kind, entry) {
           <span><b>詳細設定</b><small id="tuneInfo"></small></span>${icon('down')}
         </button>
         <div id="fineTune" hidden>
+          <div class="settingTitle"><h3>生成パラメーター</h3><span>基本調整</span></div>
           <div class="stepControl">
             <label for="stepsInput">ステップ数</label>
             <div class="stepStepper">
@@ -349,13 +398,29 @@ function settings(kind, entry) {
           <p class="hint">空欄なら毎回変わります。同じ構図を試すときは0〜2,147,483,647の整数で固定します。</p>
           <label for="negative">除外したい要素<small>ネガティブプロンプト</small></label>
           <textarea id="negative" maxlength="600" rows="2" placeholder="例　blurry, watermark, text"></textarea>
+          <div class="settingTitle"><h3>サンプリング</h3><span>手法</span></div>
           <label for="sampler">サンプラー</label>
           <select id="sampler">${optionLabels(samplers)}</select>
+          ${format && !format.clip
+            ? '<label for="schedule">スケジューラー</label><select id="schedule">' + optionLabels(schedules) + '</select><select id="clipSkip" hidden>' + optionLabels(clipSkips) + '</select>'
+            : '<div class="methodLine"><label>スケジューラー<select id="schedule">' + optionLabels(schedules) + '</select></label><label>CLIPスキップ<select id="clipSkip">' + optionLabels(clipSkips) + '</select></label></div>'}
+          <div class="settingTitle"><h3>モデル方式・再現性</h3><span>迷ったら自動</span></div>
           <div class="methodLine">
-            <label>スケジューラー<select id="schedule">${optionLabels(schedules)}</select></label>
-            <label ${format && !format.clip ? 'hidden' : ''}>CLIPスキップ<select id="clipSkip">${optionLabels(clipSkips)}</select></label>
+            <label>予測方式（Prediction）<select id="prediction">${optionLabels(predictions)}</select></label>
+            <label>乱数生成器（RNG）<select id="rngType">${optionLabels(rngTypes)}</select></label>
           </div>
-          <p class="hint">モデルに推奨値があれば合わせてください。迷ったら自動のままで使えます。</p>
+          <p class="hint" id="predictionAdvice"></p>
+          <label for="samplerRngType">サンプラーRNG（任意）</label>
+          <select id="samplerRngType">${optionLabels(rngTypes)}</select>
+          <label for="eta">ETA（任意・SDE/DDIM系）<output id="etaValue"></output></label>
+          <input id="eta" type="range" min="0" max="2" step="0.1">
+          <div id="flowShiftGroup">
+            <label for="flowShift">Flow Shift（任意）<output id="flowShiftValue"></output></label>
+            <input id="flowShift" type="range" min="0" max="20" step="0.5">
+            <div class="stepChips" role="group" aria-label="よく使うFlow Shift">${flowShiftPresets.map((n) => '<button type="button" class="stepChip" data-act="flowShiftChip" data-id="' + n + '">' + (n === 0 ? '自動' : n) + '</button>').join('')}</div>
+            <label for="distilledGuidance">Distilled Guidance（任意・FLUX.1 dev等）<output id="distilledGuidanceValue"></output></label>
+            <input id="distilledGuidance" type="range" min="0" max="15" step="0.5">
+          </div>
         </div>
         ${note ? '<p class="hint supportNote">' + note + '</p>' : ''}
         ${scopeHtml}
@@ -428,10 +493,10 @@ function settings(kind, entry) {
     if (validSteps(n)) $('steps').value = n;
     refreshStudio();
   };
-  ['widthPx', 'heightPx', 'cfg', 'seed', 'negative'].forEach(
+  ['widthPx', 'heightPx', 'cfg', 'flowShift', 'eta', 'distilledGuidance', 'seed', 'negative'].forEach(
     (id) => ($(id).oninput = refreshStudio),
   );
-  ['sampler', 'schedule', 'clipSkip'].forEach((id) => ($(id).onchange = refreshStudio));
+  ['sampler', 'schedule', 'clipSkip', 'prediction', 'rngType', 'samplerRngType'].forEach((id) => ($(id).onchange = refreshStudio));
 }
 function populateImage(opts) {
   $('widthPx').value = opts.width;
@@ -439,6 +504,12 @@ function populateImage(opts) {
   ['steps', 'cfg', 'sampler', 'schedule', 'negative', 'clipSkip'].forEach(
     (id) => ($(id).value = opts[id]),
   );
+  $('prediction').value = opts.prediction || 'auto';
+  $('rngType').value = opts.rngType || 'auto';
+  $('samplerRngType').value = opts.samplerRngType || 'auto';
+  $('flowShift').value = Number.isFinite(opts.flowShift) ? opts.flowShift : 0;
+  $('eta').value = Number.isFinite(opts.eta) ? opts.eta : 0;
+  $('distilledGuidance').value = Number.isFinite(opts.distilledGuidance) ? opts.distilledGuidance : 0;
   $('stepsInput').value = opts.steps;
   $('seed').value = opts.seed === null ? '' : opts.seed;
   refreshStudio();
@@ -470,6 +541,12 @@ function readStudio() {
     sampler: $('sampler').value,
     schedule: $('schedule').value,
     clipSkip: +$('clipSkip').value,
+    prediction: $('prediction').value,
+    rngType: $('rngType').value,
+    samplerRngType: $('samplerRngType').value,
+    flowShift: +$('flowShift').value,
+    eta: +$('eta').value,
+    distilledGuidance: +$('distilledGuidance').value,
   };
 }
 function dimensions(r, longest) {
@@ -511,6 +588,9 @@ function setSteps(value) {
 function refreshStudio() {
   progressTrack($('steps'));
   progressTrack($('cfg'));
+  progressTrack($('flowShift'));
+  progressTrack($('eta'));
+  progressTrack($('distilledGuidance'));
   const o = readStudio();
   const guide = currentSettingsGuide;
   const dimValid = validDimension(o.width) && validDimension(o.height);
@@ -523,6 +603,9 @@ function refreshStudio() {
   panel
     .querySelectorAll('[data-act="stepChip"]')
     .forEach((el) => pressed(el, stepsValid && +el.dataset.id === o.steps));
+  panel
+    .querySelectorAll('[data-act="flowShiftChip"]')
+    .forEach((el) => pressed(el, +el.dataset.id === o.flowShift));
   panel
     .querySelectorAll('[data-act="ratio"]')
     .forEach((el) => pressed(el, ratios[el.dataset.id] === aspect));
@@ -546,6 +629,24 @@ function refreshStudio() {
       .join('') + '<option value="custom">サイズを指定</option>';
   preset.value = dimValid ? o.width + 'x' + o.height : 'custom';
   $('cfgValue').textContent = o.cfg.toFixed(1);
+  $('flowShiftValue').textContent = o.flowShift > 0 ? o.flowShift.toFixed(1) : '自動';
+  $('etaValue').textContent = o.eta > 0 ? o.eta.toFixed(1) : '自動';
+  $('distilledGuidanceValue').textContent = o.distilledGuidance > 0 ? o.distilledGuidance.toFixed(1) : '自動';
+  const predAdvice = $('predictionAdvice');
+  if (predAdvice) {
+    const activeM = activeImageModel();
+    const isFlowFmt = !!(activeM && flowFormatIds.has(activeM.imageFormat));
+    const isUnetFmt = !!(activeM && ['sd15', 'sd2', 'sdxl'].includes(activeM.imageFormat));
+    const famMismatch =
+      o.prediction !== 'auto' &&
+      ((isFlowFmt && ['eps', 'v', 'edm_v'].includes(o.prediction)) ||
+        (isUnetFmt && ['flow', 'flux_flow'].includes(o.prediction)));
+    const recMismatch = guide.prediction !== 'auto' && o.prediction !== guide.prediction;
+    predAdvice.textContent = famMismatch
+      ? '警告: 現在のモデル方式と予測方式が一致していない可能性があります。「自動」を推奨します。'
+      : predictionHints[o.prediction] || predictionHints.auto;
+    predAdvice.classList.toggle('warnText', famMismatch || recMismatch);
+  }
   const stepAdvice = $('stepAdvice');
   stepAdvice.classList.toggle('warnText', !stepsValid || stepOutOfRange);
   stepAdvice.textContent = !stepsValid
@@ -564,23 +665,43 @@ function refreshStudio() {
     : '大きくすると指示に近づきますが、色が強く出ることがあります。';
   const guideBar = $('guideBar');
   if (guideBar) {
-    const out = !stepsValid || stepOutOfRange || cfgOutOfRange;
-    const matched = stepsValid && o.steps === guide.steps && o.cfg === guide.cfg;
+    const predMismatch = guide.prediction !== 'auto' && o.prediction !== guide.prediction;
+    const out = !stepsValid || stepOutOfRange || cfgOutOfRange || predMismatch;
+    const matched = stepsValid && o.steps === guide.steps && o.cfg === guide.cfg && !predMismatch;
     guideBar.classList.toggle('warn', out);
     const applyBtn = guideBar.querySelector('.guideApply');
     if (applyBtn) {
-      applyBtn.textContent = matched ? '推奨値を使用中' : '推奨 ' + guide.steps + ' / CFG ' + formatNumber(guide.cfg);
+      const predTag =
+        guide.prediction === 'v' ? ' / V-pred' : guide.prediction === 'edm_v' ? ' / EDM V-pred' : '';
+      applyBtn.textContent = matched
+        ? '推奨値を使用中'
+        : '推奨 ' + guide.steps + ' / CFG ' + formatNumber(guide.cfg) + predTag;
       applyBtn.disabled = matched;
     }
   }
-  const changed = o.negative || o.sampler !== 'auto' || o.schedule !== 'auto' || o.clipSkip;
+  const flowGroup = $('flowShiftGroup');
+  if (flowGroup) {
+    const model = activeImageModel();
+    const isFlowFmt = !!(model && flowFormatIds.has(model.imageFormat));
+    const isFlowPred = o.prediction === 'flow' || o.prediction === 'flux_flow';
+    flowGroup.hidden = !(isFlowFmt || isFlowPred || o.flowShift > 0 || o.distilledGuidance > 0);
+  }
+  const tags = [];
+  if (o.prediction && o.prediction !== 'auto') tags.push(predictionShort[o.prediction] || o.prediction);
+  if (o.rngType && o.rngType !== 'auto') tags.push(o.rngType === 'std_default' ? 'RNG: std' : 'RNG: ' + o.rngType.toUpperCase());
+  if (o.samplerRngType && o.samplerRngType !== 'auto') tags.push('SRNG: ' + (o.samplerRngType === 'std_default' ? 'std' : o.samplerRngType.toUpperCase()));
+  if (o.eta > 0) tags.push('ETA ' + o.eta.toFixed(1));
+  if (o.flowShift > 0) tags.push('Shift ' + formatNumber(o.flowShift));
+  if (o.distilledGuidance > 0) tags.push('DG ' + formatNumber(o.distilledGuidance));
+  const otherChanged = o.negative || o.sampler !== 'auto' || o.schedule !== 'auto' || o.clipSkip;
+  if (!tags.length && otherChanged) tags.push('調整あり');
   $('tuneInfo').textContent =
     (stepsValid ? o.steps + 'ステップ　' : 'ステップ未確認　') +
     'CFG ' +
     o.cfg +
     '　' +
     (o.seed === null ? 'シード自動' : 'シード固定') +
-    (changed ? '　調整あり' : '');
+    (tags.length ? '　' + tags.join(' · ') : '');
   const effSteps = stepsValid ? o.steps : 1;
   const area = Math.ceil(o.width / 64) * Math.ceil(o.height / 64);
   const load = area * effSteps * (twoStepSamplers.has(o.sampler) ? 2 : 1);
@@ -714,7 +835,15 @@ function previewImage(id, focusAct) {
       meta('CFG', o.cfg) +
       meta('サンプラー', samplers[o.sampler]) +
       meta('スケジューラー', schedules[o.schedule]) +
-      meta('CLIPスキップ', clipSkips[o.clipSkip]) +
+      (o.clipSkip || !entry.modelId || (() => { const m = state.models.find((x) => x.id === entry.modelId); const f = m && imageFormat(m.imageFormat); return !f || f.clip; })()
+        ? meta('CLIPスキップ', clipSkips[o.clipSkip])
+        : '') +
+      (o.prediction && o.prediction !== 'auto' ? meta('予測方式', predictionShort[o.prediction] || o.prediction) : '') +
+      (o.rngType && o.rngType !== 'auto' ? meta('RNG', rngTypes[o.rngType] || o.rngType) : '') +
+      (o.samplerRngType && o.samplerRngType !== 'auto' ? meta('サンプラーRNG', rngTypes[o.samplerRngType] || o.samplerRngType) : '') +
+      (o.eta > 0 ? meta('ETA', o.eta.toFixed(1)) : '') +
+      (o.flowShift > 0 ? meta('Flow Shift', formatNumber(o.flowShift)) : '') +
+      (o.distilledGuidance > 0 ? meta('Distilled Guidance', formatNumber(o.distilledGuidance)) : '') +
       (entry.loras || []).map((a) => meta('LoRA', a.name + ' × ' + a.weight)).join('') +
       (o.negative ? meta('除外', o.negative) : '') +
       '</dl></div>' +
@@ -758,6 +887,10 @@ async function studioAction(act, id) {
     case 'stepChip':
       setSteps(id);
       break;
+    case 'flowShiftChip':
+      $('flowShift').value = id;
+      refreshStudio();
+      break;
     case 'stepDown': {
       const cur = num('stepsInput');
       setSteps(validSteps(cur) ? cur - 1 : currentSettingsGuide.steps);
@@ -772,6 +905,9 @@ async function studioAction(act, id) {
       $('steps').value = currentSettingsGuide.steps;
       $('stepsInput').value = currentSettingsGuide.steps;
       $('cfg').value = currentSettingsGuide.cfg;
+      if (currentSettingsGuide.prediction && currentSettingsGuide.prediction !== 'auto') {
+        $('prediction').value = currentSettingsGuide.prediction;
+      }
       refreshStudio();
       toast('推奨設定を反映しました。保存すると確定します');
       break;

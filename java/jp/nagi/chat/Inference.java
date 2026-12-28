@@ -29,6 +29,7 @@ public final class Inference extends Service {
         String[] paths, float[] weights, String peers);
     private native int[] image(String[] bindings, byte[] prompt, byte[] negative, int width,
         int height, int steps, int seed, int clipSkip, float cfg, byte[] sampler, byte[] schedule,
+        byte[] prediction, byte[] rngType, byte[] samplerRngType, float flowShift, float eta, float distilledGuidance,
         String[] paths, float[] weights, String peers);
 
     // Decode the bytes in place for UI updates. Copying the entire growing
@@ -484,7 +485,13 @@ public final class Inference extends Service {
                     options.getInt("steps"), options.getInt("seed"), options.getInt("clipSkip"),
                     (float) options.getDouble("cfg"),
                     options.getString("sampler").getBytes(StandardCharsets.UTF_8),
-                    options.getString("schedule").getBytes(StandardCharsets.UTF_8), paths, weights, wifiPeers);
+                    options.getString("schedule").getBytes(StandardCharsets.UTF_8),
+                    options.optString("prediction", "auto").getBytes(StandardCharsets.UTF_8),
+                    options.optString("rngType", "auto").getBytes(StandardCharsets.UTF_8),
+                    options.optString("samplerRngType", "auto").getBytes(StandardCharsets.UTF_8),
+                    (float) options.optDouble("flowShift", 0.0),
+                    (float) options.optDouble("eta", 0.0),
+                    (float) options.optDouble("distilledGuidance", 0.0), paths, weights, wifiPeers);
                 if (colors == null || colors.length != width * height) {
                     String base = paths.length > 0
                         ? "LoRAと画像モデルの組み合わせを確認してください。LoRAをオフにして再試行できます。"

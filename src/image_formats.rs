@@ -1743,6 +1743,14 @@ pub fn probe(raw: &[u8], length: Option<u64>) -> Result<Value> {
         if let Some(variant) = flux2_variant(&h) {
             out["variant"] = json!(variant);
         }
+        if has_key(&h, "v_pred") {
+            out["prediction"] = json!("v");
+        } else if has_key(&h, "edm_v") {
+            out["prediction"] = json!("edm_v");
+        }
+        if has_key(&h, "ztsnr") {
+            out["ztsnr"] = json!(true);
+        }
         Ok(out)
     } else {
         // Manual selection never bypasses validation or requires a full copy
@@ -1931,20 +1939,50 @@ fn recommended_params(f: &Format, model: &Value) -> (u32, f64) {
     (f.guide.steps, f.guide.cfg)
 }
 
-// Pre-populate per-model recommended steps/CFG when registering a format or
-// distilled variant whose defaults differ from SD 1.5's global 16 steps / CFG 7.
+fn recommended_prediction(model: &Value) -> &'static str {
+    match model["detectedPrediction"].as_str() {
+        Some("v") => return "v",
+        Some("edm_v") => return "edm_v",
+        _ => {}
+    }
+    let mut parts = Vec::new();
+    for v in [
+        model["name"].as_str(),
+        model["fileName"].as_str(),
+        model["files"]["base"]["fileName"].as_str(),
+    ] {
+        if let Some(s) = v.filter(|s| !s.is_empty()) {
+            parts.push(s.to_ascii_lowercase());
+        }
+    }
+    let source = parts.join(" ");
+    if source.contains("v-pred") || source.contains("v_pred") || has_ascii_word(&source, "vpred") {
+        "v"
+    } else if source.contains("edm-v") || source.contains("edm_v") || source.contains("cosxl") {
+        "edm_v"
+    } else {
+        "auto"
+    }
+}
+
+// Pre-populate per-model recommended steps/CFG/prediction when registering a format or
+// distilled/v-pred variant whose defaults differ from SD 1.5's global 16 steps / CFG 7.
 pub fn seed_default_settings(model: &mut Value, base_settings: &Value) -> Result<()> {
     if model["imageSettings"].is_object() {
         return Ok(());
     }
     let f = format(id(model))?;
     let (steps, cfg) = recommended_params(f, model);
-    if steps == 16 && (cfg - 7.0).abs() < f64::EPSILON && f.clip {
+    let prediction = recommended_prediction(model);
+    if steps == 16 && (cfg - 7.0).abs() < f64::EPSILON && f.clip && prediction == "auto" {
         return Ok(());
     }
     let mut seeded = crate::picture::checked(base_settings)?;
     seeded["steps"] = json!(steps);
     seeded["cfg"] = json!(cfg);
+    if prediction != "auto" {
+        seeded["prediction"] = json!(prediction);
+    }
     if !f.clip {
         seeded["clipSkip"] = json!(0);
     }

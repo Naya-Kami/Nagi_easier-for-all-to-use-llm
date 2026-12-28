@@ -591,6 +591,12 @@ async function main() {
       sampler: 'dpm++2m',
       schedule: 'karras',
       clipSkip: 2,
+      prediction: 'auto',
+      rngType: 'auto',
+      samplerRngType: 'auto',
+      flowShift: 0,
+      eta: 0,
+      distilledGuidance: 0,
     });
     await click('picture');
     assert(await page.isVisible('#manualSize'));

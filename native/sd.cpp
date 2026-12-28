@@ -16,7 +16,9 @@ static string utf8(JNIEnv* env, jbyteArray input) {
 extern "C" JNIEXPORT jintArray JNICALL Java_jp_nagi_chat_Inference_image(
         JNIEnv* env, jobject me, jobjectArray bindings, jbyteArray text, jbyteArray negative,
         jint width, jint height, jint steps, jint seed, jint clipSkip, jfloat cfg,
-        jbyteArray sampler, jbyteArray schedule, jobjectArray paths, jfloatArray weights, jstring wifiPeers) {
+        jbyteArray sampler, jbyteArray schedule, jbyteArray prediction, jbyteArray rngType,
+        jbyteArray samplerRngType, jfloat flowShift, jfloat eta, jfloat distilledGuidance,
+        jobjectArray paths, jfloatArray weights, jstring wifiPeers) {
     struct LogCapture {
         mutex mu;
         string lastError;
@@ -38,6 +40,12 @@ extern "C" JNIEXPORT jintArray JNICALL Java_jp_nagi_chat_Inference_image(
             &logs, false);
         NagiPicture picture{width, height, steps, seed, clipSkip, cfg, utf8(env, sampler),
                             utf8(env, schedule), utf8(env, text), utf8(env, negative)};
+        picture.prediction = prediction ? utf8(env, prediction) : "auto";
+        picture.rngType = rngType ? utf8(env, rngType) : "auto";
+        picture.samplerRngType = samplerRngType ? utf8(env, samplerRngType) : "auto";
+        picture.flowShift = flowShift;
+        picture.eta = eta;
+        picture.distilledGuidance = distilledGuidance;
         if (!readAdapters(env, paths, weights, picture.adapters)) return nullptr;
         if (!bindings) return nullptr;
         const auto count = env->GetArrayLength(bindings);

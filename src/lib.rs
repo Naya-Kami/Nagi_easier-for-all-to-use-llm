@@ -337,6 +337,11 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
             }
             if model["type"] == "image" {
                 image_formats::register(&mut model, a)?;
+                if let Some(pred) = a["prediction"].as_str() {
+                    if matches!(pred, "v" | "edm_v") {
+                        model["detectedPrediction"] = json!(pred);
+                    }
+                }
                 image_formats::seed_default_settings(&mut model, &st["imageSettings"])?;
             }
             if a["preferred"] == true {
@@ -712,8 +717,13 @@ pub extern "system" fn Java_jp_nagi_chat_Main_core(
     path: jni::objects::JString,
     raw: jni::objects::JString,
 ) -> jni::sys::jstring {
-    let path: String = env.get_string(&path).unwrap().into();
-    let raw: String = env.get_string(&raw).unwrap().into();
+    let (path, raw) = match (env.get_string(&path), env.get_string(&raw)) {
+        (Ok(p), Ok(r)) => (String::from(p), String::from(r)),
+        _ => {
+            let err = json!({"failure":"入力の読み込みに失敗しました。"}).to_string();
+            return env.new_string(err).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut());
+        }
+    };
     let result = std::panic::catch_unwind(|| {
         execute(
             Path::new(&path),
@@ -722,5 +732,7 @@ pub extern "system" fn Java_jp_nagi_chat_Main_core(
     })
     .unwrap_or(Err("処理に失敗しました。"))
     .unwrap_or_else(|e| json!({"failure":e}));
-    env.new_string(result.to_string()).unwrap().into_raw()
+    env.new_string(result.to_string())
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
 }

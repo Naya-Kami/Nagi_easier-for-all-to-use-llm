@@ -22,6 +22,7 @@ final class ImageImport {
         final String name;
         final Set<String> matches = new HashSet<>();
         final String variant;
+        final String prediction;
         final JSONObject issues;
         final long size;
         final int pad;
@@ -33,6 +34,7 @@ final class ImageImport {
             size = probe.getLong("size");
             this.pad = pad;
             variant = probe.optString("variant");
+            prediction = probe.optString("prediction");
             JSONArray list = probe.optJSONArray("matches");
             if (list != null) {
                 for (int i = 0; i < list.length(); i++) {
@@ -174,6 +176,9 @@ final class ImageImport {
                 .put("imageFormat",kind).put("files",meta).put("fileName",chosen.get("base").name)
                 .put("name",request.getString("name")).put("size",total)
                 .put("newChat",request.optBoolean("newChat"));
+            String prediction = chosen.get("base").prediction;
+            if ("v".equals(prediction) || "edm_v".equals(prediction))
+                data.put("prediction", prediction);
             String state = core.call(data);
             keep = !new JSONObject(state).has("failure");
             if (keep) chosen.clear();

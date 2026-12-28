@@ -101,6 +101,8 @@ struct NagiPicture {
     float cfg;
     std::string sampler, schedule, prompt, negative;
     NagiAdapters adapters{};
+    std::string prediction = "auto", rngType = "auto", samplerRngType = "auto";
+    float flowShift = 0.0f, eta = 0.0f, distilledGuidance = 0.0f;
     static int aligned(int n) { return (n + 63) & ~63; }
 
     // The engine normally decodes overlapping 256 px tiles. With ample
@@ -123,6 +125,16 @@ struct NagiPicture {
             height > 1024 || steps < 1 || steps > 100 || clipSkip < 0 || clipSkip > 2 ||
             seed < 0 || !std::isfinite(cfg) || cfg < 1 || cfg > 15) return false;
         if (adapters.size() > 3) return false;
+        if (!prediction.empty() && prediction != "auto" &&
+            prediction != "eps" && prediction != "v" && prediction != "edm_v" &&
+            prediction != "flow" && prediction != "flux_flow") return false;
+        if (!rngType.empty() && rngType != "auto" &&
+            rngType != "cuda" && rngType != "cpu" && rngType != "std_default") return false;
+        if (!samplerRngType.empty() && samplerRngType != "auto" &&
+            samplerRngType != "cuda" && samplerRngType != "cpu" && samplerRngType != "std_default") return false;
+        if (!std::isfinite(flowShift) || flowShift < 0.0f || flowShift > 20.0f) return false;
+        if (!std::isfinite(eta) || eta < 0.0f || eta > 2.0f) return false;
+        if (!std::isfinite(distilledGuidance) || distilledGuidance < 0.0f || distilledGuidance > 15.0f) return false;
         std::vector<sd_lora_t> loras;
         for (const auto& a : adapters) {
             if (a.first.empty() || !std::isfinite(a.second) || a.second < .05f || a.second > 2.f)
@@ -179,6 +191,12 @@ struct NagiPicture {
                  sd_opt_set_int(gen, "seed", seed) || sd_opt_set_int(gen, "sample.steps", steps) ||
                  sd_opt_set_float(gen, "sample.guidance.txt_cfg", cfg) ||
                  (clipSkip && sd_opt_set_int(gen, "clip_skip", clipSkip)) ||
+                 (!prediction.empty() && prediction != "auto" && sd_opt_set_string(model, "prediction", prediction.c_str())) ||
+                 (!rngType.empty() && rngType != "auto" && sd_opt_set_string(model, "rng_type", rngType.c_str())) ||
+                 (!samplerRngType.empty() && samplerRngType != "auto" && sd_opt_set_string(model, "sampler_rng_type", samplerRngType.c_str())) ||
+                 (flowShift > 0.0f && sd_opt_set_float(gen, "sample.flow_shift", flowShift)) ||
+                 (eta > 0.0f && sd_opt_set_float(gen, "sample.eta", eta)) ||
+                 (distilledGuidance > 0.0f && sd_opt_set_float(gen, "sample.guidance.distilled_guidance", distilledGuidance)) ||
                  (sampler != "auto" && sd_opt_set_string(gen, "sample.method", sampler.c_str())) ||
                  (schedule != "auto" && sd_opt_set_string(gen, "sample.scheduler", schedule.c_str())));
     }

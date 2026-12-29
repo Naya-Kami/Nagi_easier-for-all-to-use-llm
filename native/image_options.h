@@ -82,15 +82,18 @@ inline NagiImageWeights nagiImageWeights(const NagiImageInputs& inputs,
 }
 
 // Automatically compress oversized F32/F16/BF16 image weights on load when
-// the peak stage exceeds available memory. Already-quantized and FP8 weights
-// stay untouched (enforced by sd_no_swap.cmake).
+// the peak stage exceeds available memory (or on CPU when headroom is modest,
+// where Q8_0 halves RAM and unlocks AVX2/AVX-512 VNNI int8 SIMD).
+// Already-quantized and FP8 weights stay untouched (enforced by sd_no_swap.cmake).
 inline const char* nagiImageQuantType(const NagiImageWeights& winfo,
-                                      NagiMiB available, NagiMiB room, bool keepMapped = false) {
+                                      NagiMiB available, NagiMiB room, bool keepMapped = false,
+                                      bool cpuOnly = false) {
     // A type conversion replaces the immutable mapping with an anonymous
     // copy. Keep the source representation during distributed placement.
     if (keepMapped || !available || winfo.peakPhaseMiB < 1536) return nullptr;
     if (winfo.peakPhaseMiB > *available * 2) return "q4_0";
     if (winfo.peakPhaseMiB > *available || (room && *room < 512)) return "q8_0";
+    if (cpuOnly && winfo.peakPhaseMiB >= 2048 && room && *room < 1536) return "q8_0";
     return nullptr;
 }
 
@@ -102,8 +105,26 @@ struct NagiPicture {
     std::string sampler, schedule, prompt, negative;
     NagiAdapters adapters{};
     std::string prediction = "auto", rngType = "auto", samplerRngType = "auto";
+    std::string cache = "off", weightType = "auto";
     float flowShift = 0.0f, eta = 0.0f, distilledGuidance = 0.0f;
     static int aligned(int n) { return (n + 63) & ~63; }
+
+    static bool validPrediction(const std::string& p) {
+        return p.empty() || p == "auto" || p == "eps" || p == "v" ||
+               p == "edm_v" || p == "flow" || p == "flux_flow";
+    }
+
+    static bool validRng(const std::string& r) {
+        return r.empty() || r == "auto" || r == "cuda" || r == "cpu" || r == "std_default";
+    }
+
+    static bool validCache(const std::string& c) {
+        return c.empty() || c == "off" || c == "fast" || c == "spectrum";
+    }
+
+    static bool validWeightType(const std::string& w) {
+        return w.empty() || w == "auto" || w == "none" || w == "q8_0" || w == "q4_0";
+    }
 
     // The engine normally decodes overlapping 256 px tiles. With ample
     // memory, cover each axis with fewer tiles. Keep at least 128 px of
@@ -123,18 +144,14 @@ struct NagiPicture {
                    bool compactRetry = false, bool diskFallback = false) const {
         if (!gen || !bindImageInputs(model, inputs) || width < 256 || width > 1024 || height < 256 ||
             height > 1024 || steps < 1 || steps > 100 || clipSkip < 0 || clipSkip > 2 ||
-            seed < 0 || !std::isfinite(cfg) || cfg < 1 || cfg > 15) return false;
+            seed < 0 || !std::isfinite(cfg) || cfg < 1 || cfg > 15 ||
+            !validPrediction(prediction) || !validRng(rngType) || !validRng(samplerRngType) ||
+            !validCache(cache) || !validWeightType(weightType) ||
+            !std::isfinite(flowShift) || flowShift < 0.0f || flowShift > 20.0f ||
+            !std::isfinite(eta) || eta < 0.0f || eta > 2.0f ||
+            !std::isfinite(distilledGuidance) || distilledGuidance < 0.0f || distilledGuidance > 15.0f)
+            return false;
         if (adapters.size() > 3) return false;
-        if (!prediction.empty() && prediction != "auto" &&
-            prediction != "eps" && prediction != "v" && prediction != "edm_v" &&
-            prediction != "flow" && prediction != "flux_flow") return false;
-        if (!rngType.empty() && rngType != "auto" &&
-            rngType != "cuda" && rngType != "cpu" && rngType != "std_default") return false;
-        if (!samplerRngType.empty() && samplerRngType != "auto" &&
-            samplerRngType != "cuda" && samplerRngType != "cpu" && samplerRngType != "std_default") return false;
-        if (!std::isfinite(flowShift) || flowShift < 0.0f || flowShift > 20.0f) return false;
-        if (!std::isfinite(eta) || eta < 0.0f || eta > 2.0f) return false;
-        if (!std::isfinite(distilledGuidance) || distilledGuidance < 0.0f || distilledGuidance > 15.0f) return false;
         std::vector<sd_lora_t> loras;
         for (const auto& a : adapters) {
             if (a.first.empty() || !std::isfinite(a.second) || a.second < .05f || a.second > 2.f)
@@ -149,9 +166,20 @@ struct NagiPicture {
         // Disk fallback keeps weights unquantized so stable-diffusion.cpp can
         // zero-copy mmap directly from the file instead of allocating anonymous
         // conversion buffers in RAM.
-        const char* wtype = diskFallback
-            ? nullptr
-            : nagiImageQuantType(winfo, available, room, nagiDistributed() && !compactRetry);
+        const bool keepMapped = nagiDistributed() && !compactRetry;
+        const bool cpuOnly = !device.devices[0];
+        const char* wtype = nullptr;
+        if (!diskFallback) {
+            if (compactRetry) {
+                wtype = nagiImageQuantType(winfo, available, room, false, true);
+            } else if (weightType == "q8_0" && !keepMapped) {
+                wtype = "q8_0";
+            } else if (weightType == "q4_0" && !keepMapped) {
+                wtype = "q4_0";
+            } else if (weightType != "none") {
+                wtype = nagiImageQuantType(winfo, available, room, keepMapped, cpuOnly);
+            }
+        }
         // On normal GPU runs keep the original model mmap eligible for CPU
         // access. Only enable the engine's disk parameter backend on the final
         // CPU last-resort fallback.
@@ -167,13 +195,29 @@ struct NagiPicture {
         const int tileH = compact ? 128 : tileSize(h, room, large && boost);
         const char* attnMode = diskFallback ? "off" : "auto";
         const char* convMode = diskFallback ? "off" : "auto";
+        // Use physical core count for dense SIMD/GEMM to avoid SMT contention.
+        // Keep compact q4_0 retry multi-threaded (up to 4 cores) so on-load
+        // quantization and sampling stay responsive; reserve 1 thread for the
+        // final disk fallback.
+        const unsigned baseThreads = nagiComputeThreads();
+        const unsigned threads = diskFallback ? 1u
+                               : compactRetry ? std::min(baseThreads, 4u)
+                                              : baseThreads;
+        const bool customPrediction = !prediction.empty() && prediction != "auto";
+        // Step-skipping cache requires enough steps to warm up cleanly.
+        const char* cacheMode = nullptr;
+        if (cache == "fast" && steps >= 6) cacheMode = "easycache";
+        else if (cache == "spectrum" && steps >= 8) cacheMode = "spectrum";
         // Pin computation to the selected device, and let the engine run even
         // when RAM is tight while minimizing avoidable memory overhead.
         return !(sd_opt_set_string(model, "backend", device.backend()) ||
                  (diskParams && sd_opt_set_string(model, "params_backend", "disk")) ||
                  (hostParams && sd_opt_set_string(model, "params_backend", "CPU")) ||
                  (wtype && sd_opt_set_string(model, "wtype", wtype)) ||
-                 sd_opt_set_int(model, "n_threads", compact ? 1 : nagiThreads()) ||
+                 (customPrediction && sd_opt_set_string(model, "prediction", prediction.c_str())) ||
+                 (!rngType.empty() && rngType != "auto" && sd_opt_set_string(model, "rng_type", rngType.c_str())) ||
+                 (!samplerRngType.empty() && samplerRngType != "auto" && sd_opt_set_string(model, "sampler_rng_type", samplerRngType.c_str())) ||
+                 sd_opt_set_int(model, "n_threads", threads) ||
                  sd_opt_set_bool(model, "enable_mmap", true) ||
                  sd_opt_set_bool(model, "run_once", true) ||
                  sd_opt_set_int(model, "conditioning_cache_size", 0) ||
@@ -185,18 +229,16 @@ struct NagiPicture {
                  (vaeTile && sd_opt_set_bool(gen, "vae_tiling.enabled", true)) ||
                  (tileW && sd_opt_set_int(gen, "vae_tiling.tile_size_w", tileW)) ||
                  (tileH && sd_opt_set_int(gen, "vae_tiling.tile_size_h", tileH)) ||
+                 (cacheMode && sd_opt_set_string(gen, "cache.mode", cacheMode)) ||
+                 (flowShift > 0.0f && sd_opt_set_float(gen, "sample.flow_shift", flowShift)) ||
+                 (eta > 0.0f && sd_opt_set_float(gen, "sample.eta", eta)) ||
+                 (distilledGuidance > 0.0f && sd_opt_set_float(gen, "sample.guidance.distilled_guidance", distilledGuidance)) ||
                  sd_opt_set_string(gen, "prompt", prompt.c_str()) ||
                  sd_opt_set_string(gen, "negative_prompt", negative.c_str()) ||
                  sd_opt_set_int(gen, "width", w) || sd_opt_set_int(gen, "height", h) ||
                  sd_opt_set_int(gen, "seed", seed) || sd_opt_set_int(gen, "sample.steps", steps) ||
                  sd_opt_set_float(gen, "sample.guidance.txt_cfg", cfg) ||
                  (clipSkip && sd_opt_set_int(gen, "clip_skip", clipSkip)) ||
-                 (!prediction.empty() && prediction != "auto" && sd_opt_set_string(model, "prediction", prediction.c_str())) ||
-                 (!rngType.empty() && rngType != "auto" && sd_opt_set_string(model, "rng_type", rngType.c_str())) ||
-                 (!samplerRngType.empty() && samplerRngType != "auto" && sd_opt_set_string(model, "sampler_rng_type", samplerRngType.c_str())) ||
-                 (flowShift > 0.0f && sd_opt_set_float(gen, "sample.flow_shift", flowShift)) ||
-                 (eta > 0.0f && sd_opt_set_float(gen, "sample.eta", eta)) ||
-                 (distilledGuidance > 0.0f && sd_opt_set_float(gen, "sample.guidance.distilled_guidance", distilledGuidance)) ||
                  (sampler != "auto" && sd_opt_set_string(gen, "sample.method", sampler.c_str())) ||
                  (schedule != "auto" && sd_opt_set_string(gen, "sample.scheduler", schedule.c_str())));
     }

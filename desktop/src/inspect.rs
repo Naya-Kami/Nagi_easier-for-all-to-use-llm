@@ -311,6 +311,35 @@ pub fn read_safetensors_header(path: &Path) -> Result<(Vec<u8>, u64), String> {
     Ok((header, size))
 }
 
+pub fn read_image_header(path: &Path) -> Result<(Vec<u8>, u64, bool), String> {
+    let mut f = File::open(path).map_err(|_| "ファイルを開けません。".to_string())?;
+    let size = f
+        .metadata()
+        .map_err(|_| "ファイルサイズを取得できません。".to_string())?
+        .len();
+    if size < 10 {
+        return Err("ファイルが途中で切れています。再取得してください。".to_string());
+    }
+    let mut head = [0u8; 8];
+    f.read_exact(&mut head)
+        .map_err(|_| "ファイルが途中で切れています。再取得してください。".to_string())?;
+    if head[..4] == nagi::tensors::GGUF_MAGIC {
+        let mut rest = BufReader::with_capacity(64 * 1024, f);
+        let mut chained = std::io::Cursor::new(head).chain(&mut rest);
+        let raw = nagi::tensors::read_gguf_header_stream(&mut chained, nagi::tensors::MAX_HEADER)
+            .map_err(|e| e.to_string())?;
+        return Ok((raw, size, true));
+    }
+    let n = u64::from_le_bytes(head);
+    if n < 2 || n > SAFETENSORS_MAX_HEADER || n >= size - 8 {
+        return Err("Safetensorsのヘッダーが不正か、ファイルが不完全です。".to_string());
+    }
+    let mut header = vec![0u8; n as usize];
+    f.read_exact(&mut header)
+        .map_err(|_| "ファイルが途中で切れています。再取得してください。".to_string())?;
+    Ok((header, size, false))
+}
+
 pub fn safetensors_pad(header_len: u64) -> u64 {
     if header_len < 2 || header_len > SAFETENSORS_MAX_HEADER {
         return 0;

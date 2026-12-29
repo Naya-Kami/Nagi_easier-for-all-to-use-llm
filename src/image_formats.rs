@@ -12,6 +12,7 @@ struct Part {
     option: &'static str,
     missing: &'static str,
     presets: &'static [&'static str],
+    optional: bool,
     matches: fn(&Header) -> bool,
     validate: fn(&Header) -> Result<()>,
 }
@@ -216,7 +217,7 @@ struct Format {
     name: &'static str,
     instructions: &'static str,
     parts: &'static [Part],
-    prepare_job: fn(&Format, &mut Value) -> Result<()>,
+    prepare_job: fn(&Format, &Value, &mut Value) -> Result<()>,
     lora: bool,
     clip: bool,
     guide: Guide,
@@ -228,7 +229,7 @@ const FORMATS: &[Format] = &[
     Format {
         id: "sd15",
         name: "SD 1.5",
-        instructions: "SD 1.4 / 1.5のUNet・CLIP・VAEを含む単体のSafetensorsを選びます。",
+        instructions: "SD 1.4 / 1.5のUNet・CLIP・VAEを含む単体モデル（.safetensors / .gguf）を選びます。必要に応じて外部VAEも指定できます。",
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
@@ -243,21 +244,35 @@ const FORMATS: &[Format] = &[
             note: "標準は16〜28ステップ・CFG 7前後。LCM / Lightning LoRA時は4〜8ステップ・CFG 1〜2に下げます。",
         },
         verified_on: Some("単体モデル"),
-        parts: &[Part {
-            role: "base",
-            title: "単体モデル",
-            example: "UNet・CLIP・VAEを含む .safetensors",
-            option: "model_path",
-            missing: "SD 1.5の単体モデルがありません。再登録してください。",
-            presets: &[],
-            matches: is_sd15,
-            validate: sd15,
-        }],
+        parts: &[
+            Part {
+                role: "base",
+                title: "単体モデル",
+                example: "UNet・CLIP・VAEを含む .safetensors / .gguf",
+                option: "model_path",
+                missing: "SD 1.5の単体モデルがありません。再登録してください。",
+                presets: &[],
+                optional: false,
+                matches: is_sd15,
+                validate: sd15,
+            },
+            Part {
+                role: "vae",
+                title: "外部VAE（任意）",
+                example: "vae-ft-mse-840000.safetensors（未選択時は内蔵VAEを使用）",
+                option: "vae_path",
+                missing: "外部VAEがありません。",
+                presets: &[],
+                optional: true,
+                matches: is_sd_vae_4ch,
+                validate: sd_vae_4ch,
+            },
+        ],
     },
     Format {
         id: "sd2",
         name: "SD 2.x",
-        instructions: "SD 2.0 / 2.1・SD-TurboのUNet・CLIP・VAEを含む単体のSafetensorsを選びます。",
+        instructions: "SD 2.0 / 2.1・v-pred・SD-Turboの単体モデル（.safetensors / .gguf）を選びます。必要に応じて外部VAEも指定できます。",
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
@@ -269,25 +284,39 @@ const FORMATS: &[Format] = &[
             cfg: 7.0,
             cfg_min: 1.0,
             cfg_max: 9.0,
-            note: "通常版は20〜30ステップ・CFG 7前後。SD-Turbo は1〜4ステップ・CFG 1.0が目安です。",
+            note: "通常版・v-pred版は20〜30ステップ・CFG 7前後。SD-Turbo は1〜4ステップ・CFG 1.0が目安です。",
         },
         verified_on: Some("SD-Turbo · Linux"),
-        parts: &[Part {
-            role: "base",
-            title: "単体モデル",
-            example: "v2-1_512-ema-pruned.safetensors / sd_turbo.safetensors",
-            option: "model_path",
-            missing: "SD 2.xの単体モデルがありません。再登録してください。",
-            presets: &[],
-            matches: is_sd2,
-            validate: sd2,
-        }],
+        parts: &[
+            Part {
+                role: "base",
+                title: "単体モデル",
+                example: "v2-1_768-ema-pruned.safetensors / sd_turbo.safetensors",
+                option: "model_path",
+                missing: "SD 2.xの単体モデルがありません。再登録してください。",
+                presets: &[],
+                optional: false,
+                matches: is_sd2,
+                validate: sd2,
+            },
+            Part {
+                role: "vae",
+                title: "外部VAE（任意）",
+                example: "sd2_vae.safetensors（未選択時は内蔵VAEを使用）",
+                option: "vae_path",
+                missing: "外部VAEがありません。",
+                presets: &[],
+                optional: true,
+                matches: is_sd_vae_4ch,
+                validate: sd_vae_4ch,
+            },
+        ],
     },
     Format {
         id: "sdxl",
         name: "SDXL",
         instructions:
-            "SDXL 1.0・Turbo・SSD-1B・Vega等の単体Safetensorsを選びます。VAEと2つのCLIPを内蔵したファイルが必要です。",
+            "SDXL 1.0・Illustrious・NoobAI（v-pred / ZTSNR対応）・Pony・Turbo・SSD-1B・Vega等の単体モデル（.safetensors / .gguf）を選びます。必要に応じて外部VAEも指定できます。",
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
@@ -299,25 +328,39 @@ const FORMATS: &[Format] = &[
             cfg: 6.0,
             cfg_min: 1.0,
             cfg_max: 8.0,
-            note: "通常版は20〜30ステップ・CFG 5〜7。SDXL-Turbo / Lightning は1〜8ステップ・CFG 1〜2が目安です。",
+            note: "通常版・Illustrious / NoobAI / Ponyは20〜30ステップ・CFG 5〜7。v-predモデルは詳細設定の予測方式でも切替可。Turbo / Lightningは1〜8ステップ・CFG 1〜2が目安です。",
         },
         verified_on: Some("Turbo · Linux"),
-        parts: &[Part {
-            role: "base",
-            title: "単体モデル",
-            example: "sd_xl_base_1.0.safetensors",
-            option: "model_path",
-            missing: "SDXLの単体モデルがありません。再登録してください。",
-            presets: &[],
-            matches: is_sdxl,
-            validate: sdxl,
-        }],
+        parts: &[
+            Part {
+                role: "base",
+                title: "単体モデル",
+                example: "sd_xl_base_1.0.safetensors / hassakuV3_4.safetensors / .gguf",
+                option: "model_path",
+                missing: "SDXLの単体モデルがありません。再登録してください。",
+                presets: &[],
+                optional: false,
+                matches: is_sdxl,
+                validate: sdxl,
+            },
+            Part {
+                role: "vae",
+                title: "外部VAE（任意）",
+                example: "sdxl_vae_fp16_fix.safetensors（未選択時は内蔵VAEを使用）",
+                option: "vae_path",
+                missing: "外部VAEがありません。",
+                presets: &[],
+                optional: true,
+                matches: is_sd_vae_4ch,
+                validate: sd_vae_4ch,
+            },
+        ],
     },
     Format {
         id: "sd3",
         name: "SD 3",
         instructions:
-            "CLIPを内蔵したSD 3 / 3.5の単体Safetensorsを選びます。テキストエンコーダが別ファイルの場合は「SD 3.5」を使います。",
+            "CLIPを内蔵したSD 3 / 3.5の単体モデル（.safetensors / .gguf）を選びます。テキストエンコーダが別ファイルの場合は「SD 3.5」を使います。",
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
@@ -335,10 +378,11 @@ const FORMATS: &[Format] = &[
         parts: &[Part {
             role: "base",
             title: "単体モデル",
-            example: "sd3_medium_incl_clips_t5xxlfp8.safetensors",
+            example: "sd3_medium_incl_clips_t5xxlfp8.safetensors / .gguf",
             option: "model_path",
             missing: "SD 3の単体モデルがありません。再登録してください。",
             presets: &[],
+            optional: false,
             matches: is_sd3_aio,
             validate: sd3_aio,
         }],
@@ -346,7 +390,7 @@ const FORMATS: &[Format] = &[
     Format {
         id: "sd35",
         name: "SD 3.5",
-        instructions: "SD 3 / 3.5本体とCLIP-L・CLIP-G・T5-XXLの4ファイルを選びます。",
+        instructions: "SD 3 / 3.5本体とCLIP-L・CLIP-G・T5-XXLの4ファイルを選びます（.safetensors / .gguf 対応）。",
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
@@ -365,10 +409,11 @@ const FORMATS: &[Format] = &[
             Part {
                 role: "base",
                 title: "SD 3.5 本体",
-                example: "sd3.5_medium.safetensors / sd3.5_large.safetensors",
+                example: "sd3.5_medium.safetensors / sd3.5_large-Q4_K_M.gguf",
                 option: "model_path",
                 missing: "SD 3.5本体がありません。4ファイルを再登録してください。",
                 presets: &[],
+                optional: false,
                 matches: is_sd35_split,
                 validate: sd35_base,
             },
@@ -379,6 +424,7 @@ const FORMATS: &[Format] = &[
                 option: "clip_l_path",
                 missing: "CLIP-Lがありません。4ファイルを再登録してください。",
                 presets: &["clip_l"],
+                optional: false,
                 matches: is_clip_l,
                 validate: clip_l,
             },
@@ -389,16 +435,18 @@ const FORMATS: &[Format] = &[
                 option: "clip_g_path",
                 missing: "CLIP-Gがありません。4ファイルを再登録してください。",
                 presets: &["clip_g"],
+                optional: false,
                 matches: is_clip_g,
                 validate: clip_g,
             },
             Part {
                 role: "txxl",
                 title: "T5-XXL",
-                example: "t5xxl_fp8_e4m3fn.safetensors",
+                example: "t5xxl_fp8_e4m3fn.safetensors / t5-v1_1-xxl-Q4_K_M.gguf",
                 option: "t5xxl_path",
                 missing: "T5-XXLがありません。4ファイルを再登録してください。",
                 presets: &["t5xxl_fp8"],
+                optional: false,
                 matches: is_t5xxl,
                 validate: t5xxl,
             },
@@ -408,7 +456,7 @@ const FORMATS: &[Format] = &[
         id: "flux1",
         name: "FLUX.1",
         instructions:
-            "FLUX.1 dev / schnell本体とCLIP-L・T5-XXL・FLUX VAEの4ファイルを選びます。CFG 1.0推奨です。",
+            "FLUX.1 dev / schnell本体とCLIP-L・T5-XXL・FLUX VAEの4ファイルを選びます（.safetensors / .gguf 対応）。CFG 1.0推奨です。",
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: true,
@@ -427,10 +475,11 @@ const FORMATS: &[Format] = &[
             Part {
                 role: "base",
                 title: "FLUX.1 本体",
-                example: "flux1-schnell.safetensors / flux1-dev.safetensors",
+                example: "flux1-schnell.safetensors / flux1-dev-Q4_K_S.gguf",
                 option: "diffusion_model_path",
                 missing: "FLUX.1本体がありません。4ファイルを再登録してください。",
                 presets: &[],
+                optional: false,
                 matches: is_flux1,
                 validate: flux1,
             },
@@ -441,16 +490,18 @@ const FORMATS: &[Format] = &[
                 option: "clip_l_path",
                 missing: "CLIP-Lがありません。4ファイルを再登録してください。",
                 presets: &["clip_l"],
+                optional: false,
                 matches: is_clip_l,
                 validate: clip_l,
             },
             Part {
                 role: "txxl",
                 title: "T5-XXL",
-                example: "t5xxl_fp8_e4m3fn.safetensors",
+                example: "t5xxl_fp8_e4m3fn.safetensors / t5-v1_1-xxl-Q4_K_M.gguf",
                 option: "t5xxl_path",
                 missing: "T5-XXLがありません。4ファイルを再登録してください。",
                 presets: &["t5xxl_fp8"],
+                optional: false,
                 matches: is_t5xxl,
                 validate: t5xxl,
             },
@@ -461,6 +512,7 @@ const FORMATS: &[Format] = &[
                 option: "vae_path",
                 missing: "FLUX VAEがありません。4ファイルを再登録してください。",
                 presets: &["flux_vae"],
+                optional: false,
                 matches: is_flux_vae,
                 validate: flux_vae,
             },
@@ -470,7 +522,7 @@ const FORMATS: &[Format] = &[
         id: "flux2klein",
         name: "FLUX.2 Klein",
         instructions:
-            "FLUX.2 Klein（4B / 9B）本体・対応する画像用Qwen3（4B / 8B）・FLUX.2 VAEを選びます。",
+            "FLUX.2 Klein（4B / 9B）本体・対応するQwen3（4B / 8B）・FLUX.2 VAEを選びます（.safetensors / .gguf 対応）。",
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: false,
@@ -489,17 +541,18 @@ const FORMATS: &[Format] = &[
             Part {
                 role: "base",
                 title: "FLUX.2 Klein 本体",
-                example: "flux-2-klein-4b.safetensors",
+                example: "flux-2-klein-4b.safetensors / .gguf",
                 option: "diffusion_model_path",
                 missing: "FLUX.2 Klein本体がありません。3ファイルを再登録してください。",
                 presets: &[],
+                optional: false,
                 matches: is_flux2,
                 validate: flux2_klein,
             },
             Part {
                 role: "encoder",
                 title: "テキストエンコーダ",
-                example: "qwen_3_4b.safetensors / qwen_3_8b.safetensors",
+                example: "qwen_3_4b.safetensors / Qwen3-4B-Q4_K_M.gguf",
                 option: "llm_path",
                 missing: "画像用Qwen3テキストエンコーダがありません。3ファイルを再登録してください。",
                 presets: &[
@@ -509,6 +562,7 @@ const FORMATS: &[Format] = &[
                     "qwen3_8b_fp8",
                     "qwen3_8b",
                 ],
+                optional: false,
                 matches: is_qwen3_4b_or_8b,
                 validate: qwen3_4b_or_8b,
             },
@@ -519,6 +573,7 @@ const FORMATS: &[Format] = &[
                 option: "vae_path",
                 missing: "FLUX.2 VAEがありません。3ファイルを再登録してください。",
                 presets: &["flux2_vae"],
+                optional: false,
                 matches: is_flux2_vae,
                 validate: flux2_vae,
             },
@@ -528,7 +583,7 @@ const FORMATS: &[Format] = &[
         id: "zimage",
         name: "Z-Image",
         instructions:
-            "Z-Image / Turbo本体・画像用Qwen3 4B・FLUX VAEを選びます。会話用GGUFは使えません。",
+            "Z-Image / Turbo本体・Qwen3 4B・FLUX VAEを選びます（.safetensors / .gguf 対応）。",
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: false,
@@ -547,20 +602,22 @@ const FORMATS: &[Format] = &[
             Part {
                 role: "base",
                 title: "Z-Image 本体",
-                example: "z_image_turbo_bf16.safetensors",
+                example: "z_image_turbo_bf16.safetensors / z_image_turbo-Q4_K_M.gguf",
                 option: "diffusion_model_path",
                 missing: "Z-Image本体がありません。3ファイルを再登録してください。",
                 presets: &[],
+                optional: false,
                 matches: is_zimage,
                 validate: zimage,
             },
             Part {
                 role: "encoder",
                 title: "テキストエンコーダ",
-                example: "qwen_3_4b.safetensors",
+                example: "qwen_3_4b.safetensors / Qwen3-4B-Q4_K_M.gguf",
                 option: "llm_path",
                 missing: "画像用Qwen3 4Bエンコーダがありません。3ファイルを再登録してください。",
                 presets: &["qwen3_4b_abliterated", "qwen3_4b"],
+                optional: false,
                 matches: is_qwen3_4b,
                 validate: qwen3_4b,
             },
@@ -571,6 +628,7 @@ const FORMATS: &[Format] = &[
                 option: "vae_path",
                 missing: "FLUX VAEがありません。3ファイルを再登録してください。",
                 presets: &["flux_vae"],
+                optional: false,
                 matches: is_flux_vae,
                 validate: flux_vae,
             },
@@ -579,7 +637,7 @@ const FORMATS: &[Format] = &[
     Format {
         id: "chroma",
         name: "Chroma",
-        instructions: "Chroma本体・T5-XXL・FLUX VAEの3ファイルを選びます。",
+        instructions: "Chroma本体・T5-XXL・FLUX VAEの3ファイルを選びます（.safetensors / .gguf 対応）。",
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: false,
@@ -598,20 +656,22 @@ const FORMATS: &[Format] = &[
             Part {
                 role: "base",
                 title: "Chroma 本体",
-                example: "chroma-unlocked-v40.safetensors",
+                example: "chroma-unlocked-v40.safetensors / .gguf",
                 option: "diffusion_model_path",
                 missing: "Chroma本体がありません。3ファイルを再登録してください。",
                 presets: &[],
+                optional: false,
                 matches: is_chroma,
                 validate: chroma,
             },
             Part {
                 role: "txxl",
                 title: "T5-XXL",
-                example: "t5xxl_fp8_e4m3fn.safetensors",
+                example: "t5xxl_fp8_e4m3fn.safetensors / t5-v1_1-xxl-Q4_K_M.gguf",
                 option: "t5xxl_path",
                 missing: "T5-XXLがありません。3ファイルを再登録してください。",
                 presets: &["t5xxl_fp8"],
+                optional: false,
                 matches: is_t5xxl,
                 validate: t5xxl,
             },
@@ -622,6 +682,7 @@ const FORMATS: &[Format] = &[
                 option: "vae_path",
                 missing: "FLUX VAEがありません。3ファイルを再登録してください。",
                 presets: &["flux_vae"],
+                optional: false,
                 matches: is_flux_vae,
                 validate: flux_vae,
             },
@@ -630,7 +691,7 @@ const FORMATS: &[Format] = &[
     Format {
         id: "anima",
         name: "Anima",
-        instructions: "本体・画像用Qwen3・VAEを選びます。会話用のGGUFは使えません。Aesthetic v1.1は未検証です。",
+        instructions: "本体・Qwen3 0.6B・VAEを選びます（.safetensors / .gguf 対応）。Aesthetic v1.1は未検証です。",
         prepare_job: stable_diffusion_cpp,
         lora: false,
         clip: false,
@@ -649,21 +710,23 @@ const FORMATS: &[Format] = &[
             Part {
                 role: "base",
                 title: "Anima 本体",
-                example: "anima-aesthetic-v1.1.safetensors",
+                example: "anima-aesthetic-v1.1.safetensors / .gguf",
                 option: "diffusion_model_path",
                 missing: "Anima本体がありません。3ファイルを再登録してください。",
                 presets: &[],
+                optional: false,
                 matches: |h| has_key(h, "llm_adapter.blocks.0.cross_attn.q_proj.weight"),
                 validate: anima,
             },
             Part {
                 role: "encoder",
                 title: "テキストエンコーダ",
-                example: "qwen_3_06b_base.safetensors",
+                example: "qwen_3_06b_base.safetensors / Qwen3-0.6B.gguf",
                 option: "llm_path",
                 missing:
                     "画像用Qwen3テキストエンコーダがありません。3ファイルを再登録してください。",
                 presets: &["qwen3_06b_base"],
+                optional: false,
                 matches: is_anima_encoder,
                 validate: encoder,
             },
@@ -674,6 +737,7 @@ const FORMATS: &[Format] = &[
                 option: "vae_path",
                 missing: "Qwen Image VAEがありません。3ファイルを再登録してください。",
                 presets: &["qwen_image_vae"],
+                optional: false,
                 matches: is_qwen_image_vae,
                 validate: vae,
             },
@@ -682,7 +746,7 @@ const FORMATS: &[Format] = &[
     Format {
         id: "qwenimage",
         name: "Qwen-Image",
-        instructions: "Qwen-Image本体・Qwen2.5-VL 7B・Qwen Image VAEの3ファイルを選びます。",
+        instructions: "Qwen-Image本体・Qwen2.5-VL 7B・Qwen Image VAEの3ファイルを選びます（.safetensors / .gguf 対応）。",
         prepare_job: stable_diffusion_cpp,
         lora: true,
         clip: false,
@@ -701,20 +765,22 @@ const FORMATS: &[Format] = &[
             Part {
                 role: "base",
                 title: "Qwen-Image 本体",
-                example: "qwen_image_fp8_e4m3fn.safetensors",
+                example: "qwen_image_fp8_e4m3fn.safetensors / .gguf",
                 option: "diffusion_model_path",
                 missing: "Qwen-Image本体がありません。3ファイルを再登録してください。",
                 presets: &[],
+                optional: false,
                 matches: is_qwen_image,
                 validate: qwen_image,
             },
             Part {
                 role: "encoder",
                 title: "テキストエンコーダ",
-                example: "qwen_2.5_vl_7b_fp8_scaled.safetensors",
+                example: "qwen_2.5_vl_7b_fp8_scaled.safetensors / Qwen2.5-VL-7B.gguf",
                 option: "llm_path",
                 missing: "Qwen2.5-VL 7Bエンコーダがありません。3ファイルを再登録してください。",
                 presets: &["qwen25_vl_7b_uncensored", "qwen25_vl_7b_fp8"],
+                optional: false,
                 matches: is_qwen25_vl_7b,
                 validate: qwen25_vl_7b,
             },
@@ -725,8 +791,148 @@ const FORMATS: &[Format] = &[
                 option: "vae_path",
                 missing: "Qwen Image VAEがありません。3ファイルを再登録してください。",
                 presets: &["qwen_image_vae"],
+                optional: false,
                 matches: is_qwen_image_vae,
                 validate: vae,
+            },
+        ],
+    },
+    Format {
+        id: "custom_aio",
+        name: "汎用（単体）",
+        instructions:
+            "SDXL派生・v-pred・CosXL・PixArt・SDXS・GGUF一体型など、stable-diffusion.cpp対応の単体モデル（.safetensors / .gguf）をエンジン側で自動判定して使います。必要に応じて外部VAEも指定できます。",
+        prepare_job: stable_diffusion_cpp,
+        lora: true,
+        clip: true,
+        guide: Guide {
+            steps: 20,
+            steps_min: 1,
+            steps_max: 50,
+            presets: [8, 20, 30],
+            cfg: 6.0,
+            cfg_min: 1.0,
+            cfg_max: 10.0,
+            note: "モデルの推奨値に合わせてステップ数・CFG・詳細設定の予測方式（v-pred / EDM v-pred / Flow 等）を調整してください。",
+        },
+        verified_on: None,
+        parts: &[
+            Part {
+                role: "base",
+                title: "単体モデル",
+                example: "任意の単体チェックポイント（.safetensors / .gguf）",
+                option: "model_path",
+                missing: "単体モデルがありません。再登録してください。",
+                presets: &[],
+                optional: false,
+                matches: |_| false,
+                validate: any_model,
+            },
+            Part {
+                role: "vae",
+                title: "外部VAE（任意）",
+                example: "任意のVAE（.safetensors / .gguf・未選択時は内蔵VAEを使用）",
+                option: "vae_path",
+                missing: "外部VAEがありません。",
+                presets: &[],
+                optional: true,
+                matches: |_| false,
+                validate: any_aux,
+            },
+        ],
+    },
+    Format {
+        id: "custom_split",
+        name: "汎用（分割構成）",
+        instructions:
+            "FLUX.2 dev・FLUX.3・HiDream・PixArt・Chroma Radiance・Z-Image L2P・Ovis-Image・LongCat・分割SDXLなど、本体と各種テキストエンコーダ・VAEを自由に組み合わせて使えます（.safetensors / .gguf 対応）。",
+        prepare_job: stable_diffusion_cpp,
+        lora: true,
+        clip: true,
+        guide: Guide {
+            steps: 20,
+            steps_min: 1,
+            steps_max: 50,
+            presets: [8, 20, 30],
+            cfg: 4.0,
+            cfg_min: 1.0,
+            cfg_max: 10.0,
+            note: "本体は必須です。必要なテキストエンコーダ（CLIP-L / CLIP-G / T5 / LLM）とVAEだけを選んでください。",
+        },
+        verified_on: None,
+        parts: &[
+            Part {
+                role: "base",
+                title: "拡散モデル本体",
+                example: "UNet / DiT / MMDiT 本体（.safetensors / .gguf）",
+                option: "diffusion_model_path",
+                missing: "拡散モデル本体がありません。再登録してください。",
+                presets: &[],
+                optional: false,
+                matches: |_| false,
+                validate: any_model,
+            },
+            Part {
+                role: "clipl",
+                title: "CLIP-L（任意）",
+                example: "clip_l.safetensors / .gguf",
+                option: "clip_l_path",
+                missing: "CLIP-Lがありません。",
+                presets: &["clip_l"],
+                optional: true,
+                matches: |_| false,
+                validate: any_aux,
+            },
+            Part {
+                role: "clipg",
+                title: "CLIP-G（任意）",
+                example: "clip_g.safetensors / .gguf",
+                option: "clip_g_path",
+                missing: "CLIP-Gがありません。",
+                presets: &["clip_g"],
+                optional: true,
+                matches: |_| false,
+                validate: any_aux,
+            },
+            Part {
+                role: "txxl",
+                title: "T5-XXL（任意）",
+                example: "t5xxl_fp8_e4m3fn.safetensors / .gguf",
+                option: "t5xxl_path",
+                missing: "T5-XXLがありません。",
+                presets: &["t5xxl_fp8"],
+                optional: true,
+                matches: |_| false,
+                validate: any_aux,
+            },
+            Part {
+                role: "encoder",
+                title: "LLMエンコーダ（任意）",
+                example: "Qwen3 / Qwen2.5-VL / Mistral / Llama 等（.safetensors / .gguf）",
+                option: "llm_path",
+                missing: "LLMエンコーダがありません。",
+                presets: &[
+                    "qwen3_4b_abliterated",
+                    "qwen3_4b",
+                    "qwen3_06b_base",
+                    "qwen3_8b_abliterated_fp8",
+                    "qwen3_8b_fp8",
+                    "qwen25_vl_7b_fp8",
+                ],
+                optional: true,
+                matches: |_| false,
+                validate: any_aux,
+            },
+            Part {
+                role: "vae",
+                title: "VAE（任意）",
+                example: "ae.safetensors / flux2-vae / qwen_image_vae / sdxl_vae 等",
+                option: "vae_path",
+                missing: "VAEがありません。",
+                presets: &["flux_vae", "flux2_vae", "qwen_image_vae"],
+                optional: true,
+                matches: |_| false,
+                validate: any_aux,
             },
         ],
     },
@@ -779,13 +985,19 @@ fn is_sdxl(h: &Header) -> bool {
         || h.starts("cond_stage_model.1.")
         || (h.has("model.diffusion_model.input_blocks.0.0.weight")
             && h.has("model.diffusion_model.label_emb.0.0.weight"))
+        || (h.has("diffusion_model.input_blocks.0.0.weight")
+            && h.has("diffusion_model.label_emb.0.0.weight"))
+        || (h.has("unet.conv_in.weight") && h.has("unet.add_embedding.linear_1.weight"))
 }
 
 fn is_sd2(h: &Header) -> bool {
     !is_sdxl(h)
-        && h.has("model.diffusion_model.input_blocks.0.0.weight")
+        && (h.has("model.diffusion_model.input_blocks.0.0.weight")
+            || h.has("diffusion_model.input_blocks.0.0.weight"))
         && (h.shape("model.diffusion_model.input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight")
             == Some(&[320, 1024])
+            || h.shape("diffusion_model.input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight")
+                == Some(&[320, 1024])
             || h.shape("cond_stage_model.model.token_embedding.weight") == Some(&[49408, 1024])
             || h.shape("cond_stage_model.transformer.text_model.embeddings.token_embedding.weight")
                 == Some(&[49408, 1024])
@@ -797,7 +1009,10 @@ fn is_sd2(h: &Header) -> bool {
 }
 
 fn is_sd15(h: &Header) -> bool {
-    !is_sdxl(h) && !is_sd2(h) && h.has("model.diffusion_model.input_blocks.0.0.weight")
+    !is_sdxl(h)
+        && !is_sd2(h)
+        && (h.has("model.diffusion_model.input_blocks.0.0.weight")
+            || h.has("diffusion_model.input_blocks.0.0.weight"))
 }
 
 fn has_sd3_joint_blocks(h: &Header) -> bool {
@@ -852,19 +1067,27 @@ fn is_clip_g(h: &Header) -> bool {
 }
 
 fn is_t5xxl(h: &Header) -> bool {
-    !is_base_checkpoint(h) && has_key(h, "encoder.block.0.layer.0.SelfAttention.q.weight")
+    !is_base_checkpoint(h)
+        && (has_key(h, "encoder.block.0.layer.0.SelfAttention.q.weight")
+            || has_key(h, "enc.blk.0.attn_q.weight")
+            || has_key(h, "encoder.blk.0.attn_q.weight"))
+}
+
+fn has_llm_embed(h: &Header, vocab: u64, dim: u64) -> bool {
+    has_shape(h, "embed_tokens.weight", &[vocab, dim])
+        || has_shape(h, "token_embd.weight", &[vocab, dim])
+}
+
+fn has_qwen3_qnorm(h: &Header) -> bool {
+    has_key(h, "layers.0.self_attn.q_norm.weight") || has_key(h, "blk.0.attn_q_norm.weight")
 }
 
 fn is_qwen3_4b(h: &Header) -> bool {
-    !is_base_checkpoint(h)
-        && has_shape(h, "embed_tokens.weight", &[151936, 2560])
-        && has_key(h, "layers.0.self_attn.q_norm.weight")
+    !is_base_checkpoint(h) && has_llm_embed(h, 151936, 2560) && has_qwen3_qnorm(h)
 }
 
 fn is_qwen3_8b(h: &Header) -> bool {
-    !is_base_checkpoint(h)
-        && has_shape(h, "embed_tokens.weight", &[151936, 4096])
-        && has_key(h, "layers.0.self_attn.q_norm.weight")
+    !is_base_checkpoint(h) && has_llm_embed(h, 151936, 4096) && has_qwen3_qnorm(h)
 }
 
 fn is_qwen3_4b_or_8b(h: &Header) -> bool {
@@ -872,7 +1095,7 @@ fn is_qwen3_4b_or_8b(h: &Header) -> bool {
 }
 
 fn is_qwen25_vl_7b(h: &Header) -> bool {
-    !is_base_checkpoint(h) && has_shape(h, "embed_tokens.weight", &[152064, 3584])
+    !is_base_checkpoint(h) && has_llm_embed(h, 152064, 3584)
 }
 
 fn is_anima_encoder(h: &Header) -> bool {
@@ -880,7 +1103,13 @@ fn is_anima_encoder(h: &Header) -> bool {
         && !is_qwen3_4b(h)
         && !is_qwen3_8b(h)
         && !is_qwen25_vl_7b(h)
-        && (has_key(h, "layers.0.self_attn.q_norm.weight") || has_key(h, "embed_tokens.weight"))
+        && (has_qwen3_qnorm(h)
+            || has_key(h, "embed_tokens.weight")
+            || has_shape(h, "token_embd.weight", &[151936, 1024]))
+}
+
+fn is_sd_vae_4ch(h: &Header) -> bool {
+    !is_base_checkpoint(h) && has_shape(h, "decoder.conv_in.weight", &[512, 4, 3, 3])
 }
 
 fn is_flux_vae(h: &Header) -> bool {
@@ -897,6 +1126,7 @@ fn is_flux2_vae(h: &Header) -> bool {
 
 fn is_qwen_image_vae(h: &Header) -> bool {
     !is_base_checkpoint(h)
+        && !is_sd_vae_4ch(h)
         && !is_flux_vae(h)
         && !is_flux2_vae(h)
         && (has_key(h, "decoder.conv1.weight") || has_key(h, "decoder.conv_in.weight"))
@@ -905,15 +1135,21 @@ fn is_qwen_image_vae(h: &Header) -> bool {
 // --- Shared structural checks ---
 
 fn has_sd_vae_4ch(h: &Header) -> bool {
-    h.shape("first_stage_model.decoder.conv_in.weight") == Some(&[512, 4, 3, 3])
+    (h.shape("first_stage_model.decoder.conv_in.weight") == Some(&[512, 4, 3, 3])
         && h.shape("first_stage_model.encoder.conv_in.weight") == Some(&[128, 3, 3, 3])
-        && h.shape("first_stage_model.decoder.conv_out.weight") == Some(&[3, 128, 3, 3])
+        && h.shape("first_stage_model.decoder.conv_out.weight") == Some(&[3, 128, 3, 3]))
+        || (h.shape("vae.decoder.conv_in.weight") == Some(&[512, 4, 3, 3])
+            && h.shape("vae.encoder.conv_in.weight") == Some(&[128, 3, 3, 3])
+            && h.shape("vae.decoder.conv_out.weight") == Some(&[3, 128, 3, 3]))
 }
 
 fn has_sd_vae_16ch(h: &Header) -> bool {
-    h.shape("first_stage_model.decoder.conv_in.weight") == Some(&[512, 16, 3, 3])
+    (h.shape("first_stage_model.decoder.conv_in.weight") == Some(&[512, 16, 3, 3])
         && h.shape("first_stage_model.encoder.conv_in.weight") == Some(&[128, 3, 3, 3])
-        && h.shape("first_stage_model.decoder.conv_out.weight") == Some(&[3, 128, 3, 3])
+        && h.shape("first_stage_model.decoder.conv_out.weight") == Some(&[3, 128, 3, 3]))
+        || (h.shape("vae.decoder.conv_in.weight") == Some(&[512, 16, 3, 3])
+            && h.shape("vae.encoder.conv_in.weight") == Some(&[128, 3, 3, 3])
+            && h.shape("vae.decoder.conv_out.weight") == Some(&[3, 128, 3, 3]))
 }
 
 fn has_hf_clip(h: &Header, prefix: &str, dim: u64, layers: usize) -> bool {
@@ -958,7 +1194,14 @@ fn check_mmdit(h: &Header) -> Result<()> {
 // --- Format validators ---
 
 fn sd15(h: &Header) -> Result<()> {
-    match h.shape("model.diffusion_model.input_blocks.0.0.weight") {
+    let prefix = if h.has("model.diffusion_model.input_blocks.0.0.weight") {
+        "model.diffusion_model."
+    } else if h.has("diffusion_model.input_blocks.0.0.weight") {
+        "diffusion_model."
+    } else {
+        "model.diffusion_model."
+    };
+    match h.shape(&format!("{prefix}input_blocks.0.0.weight")) {
         Some([320, 4, 3, 3]) => {}
         Some([320, 9, 3, 3]) => {
             return Err(
@@ -974,7 +1217,7 @@ fn sd15(h: &Header) -> Result<()> {
             return Err("SD 1.5のUNet入力層を確認できません。UNet・CLIP・VAEを含む単体モデルを選んでください。");
         }
     }
-    if h.shape("model.diffusion_model.input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight")
+    if h.shape(&format!("{prefix}input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight"))
         != Some(&[320, 768])
     {
         return Err("SD 1.5のUNetを確認できません。SD 2.xやSDXLは対応する方式を選んでください。");
@@ -985,8 +1228,8 @@ fn sd15(h: &Header) -> Result<()> {
     if !has_sd_vae_4ch(h) {
         return Err("SD 1.5用のVAEが不足しています。VAEを含む単体ファイルを選んでください。");
     }
-    if !(0..12).all(|i| h.starts(&format!("model.diffusion_model.output_blocks.{i}.")))
-        || h.shape("model.diffusion_model.out.2.weight") != Some(&[4, 320, 3, 3])
+    if !(0..12).all(|i| h.starts(&format!("{prefix}output_blocks.{i}.")))
+        || h.shape(&format!("{prefix}out.2.weight")) != Some(&[4, 320, 3, 3])
         || h.names().count() < 1000
     {
         return Err("SD 1.5の重みが不足しています。完全な単体ファイルを選んでください。");
@@ -995,7 +1238,14 @@ fn sd15(h: &Header) -> Result<()> {
 }
 
 fn sd2(h: &Header) -> Result<()> {
-    match h.shape("model.diffusion_model.input_blocks.0.0.weight") {
+    let prefix = if h.has("model.diffusion_model.input_blocks.0.0.weight") {
+        "model.diffusion_model."
+    } else if h.has("diffusion_model.input_blocks.0.0.weight") {
+        "diffusion_model."
+    } else {
+        "model.diffusion_model."
+    };
+    match h.shape(&format!("{prefix}input_blocks.0.0.weight")) {
         Some([320, 4, 3, 3]) => {}
         Some([320, 9, 3, 3]) => {
             return Err(
@@ -1006,7 +1256,7 @@ fn sd2(h: &Header) -> Result<()> {
             return Err("SD 2.xのUNet入力層を確認できません。UNet・CLIP・VAEを含む単体モデルを選んでください。");
         }
     }
-    if h.shape("model.diffusion_model.input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight")
+    if h.shape(&format!("{prefix}input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight"))
         != Some(&[320, 1024])
     {
         return Err("SD 2.xのUNet（1024次元）を確認できません。SD 2.0 / 2.1・SD-Turboの単体モデルを選んでください。");
@@ -1026,8 +1276,8 @@ fn sd2(h: &Header) -> Result<()> {
     if !has_sd_vae_4ch(h) {
         return Err("SD 2.x用のVAEが不足しています。VAEを含む単体ファイルを選んでください。");
     }
-    if !(0..12).all(|i| h.starts(&format!("model.diffusion_model.output_blocks.{i}.")))
-        || h.shape("model.diffusion_model.out.2.weight") != Some(&[4, 320, 3, 3])
+    if !(0..12).all(|i| h.starts(&format!("{prefix}output_blocks.{i}.")))
+        || h.shape(&format!("{prefix}out.2.weight")) != Some(&[4, 320, 3, 3])
         || h.names().count() < 1000
     {
         return Err("SD 2.xの重みが不足しています。完全な単体ファイルを選んでください。");
@@ -1036,7 +1286,60 @@ fn sd2(h: &Header) -> Result<()> {
 }
 
 fn sdxl(h: &Header) -> Result<()> {
-    match h.shape("model.diffusion_model.input_blocks.0.0.weight") {
+    if h.has("unet.conv_in.weight") && h.has("unet.add_embedding.linear_1.weight") {
+        match h.shape("unet.conv_in.weight") {
+            Some([320, 4, 3, 3]) => {}
+            Some([320, 9, 3, 3]) => {
+                return Err(
+                    "SDXLの修復用モデルには対応していません。通常の画像生成モデルを選んでください。",
+                );
+            }
+            Some([320, 8, 3, 3]) => {
+                return Err(
+                    "SDXLの編集用モデル（Instruct-Pix2Pix）には対応していません。通常の画像生成モデルを選んでください。",
+                );
+            }
+            _ => {
+                return Err("SDXLのUNet入力層を確認できません。UNet・CLIP・VAEを含む単体モデルを選んでください。");
+            }
+        }
+        match h.shape("unet.add_embedding.linear_1.weight") {
+            Some([1280, 2816]) => {}
+            Some([1280, 2560]) => {
+                return Err("SDXL Refiner単体では生成できません。SDXL Base系の単体モデルを選んでください。");
+            }
+            _ => {
+                return Err("SDXLのUNet構成を確認できません。SDXL単体モデルを選んでください。");
+            }
+        }
+        let has_clip_l = has_hf_clip(h, "text_encoder.text_model.", 768, 12)
+            || has_hf_clip(h, "conditioner.embedders.0.transformer.text_model.", 768, 12);
+        let has_clip_g = has_hf_clip(h, "text_encoder_2.text_model.", 1280, 32)
+            || has_open_clip(h, "conditioner.embedders.1.model.", 1280, 32)
+            || has_hf_clip(h, "conditioner.embedders.1.transformer.text_model.", 1280, 32);
+        if !has_clip_l || !has_clip_g {
+            return Err("SDXL用のCLIP（CLIP-L / CLIP-G）が不足しています。CLIPを含む単体ファイルを選んでください。");
+        }
+        let has_vae = has_sd_vae_4ch(h)
+            || (h.shape("vae.decoder.conv_in.weight") == Some(&[512, 4, 3, 3])
+                && h.shape("vae.encoder.conv_in.weight") == Some(&[128, 3, 3, 3])
+                && h.shape("vae.decoder.conv_out.weight") == Some(&[3, 128, 3, 3]));
+        if !has_vae {
+            return Err("SDXL用のVAEが不足しています。VAEを含む単体ファイルを選んでください。");
+        }
+        if h.shape("unet.conv_out.weight") != Some(&[4, 320, 3, 3]) || h.names().count() < 1000 {
+            return Err("SDXLの重みが不足しています。完全な単体ファイルを選んでください。");
+        }
+        return Ok(());
+    }
+    let prefix = if h.has("model.diffusion_model.input_blocks.0.0.weight") {
+        "model.diffusion_model."
+    } else if h.has("diffusion_model.input_blocks.0.0.weight") {
+        "diffusion_model."
+    } else {
+        "model.diffusion_model."
+    };
+    match h.shape(&format!("{prefix}input_blocks.0.0.weight")) {
         Some([320, 4, 3, 3]) => {}
         Some([320, 9, 3, 3]) => {
             return Err(
@@ -1052,7 +1355,7 @@ fn sdxl(h: &Header) -> Result<()> {
             return Err("SDXLのUNet入力層を確認できません。UNet・CLIP・VAEを含む単体モデルを選んでください。");
         }
     }
-    match h.shape("model.diffusion_model.label_emb.0.0.weight") {
+    match h.shape(&format!("{prefix}label_emb.0.0.weight")) {
         Some([1280, 2816]) => {}
         Some([1280, 2560]) => {
             return Err("SDXL Refiner単体では生成できません。SDXL Base系の単体モデルを選んでください。");
@@ -1062,7 +1365,7 @@ fn sdxl(h: &Header) -> Result<()> {
         }
     }
     let has_ctx_2048 = h.names().any(|k| {
-        k.starts_with("model.diffusion_model.")
+        k.starts_with(prefix)
             && k.ends_with("attn2.to_k.weight")
             && matches!(h.shape(k), Some([_, 2048]))
     });
@@ -1087,8 +1390,8 @@ fn sdxl(h: &Header) -> Result<()> {
     if !has_sd_vae_4ch(h) {
         return Err("SDXL用のVAEが不足しています。VAEを含む単体ファイルを選んでください。");
     }
-    if !(0..9).all(|i| h.starts(&format!("model.diffusion_model.output_blocks.{i}.")))
-        || h.shape("model.diffusion_model.out.2.weight") != Some(&[4, 320, 3, 3])
+    if !(0..9).all(|i| h.starts(&format!("{prefix}output_blocks.{i}.")))
+        || h.shape(&format!("{prefix}out.2.weight")) != Some(&[4, 320, 3, 3])
         || h.names().count() < 1000
     {
         return Err("SDXLの重みが不足しています。完全な単体ファイルを選んでください。");
@@ -1149,23 +1452,26 @@ fn clip_g(h: &Header) -> Result<()> {
 
 fn t5xxl(h: &Header) -> Result<()> {
     let embed = has_shape(h, "shared.weight", &[32128, 4096])
-        || has_shape(h, "encoder.embed_tokens.weight", &[32128, 4096]);
-    if !embed
-        || !(0..24).all(|i| {
-            has_shape(
-                h,
-                &format!("encoder.block.{i}.layer.0.SelfAttention.q.weight"),
-                &[4096, 4096],
-            )
-        })
-        || !has_shape(
+        || has_shape(h, "encoder.embed_tokens.weight", &[32128, 4096])
+        || has_shape(h, "token_embd.weight", &[32128, 4096]);
+    let st_layers = (0..24).all(|i| {
+        has_shape(
             h,
-            "encoder.block.0.layer.1.DenseReluDense.wi_0.weight",
-            &[10240, 4096],
+            &format!("encoder.block.{i}.layer.0.SelfAttention.q.weight"),
+            &[4096, 4096],
         )
-        || h.names().count() < 200
-    {
-        return Err("T5-XXLの構成が一致しません。t5xxl_fp8_e4m3fn.safetensors 等を選んでください。");
+    }) && has_shape(
+        h,
+        "encoder.block.0.layer.1.DenseReluDense.wi_0.weight",
+        &[10240, 4096],
+    );
+    let gguf_layers = (0..24).all(|i| {
+        has_shape(h, &format!("enc.blk.{i}.attn_q.weight"), &[4096, 4096])
+            || has_shape(h, &format!("encoder.blk.{i}.attn_q.weight"), &[4096, 4096])
+    }) && (has_shape(h, "enc.blk.0.ffn_gate.weight", &[10240, 4096])
+        || has_shape(h, "encoder.blk.0.ffn_gate.weight", &[10240, 4096]));
+    if !embed || (!st_layers && !gguf_layers) || h.names().count() < 150 {
+        return Err("T5-XXLの構成が一致しません。t5xxl_fp8_e4m3fn.safetensors / .gguf 等を選んでください。");
     }
     Ok(())
 }
@@ -1336,44 +1642,47 @@ fn qwen_image(h: &Header) -> Result<()> {
     Ok(())
 }
 
+fn has_llm_layers(
+    h: &Header,
+    layers: usize,
+    q_shape: &[u64],
+    down_shape: &[u64],
+) -> bool {
+    let st = (0..layers).all(|i| {
+        has_shape(h, &format!("layers.{i}.self_attn.q_proj.weight"), q_shape)
+            && has_shape(h, &format!("layers.{i}.mlp.down_proj.weight"), down_shape)
+    });
+    if st {
+        return true;
+    }
+    (0..layers).all(|i| {
+        has_shape(h, &format!("blk.{i}.attn_q.weight"), q_shape)
+            && has_shape(h, &format!("blk.{i}.ffn_down.weight"), down_shape)
+    })
+}
+
 fn qwen3_4b(h: &Header) -> Result<()> {
-    if !has_shape(h, "embed_tokens.weight", &[151936, 2560])
-        || !has_shape(h, "layers.0.self_attn.q_norm.weight", &[128])
-        || !(0..36).all(|i| {
-            has_shape(
-                h,
-                &format!("layers.{i}.self_attn.q_proj.weight"),
-                &[4096, 2560],
-            ) && has_shape(
-                h,
-                &format!("layers.{i}.mlp.down_proj.weight"),
-                &[2560, 9728],
-            )
-        })
+    let qnorm = has_shape(h, "layers.0.self_attn.q_norm.weight", &[128])
+        || has_shape(h, "blk.0.attn_q_norm.weight", &[128]);
+    if !has_llm_embed(h, 151936, 2560)
+        || !qnorm
+        || !has_llm_layers(h, 36, &[4096, 2560], &[2560, 9728])
         || h.names().count() < 350
     {
-        return Err("画像用Qwen3 4Bエンコーダではありません。qwen_3_4b.safetensors を選んでください。");
+        return Err("画像用Qwen3 4Bエンコーダではありません。qwen_3_4b.safetensors / .gguf を選んでください。");
     }
     Ok(())
 }
 
 fn qwen3_8b(h: &Header) -> Result<()> {
-    if !has_shape(h, "embed_tokens.weight", &[151936, 4096])
-        || !has_shape(h, "layers.0.self_attn.q_norm.weight", &[128])
-        || !(0..36).all(|i| {
-            has_shape(
-                h,
-                &format!("layers.{i}.self_attn.q_proj.weight"),
-                &[4096, 4096],
-            ) && has_shape(
-                h,
-                &format!("layers.{i}.mlp.down_proj.weight"),
-                &[4096, 12288],
-            )
-        })
+    let qnorm = has_shape(h, "layers.0.self_attn.q_norm.weight", &[128])
+        || has_shape(h, "blk.0.attn_q_norm.weight", &[128]);
+    if !has_llm_embed(h, 151936, 4096)
+        || !qnorm
+        || !has_llm_layers(h, 36, &[4096, 4096], &[4096, 12288])
         || h.names().count() < 350
     {
-        return Err("画像用Qwen3 8Bエンコーダではありません。qwen_3_8b.safetensors を選んでください。");
+        return Err("画像用Qwen3 8Bエンコーダではありません。qwen_3_8b.safetensors / .gguf を選んでください。");
     }
     Ok(())
 }
@@ -1384,26 +1693,26 @@ fn qwen3_4b_or_8b(h: &Header) -> Result<()> {
     } else if is_qwen3_4b(h) {
         qwen3_4b(h)
     } else {
-        Err("FLUX.2 Klein用のQwen3 4B / 8Bエンコーダではありません。qwen_3_4b.safetensors または qwen_3_8b.safetensors を選んでください。")
+        Err("FLUX.2 Klein用のQwen3 4B / 8Bエンコーダではありません。qwen_3_4b または qwen_3_8b（.safetensors / .gguf）を選んでください。")
     }
 }
 
 fn qwen25_vl_7b(h: &Header) -> Result<()> {
-    if !has_shape(h, "embed_tokens.weight", &[152064, 3584])
-        || !(0..28).all(|i| {
-            has_shape(
-                h,
-                &format!("layers.{i}.self_attn.q_proj.weight"),
-                &[3584, 3584],
-            ) && has_shape(
-                h,
-                &format!("layers.{i}.mlp.down_proj.weight"),
-                &[3584, 18944],
-            )
-        })
+    if !has_llm_embed(h, 152064, 3584)
+        || !has_llm_layers(h, 28, &[3584, 3584], &[3584, 18944])
         || h.names().count() < 300
     {
-        return Err("Qwen-Image用のQwen2.5-VL 7Bエンコーダではありません。qwen_2.5_vl_7b_fp8_scaled.safetensors 等を選んでください。");
+        return Err("Qwen-Image用のQwen2.5-VL 7Bエンコーダではありません。qwen_2.5_vl_7b_fp8_scaled.safetensors / .gguf 等を選んでください。");
+    }
+    Ok(())
+}
+
+fn sd_vae_4ch(h: &Header) -> Result<()> {
+    if !has_shape(h, "decoder.conv_in.weight", &[512, 4, 3, 3])
+        || !has_shape(h, "decoder.conv_out.weight", &[3, 128, 3, 3])
+        || h.names().count() < 50
+    {
+        return Err("4チャンネルSD/SDXL用VAEの構成が一致しません。sdxl_vae.safetensors 等を選んでください。");
     }
     Ok(())
 }
@@ -1465,22 +1774,14 @@ fn anima(h: &Header) -> Result<()> {
 }
 
 fn encoder(h: &Header) -> Result<()> {
-    if !has_shape(h, "embed_tokens.weight", &[151936, 1024])
-        || !has_shape(h, "layers.0.self_attn.q_norm.weight", &[128])
-        || !(0..28).all(|i| {
-            has_shape(
-                h,
-                &format!("layers.{i}.self_attn.q_proj.weight"),
-                &[2048, 1024],
-            ) && has_shape(
-                h,
-                &format!("layers.{i}.mlp.down_proj.weight"),
-                &[1024, 3072],
-            )
-        })
-        || h.names().count() < 300
+    let qnorm = has_shape(h, "layers.0.self_attn.q_norm.weight", &[128])
+        || has_shape(h, "blk.0.attn_q_norm.weight", &[128]);
+    if !has_llm_embed(h, 151936, 1024)
+        || !qnorm
+        || !has_llm_layers(h, 28, &[2048, 1024], &[1024, 3072])
+        || h.names().count() < 250
     {
-        return Err("Anima用のQwen3 0.6Bエンコーダではありません。qwen_3_06b_base.safetensors を選んでください。");
+        return Err("Anima用のQwen3 0.6Bエンコーダではありません。qwen_3_06b_base.safetensors / .gguf を選んでください。");
     }
     Ok(())
 }
@@ -1501,6 +1802,20 @@ fn vae(h: &Header) -> Result<()> {
     Ok(())
 }
 
+fn any_model(h: &Header) -> Result<()> {
+    if h.names().count() < 10 {
+        return Err("画像モデルの重みが少なすぎます。完全なモデルファイルを選んでください。");
+    }
+    Ok(())
+}
+
+fn any_aux(h: &Header) -> Result<()> {
+    if h.names().count() < 10 {
+        return Err("補助ファイルの重みが少なすぎます。完全なファイルを選んでください。");
+    }
+    Ok(())
+}
+
 fn format(id: &str) -> Result<&'static Format> {
     FORMATS
         .iter()
@@ -1513,9 +1828,14 @@ pub fn id(model: &Value) -> &str {
     model["imageFormat"].as_str().unwrap_or("sd15")
 }
 
+fn is_flexible(id: &str) -> bool {
+    matches!(id, "custom_aio" | "custom_split")
+}
+
 pub fn catalog() -> Value {
     Value::Array(FORMATS.iter().map(|f|json!({
         "id":f.id, "name":f.name, "instructions":f.instructions, "verifiedOn":f.verified_on,
+        "flexible":is_flexible(f.id),
         "clip":f.clip, "lora":f.lora,
         "guide":{
             "steps":f.guide.steps,
@@ -1528,7 +1848,7 @@ pub fn catalog() -> Value {
             "note":f.guide.note,
         },
         "parts":f.parts.iter().map(|p|json!({"role":p.role,"title":p.title,"example":p.example,
-            "suffix":suffix(p.role),"presets":p.presets})).collect::<Vec<_>>()
+            "suffix":suffix(p.role),"presets":p.presets,"optional":p.optional})).collect::<Vec<_>>()
     })).collect())
 }
 
@@ -1713,8 +2033,30 @@ fn identify_all(h: &Header) -> Vec<(&'static Format, &'static Part)> {
 }
 
 pub fn probe(raw: &[u8], length: Option<u64>) -> Result<Value> {
+    probe_for(raw, length, false)
+}
+
+pub fn probe_for(raw: &[u8], length: Option<u64>, flexible: bool) -> Result<Value> {
     let h = Header::parse(raw, length)?;
     unsupported(&h)?;
+    let gguf = h.is_gguf();
+    let ztsnr = has_key(&h, "ztsnr");
+    let detected_pred = if has_key(&h, "edm_v") || has_key(&h, "edm_vpred.sigma_max") {
+        Some("edm_v")
+    } else if has_key(&h, "v_pred") || ztsnr {
+        Some("v")
+    } else {
+        None
+    };
+    let vpred = detected_pred.is_some();
+    let attach_markers = |out: &mut Value| {
+        if let Some(p) = detected_pred {
+            out["prediction"] = json!(p);
+        }
+        if ztsnr {
+            out["ztsnr"] = json!(true);
+        }
+    };
     let candidates = identify_all(&h);
     if !candidates.is_empty() {
         let mut valid = Vec::new();
@@ -1726,45 +2068,51 @@ pub fn probe(raw: &[u8], length: Option<u64>) -> Result<Value> {
                 Err(_) => {}
             }
         }
-        if valid.is_empty() {
+        if !valid.is_empty() {
+            let (first_f, first_p) = valid[0];
+            let matches: Vec<Value> = valid
+                .iter()
+                .map(|(f, p)| json!({"format": f.id, "role": p.role}))
+                .collect();
+            let mut out = json!({
+                "format": first_f.id,
+                "role": first_p.role,
+                "matches": matches,
+                "size": h.size,
+                "gguf": gguf,
+                "vpred": vpred,
+            });
+            if let Some(variant) = flux2_variant(&h) {
+                out["variant"] = json!(variant);
+            }
+            attach_markers(&mut out);
+            return Ok(out);
+        }
+        if !flexible {
             return Err(first_err.unwrap());
         }
-        let (first_f, first_p) = valid[0];
-        let matches: Vec<Value> = valid
-            .iter()
-            .map(|(f, p)| json!({"format": f.id, "role": p.role}))
-            .collect();
-        let mut out = json!({
-            "format": first_f.id,
-            "role": first_p.role,
-            "matches": matches,
-            "size": h.size
-        });
-        if let Some(variant) = flux2_variant(&h) {
-            out["variant"] = json!(variant);
-        }
-        if has_key(&h, "v_pred") {
-            out["prediction"] = json!("v");
-        } else if has_key(&h, "edm_v") {
-            out["prediction"] = json!("edm_v");
-        }
-        if has_key(&h, "ztsnr") {
-            out["ztsnr"] = json!(true);
-        }
-        Ok(out)
-    } else {
-        // Manual selection never bypasses validation or requires a full copy
-        // merely to find out the file is incompatible.
-        let mut issues = json!({});
-        for f in FORMATS {
-            if let Some(base) = f.parts.iter().find(|p| p.role == "base") {
-                if let Err(issue) = (base.validate)(&h) {
-                    issues[f.id] = json!(issue);
-                }
+    }
+    // Manual selection never bypasses validation or requires a full copy
+    // merely to find out the file is incompatible.
+    let mut issues = json!({});
+    for f in FORMATS {
+        if let Some(base) = f.parts.iter().find(|p| p.role == "base") {
+            if let Err(issue) = (base.validate)(&h) {
+                issues[f.id] = json!(issue);
             }
         }
-        Ok(json!({"format":"","role":"","matches":[],"size":h.size,"issues":issues}))
     }
+    let mut out = json!({
+        "format": "",
+        "role": "",
+        "matches": [],
+        "size": h.size,
+        "gguf": gguf,
+        "vpred": vpred,
+        "issues": issues,
+    });
+    attach_markers(&mut out);
+    Ok(out)
 }
 
 fn suffix(role: &str) -> String {
@@ -1780,11 +2128,20 @@ pub(crate) fn is_model_suffix(name: &str) -> bool {
         .flat_map(|f| f.parts)
         .any(|p| suffix(p.role).strip_prefix('.') == Some(name))
 }
+
+fn active_parts(f: &Format, model: &Value) -> Vec<&'static Part> {
+    let files = model.get("files").and_then(Value::as_object);
+    f.parts
+        .iter()
+        .filter(|p| !p.optional || files.is_some_and(|map| map.contains_key(p.role)))
+        .collect()
+}
+
 pub fn paths(dir: &Path, model: &Value) -> Result<Vec<PathBuf>> {
     let name = s(model, "id");
-    Ok(format(id(model))?
-        .parts
-        .iter()
+    let f = format(id(model))?;
+    Ok(active_parts(f, model)
+        .into_iter()
         .map(|p| dir.join(format!("{name}{}", suffix(p.role))))
         .collect())
 }
@@ -1793,7 +2150,8 @@ pub fn paths(dir: &Path, model: &Value) -> Result<Vec<PathBuf>> {
 pub(crate) fn inventory(dir: &Path, model: &Value) -> Result<(u64, Vec<&'static str>)> {
     let mut used = 0u64;
     let mut problems = Vec::new();
-    for (p, path) in format(id(model))?.parts.iter().zip(paths(dir, model)?) {
+    let f = format(id(model))?;
+    for (p, path) in active_parts(f, model).into_iter().zip(paths(dir, model)?) {
         let size = path
             .metadata()
             .ok()
@@ -1816,21 +2174,25 @@ pub fn accepts_lora(model: &Value) -> bool {
 // satisfy all of its structural checks.
 pub fn check(dir: &Path, model: &Value) -> Result<()> {
     let f = format(id(model))?;
+    let flexible = is_flexible(f.id);
+    let parts = active_parts(f, model);
     let mut total = 0u64;
-    let mut headers = Vec::with_capacity(f.parts.len());
-    for (p, path) in f.parts.iter().zip(paths(dir, model)?) {
+    let mut headers = Vec::with_capacity(parts.len());
+    for (p, path) in parts.into_iter().zip(paths(dir, model)?) {
         if !path.is_file() {
             return Err(p.missing);
         }
         let h = Header::read(&path)?;
         unsupported(&h)?;
-        let candidates = identify_all(&h);
-        if !candidates.is_empty()
-            && !candidates
-                .iter()
-                .any(|(found, part)| found.id == f.id && part.role == p.role)
-        {
-            return Err("画像の方式またはファイルの役割が一致しません。本体・エンコーダ・VAEを確認してください。");
+        if !flexible {
+            let candidates = identify_all(&h);
+            if !candidates.is_empty()
+                && !candidates
+                    .iter()
+                    .any(|(found, part)| found.id == f.id && part.role == p.role)
+            {
+                return Err("画像の方式またはファイルの役割が一致しません。本体・エンコーダ・VAEを確認してください。");
+            }
         }
         (p.validate)(&h)?;
         if let Some(saved) = model["files"][p.role]["size"].as_u64() {
@@ -1860,8 +2222,14 @@ pub fn register(model: &mut Value, a: &Value) -> Result<()> {
         .as_object()
         .ok_or("画像モデルに必要なファイルが未選択です。")?;
     let mut total = 0_u64;
+    let mut accepted = 0usize;
     for p in f.parts {
-        let file = files.get(p.role).ok_or(p.missing)?;
+        let Some(file) = files.get(p.role) else {
+            if p.optional {
+                continue;
+            }
+            return Err(p.missing);
+        };
         let size = file["size"].as_u64().filter(|&n| n > 0).ok_or(p.missing)?;
         if s(file, "fileName").is_empty() {
             return Err(p.missing);
@@ -1870,8 +2238,9 @@ pub fn register(model: &mut Value, a: &Value) -> Result<()> {
             .checked_add(size)
             .ok_or("モデルサイズが大きすぎます。")?;
         model["files"][p.role] = json!({"fileName":file["fileName"],"size":size});
+        accepted += 1;
     }
-    if total != model["size"] || files.len() != f.parts.len() {
+    if total != model["size"] || files.len() != accepted {
         return Err("ファイルの構成と合計サイズを確認してください。");
     }
     Ok(())
@@ -1929,10 +2298,13 @@ fn recommended_params(f: &Format, model: &Value) -> (u32, f64) {
         {
             return (8, 1.0);
         }
-        if source.contains("turbo") {
+        if has_ascii_word(&source, "turbo") {
             return (4, 1.0);
         }
-        if source.contains("lightning") || source.contains("lcm") || source.contains("hyper") {
+        if has_ascii_word(&source, "lightning")
+            || has_ascii_word(&source, "lcm")
+            || has_ascii_word(&source, "hyper")
+        {
             return (6, 1.5);
         }
     }
@@ -2002,16 +2374,16 @@ pub fn bind(job: &mut Value, model: &Value) -> Result<()> {
         return Err("この画像生成方式にはLoRAを適用できません。");
     }
     job["imageFormat"] = json!(f.name);
-    (f.prepare_job)(f, job)
+    (f.prepare_job)(f, model, job)
 }
 
 // All current families use the same C API with different input bindings.
 // A format can supply a different builder without changing the picker or history.
-fn stable_diffusion_cpp(f: &Format, job: &mut Value) -> Result<()> {
+fn stable_diffusion_cpp(f: &Format, model: &Value, job: &mut Value) -> Result<()> {
     job["imageBackend"] = json!("stable-diffusion.cpp");
     job["imageInputs"] = Value::Array(
-        f.parts
-            .iter()
+        active_parts(f, model)
+            .into_iter()
             .map(|p| {
                 json!({
                     "option":p.option,"suffix":suffix(p.role),"title":p.title

@@ -56,20 +56,21 @@ int main(int argc, char** argv) {
         else if (f.key == "prediction") picture.prediction = f.value.empty() ? "auto" : f.value;
         else if (f.key == "rng_type") picture.rngType = f.value.empty() ? "auto" : f.value;
         else if (f.key == "sampler_rng_type") picture.samplerRngType = f.value.empty() ? "auto" : f.value;
+        else if (f.key == "cache") picture.cache = f.value.empty() ? "off" : f.value;
+        else if (f.key == "weight_type") picture.weightType = f.value.empty() ? "auto" : f.value;
         else if (f.key == "flow_shift") {
             char* endp = nullptr;
             picture.flowShift = strtof(f.value.c_str(), &endp);
-            if (endp == f.value.c_str() || *endp != '\0') return 1;
+            if (endp == f.value.c_str() || *endp != '\0' || !std::isfinite(picture.flowShift)) return 1;
         } else if (f.key == "eta") {
             char* endp = nullptr;
             picture.eta = strtof(f.value.c_str(), &endp);
-            if (endp == f.value.c_str() || *endp != '\0') return 1;
+            if (endp == f.value.c_str() || *endp != '\0' || !std::isfinite(picture.eta)) return 1;
         } else if (f.key == "distilled_guidance") {
             char* endp = nullptr;
             picture.distilledGuidance = strtof(f.value.c_str(), &endp);
-            if (endp == f.value.c_str() || *endp != '\0') return 1;
-        }
-        else if (f.key == "width") {
+            if (endp == f.value.c_str() || *endp != '\0' || !std::isfinite(picture.distilledGuidance)) return 1;
+        } else if (f.key == "width") {
             if (!parseInt(f.value, picture.width)) return 1;
         } else if (f.key == "height") {
             if (!parseInt(f.value, picture.height)) return 1;
@@ -82,7 +83,7 @@ int main(int argc, char** argv) {
         } else if (f.key == "cfg") {
             char* endp = nullptr;
             picture.cfg = strtof(f.value.c_str(), &endp);
-            if (endp == f.value.c_str() || *endp != '\0') return 1;
+            if (endp == f.value.c_str() || *endp != '\0' || !std::isfinite(picture.cfg)) return 1;
         } else if (f.key == "input_key") {
             if (haveInputKey) return 1;
             pendingInputKey = f.value;
@@ -99,7 +100,7 @@ int main(int argc, char** argv) {
             if (!haveLoraPath) return 5;
             char* endp = nullptr;
             float w = strtof(f.value.c_str(), &endp);
-            if (endp == f.value.c_str() || *endp != '\0') return 5;
+            if (endp == f.value.c_str() || *endp != '\0' || !std::isfinite(w)) return 5;
             picture.adapters.emplace_back(pendingLoraPath, w);
             haveLoraPath = false;
         }

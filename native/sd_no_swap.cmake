@@ -187,8 +187,10 @@ nagi_patch_source(stable-diffusion "${sd_loader_src}" nagi-sd-model-loader.cpp
         ends_with(name, ".weight_codebook") || ends_with(name, ".weight_s_channel") || ends_with(name, ".weight_s_rel")) {
         return false;
     }
-    // Never inflate or re-quantize already-compact weights (quantized or FP8).
-    if (ggml_is_quantized(tensor_storage.type) || tensor_storage.is_f8_e4m3 || tensor_storage.is_f8_e5m2) {
+    // Never inflate or re-quantize already-compact or integer/bool tensors.
+    if (ggml_is_quantized(tensor_storage.type) || tensor_storage.is_f8_e4m3 || tensor_storage.is_f8_e5m2 ||
+        tensor_storage.type == GGML_TYPE_I8 || tensor_storage.type == GGML_TYPE_I16 ||
+        tensor_storage.type == GGML_TYPE_I32) {
         return false;
     }
     if (type != GGML_TYPE_COUNT &&

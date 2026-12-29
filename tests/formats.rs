@@ -168,8 +168,25 @@ fn picker_storage_and_generation_agree_for_each_format() {
         let cmax = guide["cfgMax"].as_f64().unwrap();
         assert!(1.0 <= cmin && cmin <= crec && crec <= cmax && cmax <= 15.0, "invalid cfg guide for {id}");
         assert!(!guide["note"].as_str().unwrap().is_empty(), "missing note for {id}");
-        let model = json!({"id":ID, "imageFormat":id});
         let parts = format["parts"].as_array().unwrap();
+        let req_parts: Vec<_> = parts
+            .iter()
+            .filter(|p| !p["optional"].as_bool().unwrap_or(false))
+            .collect();
+        let minimal = json!({"id": ID, "imageFormat": id});
+        let min_paths = image_formats::paths(Path::new("models"), &minimal).unwrap();
+        let mut min_job = json!({});
+        image_formats::bind(&mut min_job, &minimal).unwrap();
+        let min_inputs = min_job["imageInputs"].as_array().unwrap();
+        assert_eq!(req_parts.len(), min_paths.len(), "required paths mismatch for {id}");
+        assert_eq!(req_parts.len(), min_inputs.len(), "required inputs mismatch for {id}");
+
+        let mut all_files = json!({});
+        for part in parts {
+            let role = part["role"].as_str().unwrap();
+            all_files[role] = json!({"fileName": format!("{role}.safetensors"), "size": 100});
+        }
+        let model = json!({"id": ID, "imageFormat": id, "files": all_files});
         let paths = image_formats::paths(Path::new("models"), &model).unwrap();
         let mut job = json!({});
         image_formats::bind(&mut job, &model).unwrap();
@@ -210,6 +227,8 @@ fn picker_storage_and_generation_agree_for_each_format() {
         "zimage",
         "chroma",
         "qwenimage",
+        "custom_aio",
+        "custom_split",
     ] {
         assert!(ids.contains(expected), "missing format {expected}");
     }
@@ -220,10 +239,10 @@ fn build_header(entries: &[(String, Vec<u64>, &str)], filler: usize) -> (Vec<u8>
     let mut data = json!({"__metadata__":{"hint":"no filenames are used"}});
     let mut add = |name: &str, dims: &[u64], dtype: &str| {
         let width: u64 = match dtype {
-            "I8" | "U8" | "F8_E4M3" | "F8_E5M2" => 1,
-            "F16" | "BF16" => 2,
-            "F32" | "I32" => 4,
-            "F64" | "I64" => 8,
+            "BOOL" | "I8" | "U8" | "F8_E4M3" | "F8_E5M2" => 1,
+            "F16" | "BF16" | "I16" | "U16" => 2,
+            "F32" | "I32" | "U32" => 4,
+            "F64" | "I64" | "U64" => 8,
             _ => unreachable!(),
         };
         let length = dims.iter().product::<u64>() * width;
@@ -1402,4 +1421,355 @@ fn safetensors_metadata_tolerates_non_string_values() {
     assert!(image_formats::probe(bad_type, Some(8 + bad_type.len() as u64 + 23040)).is_err());
     let dup = br#"{"__metadata__":{"x":"1"},"__metadata__":{"y":"2"},"model.diffusion_model.input_blocks.0.0.weight":{"dtype":"F16","shape":[320,4,3,3],"data_offsets":[0,23040]}}"#;
     assert!(image_formats::probe(dup, Some(8 + dup.len() as u64 + 23040)).is_err());
+}
+
+fn build_gguf_header(tensors: &[(String, Vec<u64>, u32)]) -> (Vec<u8>, u64) {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"GGUF");
+    out.extend_from_slice(&3u32.to_le_bytes()); // version 3
+    out.extend_from_slice(&(tensors.len() as u64).to_le_bytes());
+    out.extend_from_slice(&1u64.to_le_bytes()); // 1 KV entry
+    let key = b"general.architecture";
+    let val = b"custom";
+    out.extend_from_slice(&(key.len() as u64).to_le_bytes());
+    out.extend_from_slice(key);
+    out.extend_from_slice(&8u32.to_le_bytes()); // GGUF_TYPE_STRING
+    out.extend_from_slice(&(val.len() as u64).to_le_bytes());
+    out.extend_from_slice(val);
+    let mut offset = 0u64;
+    for (name, shape_pytorch, ggml_type) in tensors {
+        out.extend_from_slice(&(name.len() as u64).to_le_bytes());
+        out.extend_from_slice(name.as_bytes());
+        out.extend_from_slice(&(shape_pytorch.len() as u32).to_le_bytes());
+        // GGUF stores dimensions in reverse order (ne[0] innermost).
+        for &d in shape_pytorch.iter().rev() {
+            out.extend_from_slice(&d.to_le_bytes());
+        }
+        out.extend_from_slice(&ggml_type.to_le_bytes());
+        out.extend_from_slice(&offset.to_le_bytes());
+        let (block, block_bytes): (u64, u64) = match ggml_type {
+            0 => (1, 4),
+            1 => (1, 2),
+            12 => (256, 144),
+            _ => unreachable!(),
+        };
+        let elems: u64 = shape_pytorch.iter().product();
+        let nbytes = (elems / block) * block_bytes;
+        offset = (offset + nbytes + 31) / 32 * 32;
+    }
+    let data_offset = ((out.len() as u64) + 31) / 32 * 32;
+    (out, data_offset + offset)
+}
+
+#[test]
+fn gguf_image_and_encoder_headers_parse_and_probe() {
+    // 1. GGUF Qwen3-4B text encoder (GGUF naming: token_embd.weight + blk.N.*)
+    let mut qwen4b: Vec<(String, Vec<u64>, u32)> = vec![
+        ("token_embd.weight".into(), vec![151936, 2560], 12), // Q4_K
+        ("output_norm.weight".into(), vec![2560], 0),
+    ];
+    for i in 0..36 {
+        qwen4b.push((format!("blk.{i}.attn_q_norm.weight"), vec![128], 0));
+        qwen4b.push((format!("blk.{i}.attn_q.weight"), vec![4096, 2560], 12));
+        qwen4b.push((format!("blk.{i}.ffn_down.weight"), vec![2560, 9728], 12));
+    }
+    for i in 0..260 {
+        qwen4b.push((format!("extra.w.{i}"), vec![256], 0));
+    }
+    let (qwen_hdr, qwen_size) = build_gguf_header(&qwen4b);
+    let qres = image_formats::probe(&qwen_hdr, Some(qwen_size)).unwrap();
+    assert_eq!(qres["gguf"], true);
+    assert_eq!(qres["role"], "encoder");
+    assert_eq!(qres["variant"], "4b");
+    assert!(qres["matches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|m| m["format"] == "zimage" && m["role"] == "encoder"));
+
+    // 2. GGUF T5-XXL text encoder (enc.blk.N.*)
+    let mut t5: Vec<(String, Vec<u64>, u32)> = vec![
+        ("token_embd.weight".into(), vec![32128, 4096], 12),
+        ("enc.blk.0.ffn_gate.weight".into(), vec![10240, 4096], 12),
+    ];
+    for i in 0..24 {
+        t5.push((format!("enc.blk.{i}.attn_q.weight"), vec![4096, 4096], 12));
+        t5.push((format!("enc.blk.{i}.ffn_down.weight"), vec![4096, 10240], 12));
+    }
+    for i in 0..170 {
+        t5.push((format!("extra.t.{i}"), vec![256], 0));
+    }
+    let (t5_hdr, t5_size) = build_gguf_header(&t5);
+    let t5res = image_formats::probe(&t5_hdr, Some(t5_size)).unwrap();
+    assert_eq!(t5res["gguf"], true);
+    assert_eq!(t5res["role"], "txxl");
+
+    // 3. GGUF FLUX.1 diffusion model (double_blocks.* + single_blocks.* + quantized Q4_K)
+    let mut flux: Vec<(String, Vec<u64>, u32)> = vec![
+        ("img_in.weight".into(), vec![3072, 64], 1),
+        ("txt_in.weight".into(), vec![3072, 4096], 1),
+        ("vector_in.in_layer.weight".into(), vec![3072, 768], 1),
+        ("final_layer.linear.weight".into(), vec![64, 3072], 1),
+    ];
+    for i in 0..19 {
+        flux.push((format!("double_blocks.{i}.img_attn.qkv.weight"), vec![9216, 3072], 12));
+    }
+    for i in 0..38 {
+        flux.push((format!("single_blocks.{i}.linear1.weight"), vec![21504, 3072], 12));
+    }
+    for i in 0..600 {
+        flux.push((format!("extra.f.{i}"), vec![256], 0));
+    }
+    let (flux_hdr, flux_size) = build_gguf_header(&flux);
+    let fres = image_formats::probe(&flux_hdr, Some(flux_size)).unwrap();
+    assert_eq!(fres["gguf"], true);
+    assert_eq!(fres["format"], "flux1");
+    assert_eq!(fres["role"], "base");
+}
+
+#[test]
+fn vpred_ztsnr_extra_dtypes_and_optional_external_vae_on_sdxl() {
+    // Take valid SDXL fixture and add v_pred + ztsnr + BF16 alphas_cumprod + BOOL/I16/U16/U32/U64 tensors.
+    let (base_raw, base_size) = extended_fixture("sdxl");
+    let mut offset = base_size - 8 - base_raw.len() as u64;
+    let mut parsed: Value = serde_json::from_slice(&base_raw).unwrap();
+    let mut push_tensor = |name: &str, dtype: &str, shape: Vec<u64>, bytes: u64| {
+        let end = offset + bytes;
+        parsed[name] = json!({"dtype": dtype, "shape": shape, "data_offsets": [offset, end]});
+        offset = end;
+    };
+    push_tensor("v_pred", "F32", vec![], 4);
+    push_tensor("ztsnr", "F32", vec![], 4);
+    push_tensor("alphas_cumprod", "BF16", vec![1000], 2000);
+    push_tensor("extra_flag", "BOOL", vec![4], 4);
+    push_tensor("extra_u16", "U16", vec![2], 4);
+    push_tensor("extra_i16", "I16", vec![2], 4);
+    push_tensor("extra_u32", "U32", vec![1], 4);
+    push_tensor("extra_u64", "U64", vec![1], 8);
+    let raw = serde_json::to_vec(&parsed).unwrap();
+    let total = 8 + raw.len() as u64 + offset;
+    let res = image_formats::probe(&raw, Some(total)).unwrap();
+    assert_eq!(res["format"], "sdxl");
+    assert_eq!(res["role"], "base");
+    assert_eq!(res["vpred"], true);
+
+    // Also test SDXL with optional external 4ch VAE registered and bound.
+    let dir = temp("sdxl-ext-vae");
+    let xl_id = "37764a75-c32a-49c0-8cb3-b87abc25ea01";
+    let base_path = dir.0.join(format!("{xl_id}.model"));
+    let vae_path = dir.0.join(format!("{xl_id}.model.vae"));
+    let xl_size = fake_ext(&base_path, "sdxl");
+    let (vae_raw, vae_size) = build_header(
+        &[
+            ("decoder.conv_in.weight".into(), vec![512, 4, 3, 3], "F16"),
+            ("encoder.conv_in.weight".into(), vec![128, 3, 3, 3], "F16"),
+            ("decoder.conv_out.weight".into(), vec![3, 128, 3, 3], "F16"),
+        ],
+        60,
+    );
+    {
+        let mut f = fs::File::create(&vae_path).unwrap();
+        f.write_all(&(vae_raw.len() as u64).to_le_bytes()).unwrap();
+        f.write_all(&vae_raw).unwrap();
+        f.set_len(vae_size).unwrap();
+    }
+    let req = |mut a: Value| {
+        a["verifyFiles"] = json!(true);
+        a["lite"] = json!(true);
+        execute(&dir.0, a)
+    };
+    req(json!({
+        "op": "register",
+        "id": xl_id,
+        "type": "image",
+        "name": "Hassaku v3.4 + ExtVAE",
+        "imageFormat": "sdxl",
+        "files": {
+            "base": {"fileName": "hassakuV3_4.safetensors", "size": xl_size},
+            "vae": {"fileName": "sdxl_vae.safetensors", "size": vae_size}
+        },
+        "size": xl_size + vae_size
+    }))
+    .unwrap();
+    let msg = req(json!({"op": "send", "id": E, "text": "sakura"})).unwrap();
+    let options: Vec<_> = msg["job"]["imageInputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["option"].as_str().unwrap())
+        .collect();
+    assert_eq!(options, vec!["model_path", "vae_path"]);
+}
+
+#[test]
+fn universal_custom_aio_and_custom_split_formats() {
+    let dir = temp("custom-universal");
+    let req = |mut a: Value| {
+        a["verifyFiles"] = json!(true);
+        a["lite"] = json!(true);
+        execute(&dir.0, a)
+    };
+    // 1. Custom AIO with an arbitrary GGUF model (no format-specific signature required).
+    let aio_id = "37764a75-c32a-49c0-8cb3-b87abc25ea02";
+    let mut custom_tensors: Vec<(String, Vec<u64>, u32)> = (0..12)
+        .map(|i| (format!("novel_arch.block.{i}.weight"), vec![256, 256], 12))
+        .collect();
+    custom_tensors.push(("novel_arch.out.weight".into(), vec![4, 256], 1));
+    let (custom_gguf, aio_size) = build_gguf_header(&custom_tensors);
+    let aio_path = dir.0.join(format!("{aio_id}.model"));
+    {
+        let mut f = fs::File::create(&aio_path).unwrap();
+        f.write_all(&custom_gguf).unwrap();
+        f.set_len(aio_size).unwrap();
+    }
+    req(json!({
+        "op": "register",
+        "id": aio_id,
+        "type": "image",
+        "name": "Future DiT GGUF",
+        "imageFormat": "custom_aio",
+        "files": {"base": {"fileName": "future_dit-Q4_K_M.gguf", "size": aio_size}},
+        "size": aio_size
+    }))
+    .unwrap();
+    let aio_msg = req(json!({"op": "send", "id": E, "text": "cyberpunk"})).unwrap();
+    assert_eq!(aio_msg["job"]["imageInputs"].as_array().unwrap().len(), 1);
+    assert_eq!(aio_msg["job"]["imageInputs"][0]["option"], "model_path");
+
+    // 2. Custom Split with diffusion_model_path + optional llm_path + vae_path.
+    let split_id = "37764a75-c32a-49c0-8cb3-b87abc25ea03";
+    let base_path = dir.0.join(format!("{split_id}.model"));
+    let enc_path = dir.0.join(format!("{split_id}.model.encoder"));
+    let vae_path = dir.0.join(format!("{split_id}.model.vae"));
+    let (base_raw, base_size) = build_header(&[("dit.proj.weight".into(), vec![16, 16], "F16")], 12);
+    let (vae_raw, vae_size) = build_header(&[("vae.dec.weight".into(), vec![16, 16], "F16")], 12);
+    for (p, raw, sz) in [(&base_path, &base_raw, base_size), (&vae_path, &vae_raw, vae_size)] {
+        let mut f = fs::File::create(p).unwrap();
+        f.write_all(&(raw.len() as u64).to_le_bytes()).unwrap();
+        f.write_all(raw).unwrap();
+        f.set_len(sz).unwrap();
+    }
+    let enc_size = aio_size;
+    {
+        let mut f = fs::File::create(&enc_path).unwrap();
+        f.write_all(&custom_gguf).unwrap();
+        f.set_len(enc_size).unwrap();
+    }
+    req(json!({
+        "op": "register",
+        "id": split_id,
+        "type": "image",
+        "name": "Custom Split Model",
+        "imageFormat": "custom_split",
+        "files": {
+            "base": {"fileName": "dit.safetensors", "size": base_size},
+            "encoder": {"fileName": "llm-Q4_K_M.gguf", "size": enc_size},
+            "vae": {"fileName": "vae.safetensors", "size": vae_size}
+        },
+        "size": base_size + enc_size + vae_size,
+        "newChat": true
+    }))
+    .unwrap();
+    let split_msg =
+        req(json!({"op": "send", "id": "37764a75-c32a-49c0-8cb3-b87abc25ea04", "text": "city"}))
+            .unwrap();
+    let options: Vec<_> = split_msg["job"]["imageInputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["option"].as_str().unwrap())
+        .collect();
+    assert_eq!(options, vec!["diffusion_model_path", "llm_path", "vae_path"]);
+
+    // 3. Flexible probing accepts a VAE-less SDXL UNet for universal formats while strict probe rejects it.
+    let mut no_vae_sdxl: Vec<(String, Vec<u64>, &str)> = vec![
+        ("model.diffusion_model.input_blocks.0.0.weight".into(), vec![320, 4, 3, 3], "F16"),
+        ("model.diffusion_model.label_emb.0.0.weight".into(), vec![1280, 2816], "F16"),
+        ("model.diffusion_model.out.2.weight".into(), vec![4, 320, 3, 3], "F16"),
+    ];
+    for i in 0..12 {
+        no_vae_sdxl.push((format!("model.diffusion_model.output_blocks.{i}.0.weight"), vec![16, 16], "F16"));
+    }
+    let (nv_raw, nv_size) = build_header(&no_vae_sdxl, 0);
+    assert!(image_formats::probe(&nv_raw, Some(nv_size)).is_err());
+    let flex_res = image_formats::probe_for(&nv_raw, Some(nv_size), true).unwrap();
+    assert_eq!(flex_res["format"], "");
+    assert!(flex_res["issues"]["sdxl"].is_string());
+    assert!(flex_res["issues"]["custom_aio"].is_null());
+    assert!(flex_res["issues"]["custom_split"].is_null());
+
+    // Flexible probing must still reject LoRA files.
+    let (lora_raw, lora_size) = build_header(&[("lora_unet.down.weight".into(), vec![4, 4], "F16")], 12);
+    assert!(image_formats::probe_for(&lora_raw, Some(lora_size), true).is_err());
+
+    // 4. 0-D scalar GGUF tensor (n_dims = 0, e.g., v_pred marker) parses cleanly.
+    let mut scalar_gguf_tensors: Vec<(String, Vec<u64>, u32)> = vec![("v_pred".into(), vec![], 0)];
+    for i in 0..10 {
+        scalar_gguf_tensors.push((format!("custom.w.{i}"), vec![256], 0));
+    }
+    let (sg_hdr, sg_size) = build_gguf_header(&scalar_gguf_tensors);
+    let sg_res = image_formats::probe_for(&sg_hdr, Some(sg_size), true).unwrap();
+    assert_eq!(sg_res["gguf"], true);
+    assert_eq!(sg_res["vpred"], true);
+
+    // Trailing bytes appended to a GGUF header slice must be rejected.
+    let mut bad_trailing = sg_hdr.clone();
+    bad_trailing.push(0xAA);
+    assert!(image_formats::probe_for(&bad_trailing, Some(sg_size + 1), true).is_err());
+
+    // 5. Prefixed ztsnr/v_pred markers (e.g., split diffusion checkpoints) set vpred=true.
+    let mut pref_vpred: Vec<(String, Vec<u64>, &str)> =
+        vec![("model.diffusion_model.ztsnr".into(), vec![0], "BOOL")];
+    for i in 0..10 {
+        pref_vpred.push((format!("model.diffusion_model.w.{i}"), vec![16], "F16"));
+    }
+    let (pv_raw, pv_size) = build_header(&pref_vpred, 0);
+    let pv_res = image_formats::probe_for(&pv_raw, Some(pv_size), true).unwrap();
+    assert_eq!(pv_res["vpred"], true);
+
+    // 6. Malicious 24-byte GGUF claiming n_tensors=1_000_000 must fail quickly without huge pre-alloc.
+    let mut bomb = Vec::new();
+    bomb.extend_from_slice(b"GGUF");
+    bomb.extend_from_slice(&3u32.to_le_bytes());
+    bomb.extend_from_slice(&1_000_000u64.to_le_bytes());
+    bomb.extend_from_slice(&0u64.to_le_bytes());
+    assert!(image_formats::probe_for(&bomb, Some(1024), true).is_err());
+
+    // 7. GGUF split.count encoded as INT32 (type 5) is handled cleanly.
+    let mut split_gguf = Vec::new();
+    split_gguf.extend_from_slice(b"GGUF");
+    split_gguf.extend_from_slice(&3u32.to_le_bytes());
+    split_gguf.extend_from_slice(&1u64.to_le_bytes()); // n_tensors
+    split_gguf.extend_from_slice(&1u64.to_le_bytes()); // n_kv
+    let key = b"split.count";
+    split_gguf.extend_from_slice(&(key.len() as u64).to_le_bytes());
+    split_gguf.extend_from_slice(key);
+    split_gguf.extend_from_slice(&5u32.to_le_bytes()); // INT32
+    split_gguf.extend_from_slice(&2i32.to_le_bytes()); // 2 splits
+    let err = image_formats::probe_for(&split_gguf, Some(4096), true).unwrap_err();
+    assert!(err.contains("分割GGUF"), "unexpected error: {err}");
+
+    // 8. Non-distilled models containing "hyper" or "turbo" as substrings (e.g. hyperrealistic)
+    // must keep standard SDXL defaults, while word-bounded "sdxl-hyper" gets distilled defaults.
+    let base_settings = json!({
+        "width": 512, "height": 512, "steps": 16, "cfg": 7, "seed": null,
+        "sampler": "auto", "schedule": "auto", "clipSkip": 0, "negative": ""
+    });
+    let mut normal_hyper = json!({
+        "name": "HyperRealistic v2",
+        "fileName": "hyperrealistic_v2.safetensors",
+        "imageFormat": "sdxl"
+    });
+    image_formats::seed_default_settings(&mut normal_hyper, &base_settings).unwrap();
+    assert_eq!(normal_hyper["imageSettings"]["steps"], 20);
+    assert_eq!(normal_hyper["imageSettings"]["cfg"], 6.0);
+
+    let mut distilled_hyper = json!({
+        "name": "SDXL Hyper",
+        "fileName": "sdxl_hyper_v1.safetensors",
+        "imageFormat": "sdxl"
+    });
+    image_formats::seed_default_settings(&mut distilled_hyper, &base_settings).unwrap();
+    assert_eq!(distilled_hyper["imageSettings"]["steps"], 6);
+    assert_eq!(distilled_hyper["imageSettings"]["cfg"], 1.5);
 }

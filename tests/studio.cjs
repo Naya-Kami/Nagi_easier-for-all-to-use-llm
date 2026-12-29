@@ -557,6 +557,9 @@ async function main() {
     await page.fill('#negative', 'blurry, watermark, text');
     await page.selectOption('#sampler', 'dpm++2m');
     await page.selectOption('#schedule', 'karras');
+    await page.selectOption('#prediction', 'v');
+    await page.selectOption('#cache', 'fast');
+    await page.selectOption('#weightType', 'q8_0');
     await page.selectOption('#clipSkip', '2');
     await page.locator('#moreTuning').evaluate((e) => e.scrollIntoView({ block: 'start' }));
     await shot('Advanced');
@@ -591,12 +594,14 @@ async function main() {
       sampler: 'dpm++2m',
       schedule: 'karras',
       clipSkip: 2,
-      prediction: 'auto',
+      prediction: 'v',
       rngType: 'auto',
       samplerRngType: 'auto',
       flowShift: 0,
       eta: 0,
       distilledGuidance: 0,
+      cache: 'fast',
+      weightType: 'q8_0',
     });
     await click('picture');
     assert(await page.isVisible('#manualSize'));

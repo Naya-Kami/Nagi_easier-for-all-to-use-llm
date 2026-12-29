@@ -11,7 +11,8 @@ pub fn defaults(side: &Value) -> Value {
     json!({"width":size, "height":size, "steps":16, "cfg":7, "seed":null,
            "sampler":"auto","schedule":"auto","clipSkip":0,"negative":"",
            "prediction":"auto","rngType":"auto","samplerRngType":"auto",
-           "flowShift":0.0,"eta":0.0,"distilledGuidance":0.0})
+           "flowShift":0.0,"eta":0.0,"distilledGuidance":0.0,
+           "cache":"off","weightType":"auto"})
 }
 
 pub fn checked(v: &Value) -> Result<Value> {
@@ -87,6 +88,20 @@ pub fn checked(v: &Value) -> Result<Value> {
     if !matches!(prediction, "auto" | "eps" | "v" | "edm_v" | "flow" | "flux_flow") {
         return Err("予測方式（Prediction）を確認してください。");
     }
+    let cache = match v.get("cache") {
+        None | Some(Value::Null) => "off",
+        Some(x) => x.as_str().ok_or("高速化キャッシュの設定を確認してください。")?,
+    };
+    if !matches!(cache, "off" | "fast" | "spectrum") {
+        return Err("高速化キャッシュの設定を確認してください。");
+    }
+    let weight_type = match v.get("weightType") {
+        None | Some(Value::Null) => "auto",
+        Some(x) => x.as_str().ok_or("重みの軽量化設定を確認してください。")?,
+    };
+    if !matches!(weight_type, "auto" | "none" | "q8_0" | "q4_0") {
+        return Err("重みの軽量化設定を確認してください。");
+    }
     let rng_type = match v.get("rngType") {
         None | Some(Value::Null) => "auto",
         Some(x) => x.as_str().ok_or("乱数生成器（RNG）を確認してください。")?,
@@ -135,7 +150,8 @@ pub fn checked(v: &Value) -> Result<Value> {
                "cfg":v["cfg"],"seed":v["seed"],"sampler":v["sampler"],
                "schedule":v["schedule"],"clipSkip":v["clipSkip"],"negative":s(v,"negative"),
                "prediction":prediction,"rngType":rng_type,"samplerRngType":sampler_rng_type,
-               "flowShift":flow_shift,"eta":eta,"distilledGuidance":distilled_guidance}),
+               "flowShift":flow_shift,"eta":eta,"distilledGuidance":distilled_guidance,
+               "cache":cache,"weightType":weight_type}),
     )
 }
 

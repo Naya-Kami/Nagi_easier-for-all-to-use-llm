@@ -176,7 +176,7 @@ inline llama_context* nagiCreateContext(llama_model* model, llama_context_params
     // Trim history against the full model limit first. This job only needs
     // space for the retained prompt and its requested reply.
     cp.n_ctx = std::min<size_t>(cp.n_ctx, tokens + budget);
-    cp.n_threads = cp.n_threads_batch = nagiThreads();
+    cp.n_threads = cp.n_threads_batch = nagiComputeThreads();
     cp.n_seq_max = 1;
     cp.n_outputs_max = 1; // Only the last prompt token produces sampling logits.
     // Single-sequence chat never needs full-context storage for SWA layers.

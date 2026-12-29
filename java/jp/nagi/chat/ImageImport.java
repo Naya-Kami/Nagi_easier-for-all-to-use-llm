@@ -26,13 +26,17 @@ final class ImageImport {
         final JSONObject issues;
         final long size;
         final int pad;
+        final boolean gguf;
+        final boolean knownSize;
 
-        Selection(Uri uri, File localFile, String name, JSONObject probe, int pad) throws JSONException {
+        Selection(Uri uri, File localFile, String name, JSONObject probe, int pad, boolean gguf, boolean knownSize) throws JSONException {
             this.uri = uri;
             this.localFile = localFile;
             this.name = name;
             size = probe.getLong("size");
             this.pad = pad;
+            this.gguf = gguf;
+            this.knownSize = knownSize;
             variant = probe.optString("variant");
             prediction = probe.optString("prediction");
             JSONArray list = probe.optJSONArray("matches");
@@ -58,15 +62,17 @@ final class ImageImport {
         this.core = core;
     }
 
-    void select(String slot, Uri uri, String name, long length, JSONObject result) throws Exception {
+    void select(String slot, Uri uri, String name, long length, boolean flexible, JSONObject result) throws Exception {
         if (!slot.matches("[a-z]{1,16}")) throw new IOException();
         byte[] header;
-        try (InputStream in = resolver.openInputStream(uri)) {
-            header = ImageHeader.read(in, length);
+        try (InputStream raw = resolver.openInputStream(uri)) {
+            if (raw == null) throw new Transfer.Problem("ファイルを開けません。");
+            header = ImageHeader.read(new BufferedInputStream(raw, 65536), length);
         }
-        JSONObject probe = new JSONObject(Main.probeImage(header, length));
+        JSONObject probe = new JSONObject(Main.probeImageFor(header, length, flexible));
         if (probe.has("failure")) throw new Transfer.Problem(probe.getString("failure"));
-        Selection item = new Selection(uri, null, name, probe, ImageHeader.pad(header.length));
+        boolean gguf = ImageHeader.isGguf(header);
+        Selection item = new Selection(uri, null, name, probe, ImageHeader.pad(header), gguf, !gguf || length >= 0);
         result.put("size", item.size).put("pad", item.pad).put("probe", probe).put("token", item.token);
         chosen.put(slot, item);
     }
@@ -77,12 +83,13 @@ final class ImageImport {
         if (!file.isFile()) throw new Transfer.Problem("共有部品がまだダウンロードされていません。");
         long length = file.length();
         byte[] header;
-        try (InputStream in = new FileInputStream(file)) {
-            header = ImageHeader.read(in, length);
+        try (InputStream raw = new FileInputStream(file)) {
+            header = ImageHeader.read(new BufferedInputStream(raw, 65536), length);
         }
-        JSONObject probe = new JSONObject(Main.probeImage(header, length));
+        JSONObject probe = new JSONObject(Main.probeImageFor(header, length, false));
         if (probe.has("failure")) throw new Transfer.Problem(probe.getString("failure"));
-        Selection item = new Selection(null, file, name, probe, ImageHeader.pad(header.length));
+        boolean gguf = ImageHeader.isGguf(header);
+        Selection item = new Selection(null, file, name, probe, ImageHeader.pad(header), gguf, true);
         result.put("file", name).put("size", item.size).put("pad", item.pad).put("probe", probe)
             .put("token", item.token).put("componentId", componentId);
         chosen.put(slot, item);
@@ -91,33 +98,44 @@ final class ImageImport {
     String install(Transfer task, JSONObject request, String id) throws Exception {
         JSONArray catalog = new JSONArray(core.call(new JSONObject().put("op", "imageCatalog")));
         String kind = request.getString("imageFormat");
-        JSONArray parts = null;
+        JSONObject formatObj = null;
         for (int i = 0; i < catalog.length(); i++) {
             JSONObject f = catalog.getJSONObject(i);
-            if (kind.equals(f.getString("id"))) parts = f.getJSONArray("parts");
+            if (kind.equals(f.getString("id"))) formatObj = f;
         }
-        if (parts == null) throw new Transfer.Problem("画像の方式を選んでください。");
+        if (formatObj == null) throw new Transfer.Problem("画像の方式を選んでください。");
+        boolean flexible = formatObj.optBoolean("flexible", false);
+        JSONArray parts = formatObj.getJSONArray("parts");
         JSONObject meta = new JSONObject();
         JSONObject tokens = request.optJSONObject("tokens");
         long total = 0;
         long copyBytes = 0;
+        List<JSONObject> activeParts = new ArrayList<>();
         List<File> targets = new ArrayList<>();
         for (int i = 0; i < parts.length(); i++) {
             JSONObject part = parts.getJSONObject(i);
             String slot = part.getString("role");
+            boolean optional = part.optBoolean("optional", false);
+            String tok = tokens == null ? "" : tokens.optString(slot);
+            if (optional && tok.isEmpty()) continue;
             Selection item = chosen.get(slot);
-            if (item == null || tokens == null || !item.token.equals(tokens.optString(slot)))
+            if (item == null || !item.token.equals(tok))
                 throw new Transfer.Problem(part.getString("title") + "を選択してください。");
-            if (!item.matches.isEmpty() && !item.matches.contains(kind + ":" + slot))
-                throw new Transfer.Problem(part.getString("title") + "のファイルが一致しません。");
-            if (item.issues != null && item.issues.has(kind))
+            if (!flexible) {
+                if (!item.matches.isEmpty() && !item.matches.contains(kind + ":" + slot))
+                    throw new Transfer.Problem(part.getString("title") + "のファイルが一致しません。");
+                if (item.issues != null && item.issues.has(kind))
+                    throw new Transfer.Problem(item.issues.getString(kind));
+                if (item.matches.isEmpty() && !"base".equals(slot))
+                    throw new Transfer.Problem(part.getString("title") + "の構成を確認できません。");
+            } else if (item.issues != null && item.issues.has(kind)) {
                 throw new Transfer.Problem(item.issues.getString(kind));
-            if (item.matches.isEmpty() && !"base".equals(slot))
-                throw new Transfer.Problem(part.getString("title") + "の構成を確認できません。");
+            }
             long alignedSize = Math.addExact(item.size, item.pad);
             meta.put(slot, new JSONObject().put("fileName", item.name).put("size", alignedSize));
             total = Math.addExact(total, alignedSize);
             if (item.localFile == null || item.pad > 0) copyBytes = Math.addExact(copyBytes, alignedSize);
+            activeParts.add(part);
             targets.add(new File(dir, id + part.getString("suffix")));
         }
         if ("flux2klein".equals(kind)) {
@@ -132,6 +150,7 @@ final class ImageImport {
         }
         Transfer.checkSpace(dir.getUsableSpace(), copyBytes);
         long copied = 0;
+        long actualTotal = 0;
         // The index is committed only after every role has been copied and the
         // on-disk headers have passed Rust validation. A marker lets us recover
         // from process death even between the final rename and index commit.
@@ -139,9 +158,10 @@ final class ImageImport {
         if (!marker.createNewFile()) throw new IOException();
         boolean keep = false;
         try {
-            for (int i = 0; i < parts.length(); i++) {
+            for (int i = 0; i < activeParts.size(); i++) {
                 task.check();
-                String slot = parts.getJSONObject(i).getString("role");
+                JSONObject part = activeParts.get(i);
+                String slot = part.getString("role");
                 Selection item = chosen.get(slot);
                 long alignedSize = Math.addExact(item.size, item.pad);
                 task.batch(copied, total);
@@ -151,6 +171,7 @@ final class ImageImport {
                         android.system.Os.link(item.localFile.getPath(), targets.get(i).getPath());
                         linked = true;
                         copied += alignedSize;
+                        actualTotal = Math.addExact(actualTotal, alignedSize);
                         task.update(alignedSize, total, false);
                     } catch (Throwable ignored) {
                         if (targets.get(i).exists()) targets.get(i).delete();
@@ -161,11 +182,19 @@ final class ImageImport {
                 try (InputStream in = item.localFile != null
                         ? new FileInputStream(item.localFile)
                         : resolver.openInputStream(item.uri)) {
-                    copied += task.copySafetensors(in, targets.get(i), item.size, item.pad);
+                    long written = item.gguf
+                        ? task.copy(in, targets.get(i), 0, item.knownSize ? item.size : -1)
+                        : task.copySafetensors(in, targets.get(i), item.size, item.pad);
+                    if (!item.knownSize && written < item.size) throw new EOFException();
+                    copied += written;
+                    actualTotal = Math.addExact(actualTotal, written);
+                    if (!item.knownSize) {
+                        meta.put(slot, new JSONObject().put("fileName", item.name).put("size", written));
+                    }
                 } catch (Transfer.Problem e) {
                     throw e;
                 } catch (IOException e) {
-                    String title = parts.getJSONObject(i).getString("title") + "（" + item.name + "）";
+                    String title = part.getString("title") + "（" + item.name + "）";
                     if (e instanceof EOFException)
                         throw new Transfer.Problem(title + "が途中で切れています。ファイルを再取得してください。");
                     throw new Transfer.Problem(title + "のコピーに失敗しました。端末内のファイルと空き容量をご確認ください。");
@@ -174,7 +203,7 @@ final class ImageImport {
             task.check();
             JSONObject data = new JSONObject().put("op","register").put("id",id).put("type","image")
                 .put("imageFormat",kind).put("files",meta).put("fileName",chosen.get("base").name)
-                .put("name",request.getString("name")).put("size",total)
+                .put("name",request.getString("name")).put("size",actualTotal)
                 .put("newChat",request.optBoolean("newChat"));
             String prediction = chosen.get("base").prediction;
             if ("v".equals(prediction) || "edm_v".equals(prediction))

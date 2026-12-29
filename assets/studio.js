@@ -67,6 +67,18 @@ const schedules = {
   flux: 'Flux',
   flux2: 'Flux2',
   logit_normal: 'Logit-Normal',
+  ays: 'AYS (Align Your Steps)',
+};
+const cacheModes = {
+  off: 'オフ（標準）',
+  fast: '高速キャッシュ（自動）',
+  spectrum: 'Spectrum（多項式予測）',
+};
+const weightTypes = {
+  auto: '自動（空きメモリで最適化）',
+  none: 'そのまま（無量子化）',
+  q8_0: 'Q8_0（省メモリ・高画質）',
+  q4_0: 'Q4_0（最大省メモリ・最速）',
 };
 const clipSkips = { 0: '自動', 1: '1', 2: '2' };
 const predictions = {
@@ -116,6 +128,8 @@ const imageDefaults = {
   flowShift: 0,
   eta: 0,
   distilledGuidance: 0,
+  cache: 'off',
+  weightType: 'auto',
 };
 let reuseEntry = null;
 let currentSettingsGuide = defaultGuide;
@@ -163,7 +177,7 @@ function buildGuide(format, model) {
         cfgMax: 1.5,
       };
       hints.push('高速モデル（8ステップ目安）');
-    } else if (/turbo/.test(source)) {
+    } else if (/(?:^|[^a-z0-9])turbo(?:$|[^a-z0-9])/.test(source)) {
       result = {
         ...result,
         steps: 4,
@@ -175,7 +189,7 @@ function buildGuide(format, model) {
         cfgMax: 2,
       };
       hints.push('Turbo系（1〜4ステップ目安）');
-    } else if (/(lightning|lcm|hyper)/.test(source)) {
+    } else if (/(?:^|[^a-z0-9])(lightning|lcm|hyper)(?:$|[^a-z0-9])/.test(source)) {
       result = {
         ...result,
         steps: 6,
@@ -241,8 +255,9 @@ function settingsSection(image) {
   $('settingsScroll').scrollTop = 0;
 }
 function optionLabels(items) {
-  return Object.keys(items)
-    .map((k) => '<option value="' + esc(k) + '">' + items[k] + '</option>')
+  const entries = Array.isArray(items) ? items : Object.entries(items);
+  return entries
+    .map(([k, v]) => '<option value="' + esc(k) + '">' + v + '</option>')
     .join('');
 }
 function modelScopeHtml(model) {
@@ -421,6 +436,12 @@ function settings(kind, entry) {
             <label for="distilledGuidance">Distilled Guidance（任意・FLUX.1 dev等）<output id="distilledGuidanceValue"></output></label>
             <input id="distilledGuidance" type="range" min="0" max="15" step="0.5">
           </div>
+          <div class="settingTitle"><h3>高速化・省メモリ</h3><span>任意</span></div>
+          <div class="methodLine">
+            <label>高速化キャッシュ<select id="cache">${optionLabels(cacheModes)}</select></label>
+            <label>重みの軽量化<select id="weightType">${optionLabels(weightTypes)}</select></label>
+          </div>
+          <p class="hint">高速化キャッシュ（6ステップ以上）は途中の計算を省略して生成を約1.5倍高速化します。重みの軽量化は自動時に空きメモリやCPU環境に応じてQ8_0/Q4_0で省メモリ化します（量子化済みGGUF・FP8はそのまま使用）。</p>
         </div>
         ${note ? '<p class="hint supportNote">' + note + '</p>' : ''}
         ${scopeHtml}
@@ -496,7 +517,9 @@ function settings(kind, entry) {
   ['widthPx', 'heightPx', 'cfg', 'flowShift', 'eta', 'distilledGuidance', 'seed', 'negative'].forEach(
     (id) => ($(id).oninput = refreshStudio),
   );
-  ['sampler', 'schedule', 'clipSkip', 'prediction', 'rngType', 'samplerRngType'].forEach((id) => ($(id).onchange = refreshStudio));
+  ['sampler', 'schedule', 'clipSkip', 'prediction', 'rngType', 'samplerRngType', 'cache', 'weightType'].forEach(
+    (id) => ($(id).onchange = refreshStudio),
+  );
 }
 function populateImage(opts) {
   $('widthPx').value = opts.width;
@@ -510,6 +533,8 @@ function populateImage(opts) {
   $('flowShift').value = Number.isFinite(opts.flowShift) ? opts.flowShift : 0;
   $('eta').value = Number.isFinite(opts.eta) ? opts.eta : 0;
   $('distilledGuidance').value = Number.isFinite(opts.distilledGuidance) ? opts.distilledGuidance : 0;
+  $('cache').value = opts.cache || 'off';
+  $('weightType').value = opts.weightType || 'auto';
   $('stepsInput').value = opts.steps;
   $('seed').value = opts.seed === null ? '' : opts.seed;
   refreshStudio();
@@ -547,6 +572,8 @@ function readStudio() {
     flowShift: +$('flowShift').value,
     eta: +$('eta').value,
     distilledGuidance: +$('distilledGuidance').value,
+    cache: $('cache').value,
+    weightType: $('weightType').value,
   };
 }
 function dimensions(r, longest) {
@@ -693,6 +720,8 @@ function refreshStudio() {
   if (o.eta > 0) tags.push('ETA ' + o.eta.toFixed(1));
   if (o.flowShift > 0) tags.push('Shift ' + formatNumber(o.flowShift));
   if (o.distilledGuidance > 0) tags.push('DG ' + formatNumber(o.distilledGuidance));
+  if (o.cache && o.cache !== 'off') tags.push(o.cache === 'spectrum' ? 'Spectrum' : '高速キャッシュ');
+  if (o.weightType && o.weightType !== 'auto') tags.push(o.weightType === 'none' ? '無量子化' : o.weightType.toUpperCase());
   const otherChanged = o.negative || o.sampler !== 'auto' || o.schedule !== 'auto' || o.clipSkip;
   if (!tags.length && otherChanged) tags.push('調整あり');
   $('tuneInfo').textContent =
@@ -833,17 +862,19 @@ function previewImage(id, focusAct) {
       meta('モデル', messageModelName(entry)) +
       meta('シード', o.seed) +
       meta('CFG', o.cfg) +
-      meta('サンプラー', samplers[o.sampler]) +
-      meta('スケジューラー', schedules[o.schedule]) +
+      meta('サンプラー', samplers[o.sampler] || o.sampler) +
+      meta('スケジューラー', schedules[o.schedule] || o.schedule) +
       (o.clipSkip || !entry.modelId || (() => { const m = state.models.find((x) => x.id === entry.modelId); const f = m && imageFormat(m.imageFormat); return !f || f.clip; })()
-        ? meta('CLIPスキップ', clipSkips[o.clipSkip])
+        ? meta('CLIPスキップ', clipSkips[o.clipSkip] ?? String(o.clipSkip))
         : '') +
       (o.prediction && o.prediction !== 'auto' ? meta('予測方式', predictionShort[o.prediction] || o.prediction) : '') +
       (o.rngType && o.rngType !== 'auto' ? meta('RNG', rngTypes[o.rngType] || o.rngType) : '') +
       (o.samplerRngType && o.samplerRngType !== 'auto' ? meta('サンプラーRNG', rngTypes[o.samplerRngType] || o.samplerRngType) : '') +
       (o.eta > 0 ? meta('ETA', o.eta.toFixed(1)) : '') +
-      (o.flowShift > 0 ? meta('Flow Shift', formatNumber(o.flowShift)) : '') +
-      (o.distilledGuidance > 0 ? meta('Distilled Guidance', formatNumber(o.distilledGuidance)) : '') +
+      (o.flowShift > 0 ? meta('Flow Shift', formatNumber(+o.flowShift)) : '') +
+      (o.distilledGuidance > 0 ? meta('Distilled Guidance', formatNumber(+o.distilledGuidance)) : '') +
+      (o.cache && o.cache !== 'off' ? meta('高速化キャッシュ', cacheModes[o.cache] || o.cache) : '') +
+      (o.weightType && o.weightType !== 'auto' ? meta('重みの軽量化', weightTypes[o.weightType] || o.weightType) : '') +
       (entry.loras || []).map((a) => meta('LoRA', a.name + ' × ' + a.weight)).join('') +
       (o.negative ? meta('除外', o.negative) : '') +
       '</dl></div>' +
@@ -1036,6 +1067,7 @@ function originalNames(model) {
   const format = model.type === 'image' && imageFormat(model.imageFormat);
   if (format && model.files) {
     return format.parts
+      .filter((part) => !part.optional || model.files[part.role])
       .map((part) => {
         const file = model.files[part.role];
         return '<p class="hint originalName"><b>' + esc(part.title) + '</b>　' +

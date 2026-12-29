@@ -360,6 +360,10 @@ fn legacy_picture_preferences_and_atomic_validation() {
     assert_eq!(st["imageSettings"]["height"], 512);
     assert_eq!(st["imageSettings"]["width"], 512);
     assert_eq!(st["imageSettings"]["steps"], 16);
+    assert_eq!(st["imageSettings"]["prediction"], "auto");
+    assert_eq!(st["imageSettings"]["cache"], "off");
+    assert_eq!(st["imageSettings"]["weightType"], "auto");
+    assert_eq!(st["imageSettings"]["flowShift"], 0.0);
     assert_eq!(st["loras"], json!([]));
     let mut v = st["imageSettings"].clone();
     v["width"] = json!(421);
@@ -370,8 +374,48 @@ fn legacy_picture_preferences_and_atomic_validation() {
     v["schedule"] = json!("beta");
     a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
     v["sampler"] = json!("res_multistep");
-    v["schedule"] = json!("sgm_uniform");
-    a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
+    v["schedule"] = json!("ays");
+    for pred in ["auto", "eps", "v", "edm_v", "flow", "flux_flow"] {
+        v["prediction"] = json!(pred);
+        a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
+    }
+    for cm in ["off", "fast", "spectrum"] {
+        v["cache"] = json!(cm);
+        a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
+    }
+    for wt in ["auto", "none", "q8_0", "q4_0"] {
+        v["weightType"] = json!(wt);
+        a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
+    }
+    for fs_val in [json!(0.0), json!(0.5), json!(3.0), json!(3.5), json!(20.0)] {
+        v["flowShift"] = fs_val;
+        a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
+    }
+    // Omitted new fields default back cleanly for backwards compatibility.
+    let mut legacy_req = v.clone();
+    for k in [
+        "prediction",
+        "rngType",
+        "samplerRngType",
+        "flowShift",
+        "eta",
+        "distilledGuidance",
+        "cache",
+        "weightType",
+    ] {
+        legacy_req.as_object_mut().unwrap().remove(k);
+    }
+    let after_legacy = a.run(json!({"op":"settings","imageSettings":legacy_req,"budget":1024}));
+    assert_eq!(after_legacy["imageSettings"]["prediction"], "auto");
+    assert_eq!(after_legacy["imageSettings"]["rngType"], "auto");
+    assert_eq!(after_legacy["imageSettings"]["samplerRngType"], "auto");
+    assert_eq!(after_legacy["imageSettings"]["flowShift"], 0.0);
+    assert_eq!(after_legacy["imageSettings"]["eta"], 0.0);
+    assert_eq!(after_legacy["imageSettings"]["distilledGuidance"], 0.0);
+    assert_eq!(after_legacy["imageSettings"]["cache"], "off");
+    assert_eq!(after_legacy["imageSettings"]["weightType"], "auto");
+    v["cache"] = json!("fast");
+    v["weightType"] = json!("q8_0");
     v["sampler"] = json!("dpm++2m");
     v["schedule"] = json!("karras");
     v["negative"] = json!("文字・ロゴ");
@@ -400,6 +444,8 @@ fn legacy_picture_preferences_and_atomic_validation() {
         ("cfg", json!(2.3)),
         ("sampler", json!("unsupported")),
         ("schedule", json!("other")),
+        ("cache", json!("unknown")),
+        ("weightType", json!("f16")),
         ("seed", json!(-1)),
         ("seed", json!(2147483648u32)),
         ("clipSkip", json!(3)),

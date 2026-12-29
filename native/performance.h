@@ -10,14 +10,19 @@
 #include <filesystem>
 #include <fstream>
 #include <optional>
+#include <set>
 #include <string>
 #include <thread>
+#include <vector>
 #ifdef __linux__
 #include <pthread.h>
 #include <sched.h>
 #include <sys/resource.h>
 #include <unistd.h>
 #elif defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -71,6 +76,62 @@ inline unsigned nagiThreads() {
     const auto quota = nagiLimit("NAGI_CPU_THREADS").value_or(0);
     if (quota && (!available || quota < available)) available = std::min<uint64_t>(quota, GGML_MAX_N_THREADS);
     return nagiThreadCount(available ? available : requested, requested);
+}
+
+// Physical CPU core count for dense SIMD/GEMM workloads where SMT/hyperthreading
+// contends on shared vector execution units and L1/L2 caches.
+inline unsigned nagiPhysicalCores() {
+#if defined(_WIN32)
+    DWORD len = 0;
+    GetLogicalProcessorInformationEx(RelationProcessorCore, nullptr, &len);
+    if (len == 0) return 0;
+    std::vector<uint8_t> buf(len);
+    if (!GetLogicalProcessorInformationEx(
+            RelationProcessorCore,
+            reinterpret_cast<PSYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>(buf.data()),
+            &len))
+        return 0;
+    unsigned cores = 0;
+    size_t offset = 0;
+    constexpr size_t headerSize = sizeof(LOGICAL_PROCESSOR_RELATIONSHIP) + sizeof(DWORD);
+    while (offset + headerSize <= len) {
+        const auto* info = reinterpret_cast<const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX*>(buf.data() + offset);
+        if (info->Size < headerSize || info->Size > len - offset) break;
+        if (info->Relationship == RelationProcessorCore) ++cores;
+        offset += info->Size;
+    }
+    return cores;
+#elif defined(__APPLE__)
+    int cores = 0;
+    size_t size = sizeof(cores);
+    if (sysctlbyname("hw.physicalcpu", &cores, &size, nullptr, 0) == 0 && cores > 0)
+        return static_cast<unsigned>(cores);
+    return 0;
+#elif defined(__linux__) && !defined(__ANDROID__)
+    std::set<std::string> siblings;
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator("/sys/devices/system/cpu", ec)) {
+        const std::string name = entry.path().filename().string();
+        if (name.size() <= 3 || name.compare(0, 3, "cpu") != 0) continue;
+        bool digits = true;
+        for (size_t i = 3; i < name.size(); ++i) {
+            if (name[i] < '0' || name[i] > '9') { digits = false; break; }
+        }
+        if (!digits) continue;
+        std::ifstream f(entry.path() / "topology/thread_siblings_list");
+        std::string line;
+        if (std::getline(f, line) && !line.empty()) siblings.insert(line);
+    }
+    return static_cast<unsigned>(siblings.size());
+#else
+    return 0;
+#endif
+}
+
+inline unsigned nagiComputeThreads() {
+    const unsigned threads = nagiThreads();
+    const unsigned physical = nagiPhysicalCores();
+    return physical ? std::max(1u, std::min(threads, physical)) : threads;
 }
 
 inline uint64_t nagiFileMiB(const std::string& path) {

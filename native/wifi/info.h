@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../performance.h"
 #include "network.h"
+#include "../performance.h"
 #include <algorithm>
 #include <cctype>
 #include <charconv>

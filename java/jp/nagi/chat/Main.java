@@ -22,6 +22,7 @@ public final class Main extends Activity {
     }
     static native String core(String path, String json);
     static native String probeImage(byte[] header, long length);
+    static native String probeImageFor(byte[] header, long length, boolean flexible);
     private static final String HOME = "https://nagi.invalid/";
     private static final int REQ_NOTIF = 43;
     private WebView web;
@@ -30,6 +31,7 @@ public final class Main extends Activity {
     private long fileSize = -1;
     private long pickId;
     private String imageSlot = "";
+    private boolean imageFlexible;
     private ImageImport imageImport;
     private String exportId;
     private volatile boolean pageReady;
@@ -367,6 +369,7 @@ public final class Main extends Activity {
                 case "pick":
                     pickId = n;
                     imageSlot = a.optString("slot");
+                    imageFlexible = a.optBoolean("flexible", false);
                     startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                                                .addCategory(Intent.CATEGORY_OPENABLE)
                                                .setType("*/*"),
@@ -506,6 +509,7 @@ public final class Main extends Activity {
         if (code == 41) {
             choice = null;
             String slot = imageSlot;
+            boolean flexible = imageFlexible;
             BackgroundState.disk.execute(() -> {
                 try (Cursor c = getContentResolver().query(uri,
                         new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE},
@@ -518,7 +522,7 @@ public final class Main extends Activity {
                     long size = sizeIndex < 0 || c.isNull(sizeIndex) ? -1 : c.getLong(sizeIndex);
                     JSONObject item = new JSONObject().put("file", name).put("size", size)
                         .put("free", getFilesDir().getUsableSpace()).put("reserve", Transfer.RESERVE);
-                    if (!slot.isEmpty()) imageImport.select(slot, uri, name, size, item);
+                    if (!slot.isEmpty()) imageImport.select(slot, uri, name, size, flexible, item);
                     String resultData = item.toString();
                     runOnUiThread(() -> {
                         choice = slot.isEmpty() ? uri : null;

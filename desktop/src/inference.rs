@@ -399,6 +399,16 @@ pub fn run_job<S, D>(
                 )?;
                 write_field(
                     &mut stdin,
+                    "cache",
+                    options["cache"].as_str().unwrap_or("off").as_bytes(),
+                )?;
+                write_field(
+                    &mut stdin,
+                    "weight_type",
+                    options["weightType"].as_str().unwrap_or("auto").as_bytes(),
+                )?;
+                write_field(
+                    &mut stdin,
                     "flow_shift",
                     options["flowShift"]
                         .as_f64()

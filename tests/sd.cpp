@@ -82,6 +82,39 @@ int main(int argc, char** argv) {
             require(p.configure(model.get(), gen.get(), {{"model_path","model.safetensors"}}), "SD 1.5 generation options");
         }
     }
+    for (const auto pred : {"auto","eps","v","edm_v","flow","flux_flow"}) {
+        Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
+        p.prediction = pred;
+        require(p.configure(model.get(), gen.get(), {{"model_path","model.safetensors"}}), "prediction option");
+    }
+    {
+        Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
+        p.prediction = "invalid_pred";
+        require(!p.configure(model.get(), gen.get(), {{"model_path","model.safetensors"}}), "reject invalid prediction");
+        p.prediction = "auto";
+    }
+    for (const auto cm : {"off","fast","spectrum"}) {
+        for (const auto wt : {"auto","none","q8_0","q4_0"}) {
+            Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
+            p.steps = 16;
+            p.cache = cm;
+            p.weightType = wt;
+            p.flowShift = 3.0f;
+            require(p.configure(model.get(), gen.get(), {{"model_path","model.safetensors"}}), "cache/weightType/flowShift option");
+        }
+    }
+    {
+        Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
+        p.cache = "bad";
+        require(!p.configure(model.get(), gen.get(), {{"model_path","model.safetensors"}}), "reject invalid cache");
+        p.cache = "off";
+        p.weightType = "bad";
+        require(!p.configure(model.get(), gen.get(), {{"model_path","model.safetensors"}}), "reject invalid weightType");
+        p.weightType = "auto";
+        p.flowShift = 20.5f;
+        require(!p.configure(model.get(), gen.get(), {{"model_path","model.safetensors"}}), "reject out-of-range flowShift");
+        p.flowShift = 0.0f;
+    }
     {
         Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
         p.adapters.clear();
@@ -184,6 +217,10 @@ int main(int argc, char** argv) {
                 "use q8_0 when peak stage exceeds available RAM");
         require(std::strcmp(nagiImageQuantType({2048, 2048, 0}, 900, 0), "q4_0") == 0,
                 "use q4_0 when peak stage exceeds 2x available RAM");
+        require(std::strcmp(nagiImageQuantType({6500, 6500, 0}, 7500, 1000, false, true), "q8_0") == 0,
+                "use q8_0 on CPU when large model leaves under 1.5 GiB headroom");
+        require(nagiImageQuantType({6500, 6500, 0}, 7500, 1000, false, false) == nullptr,
+                "keep unquantized on GPU when room >= 512 MiB and peak <= available");
 
         if (auto dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) {
             NagiDevice mockGpu{{dev, nullptr}, "discrete"};

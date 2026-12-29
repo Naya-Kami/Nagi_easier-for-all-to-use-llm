@@ -110,7 +110,7 @@ final class Transfer {
             long hlen = 0;
             for (int i = 7; i >= 0; i--) hlen = (hlen << 8) | (lenBuf[i] & 0xFFL);
             if ((int) hlen == 0x46554747)
-                throw new Problem("GGUFは会話用です。画像用の .safetensors を選んでください。");
+                throw new Problem("ファイルが変更されています。選び直してください。");
             if (hlen < 2 || hlen > ImageHeader.MAX_HEADER || hlen >= rawTotal - 8)
                 throw new Problem("Safetensorsのヘッダーが不正か、ファイルが不完全です。");
             int pad = ImageHeader.pad(hlen);

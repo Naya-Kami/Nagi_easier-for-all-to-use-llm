@@ -21,10 +21,40 @@ final class ImageHeaderCheck {
                 throw new AssertionError("Probed the payload");
         }
         reject(new byte[]{1,2,3},"途中");
-        reject(new byte[]{'G','G','U','F',3,0,0,0},"GGUF");
+        reject(new byte[]{'G','G','U','F',3,0,0,0},"途中");
+        reject(ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
+            .put(new byte[]{'G','G','U','F'}).putInt(99).putLong(0).putLong(0).array(),"GGUF");
         reject(ByteBuffer.allocate(8).putLong(-1).array(),"ヘッダー");
         reject(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(256).array(),"途中");
         reject(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(16_777_217).array(),"ヘッダー");
+
+        // Valid bounded GGUF v3 header with 1 KV metadata + 1 tensor + unread payload.
+        byte[] kvKey = "general.architecture".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] kvVal = "qwen3".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] tName = "token_embd.weight".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        ByteArrayOutputStream ggufOut = new ByteArrayOutputStream();
+        ByteBuffer hdr = ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN)
+            .put(new byte[]{'G','G','U','F'}).putInt(3).putLong(1).putLong(1);
+        ggufOut.write(hdr.array());
+        ggufOut.write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(kvKey.length).array());
+        ggufOut.write(kvKey);
+        ggufOut.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(8).array()); // string
+        ggufOut.write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(kvVal.length).array());
+        ggufOut.write(kvVal);
+        ggufOut.write(ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putLong(tName.length).array());
+        ggufOut.write(tName);
+        ggufOut.write(ByteBuffer.allocate(4 + 16 + 4 + 8).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(2).putLong(2560).putLong(151936).putInt(12).putLong(0).array());
+        byte[] ggufHeaderBytes = ggufOut.toByteArray();
+        byte[] ggufPayload = new byte[]{1, 2, 3, 4, 5, 6, 7, 8};
+        ByteArrayOutputStream ggufFull = new ByteArrayOutputStream();
+        ggufFull.write(ggufHeaderBytes);
+        ggufFull.write(ggufPayload);
+        InputStream ggufIn = new ByteArrayInputStream(ggufFull.toByteArray());
+        byte[] readGguf = ImageHeader.read(ggufIn, ggufFull.size());
+        if (!ImageHeader.isGguf(readGguf) || ImageHeader.pad(readGguf) != 0
+                || readGguf.length != ggufHeaderBytes.length || ggufIn.available() != ggufPayload.length)
+            throw new AssertionError("GGUF header read failed or touched payload");
 
         // Alignment padding checks (including SDXL Turbo mod8=1 and SDXL Base mod8=4).
         if (ImageHeader.pad(2) != 6 || ImageHeader.pad(8) != 0

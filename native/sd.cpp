@@ -18,6 +18,7 @@ extern "C" JNIEXPORT jintArray JNICALL Java_jp_nagi_chat_Inference_image(
         jint width, jint height, jint steps, jint seed, jint clipSkip, jfloat cfg,
         jbyteArray sampler, jbyteArray schedule, jbyteArray prediction, jbyteArray rngType,
         jbyteArray samplerRngType, jfloat flowShift, jfloat eta, jfloat distilledGuidance,
+        jbyteArray cache, jbyteArray weightType,
         jobjectArray paths, jfloatArray weights, jstring wifiPeers) {
     struct LogCapture {
         mutex mu;
@@ -40,12 +41,19 @@ extern "C" JNIEXPORT jintArray JNICALL Java_jp_nagi_chat_Inference_image(
             &logs, false);
         NagiPicture picture{width, height, steps, seed, clipSkip, cfg, utf8(env, sampler),
                             utf8(env, schedule), utf8(env, text), utf8(env, negative)};
-        picture.prediction = prediction ? utf8(env, prediction) : "auto";
-        picture.rngType = rngType ? utf8(env, rngType) : "auto";
-        picture.samplerRngType = samplerRngType ? utf8(env, samplerRngType) : "auto";
+        const string pred = utf8(env, prediction);
+        picture.prediction = pred.empty() ? "auto" : pred;
+        const string rng = utf8(env, rngType);
+        picture.rngType = rng.empty() ? "auto" : rng;
+        const string srng = utf8(env, samplerRngType);
+        picture.samplerRngType = srng.empty() ? "auto" : srng;
         picture.flowShift = flowShift;
         picture.eta = eta;
         picture.distilledGuidance = distilledGuidance;
+        const string cacheVal = utf8(env, cache);
+        picture.cache = cacheVal.empty() ? "off" : cacheVal;
+        const string wtVal = utf8(env, weightType);
+        picture.weightType = wtVal.empty() ? "auto" : wtVal;
         if (!readAdapters(env, paths, weights, picture.adapters)) return nullptr;
         if (!bindings) return nullptr;
         const auto count = env->GetArrayLength(bindings);

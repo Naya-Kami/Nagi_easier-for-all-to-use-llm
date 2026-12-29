@@ -3,7 +3,7 @@ mod lora;
 mod model_delete;
 mod picture;
 mod prompts;
-mod tensors;
+pub mod tensors;
 use serde_json::{json, Value};
 use std::{fs, path::Path};
 
@@ -204,8 +204,8 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
             }
         }
         "rename" => {
-            if name.is_empty() || name.chars().count() > 80 {
-                return Err("名前は1〜80文字で入力してください。");
+            if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+                return Err("名前は改行を含まない1〜80文字で入力してください。");
             }
             let i = pos(st, "chats", id)?;
             st["chats"][i]["name"] = json!(name);
@@ -561,8 +561,27 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
     if !st["loras"].is_array() || list(&st, "loras").iter().any(|m| !safe_id(s(m, "id"))) {
         return Err(IO);
     }
+    let backfill_image_settings = |obj: &mut serde_json::Map<String, Value>| {
+        obj.entry("prediction").or_insert_with(|| json!("auto"));
+        obj.entry("rngType").or_insert_with(|| json!("auto"));
+        obj.entry("samplerRngType").or_insert_with(|| json!("auto"));
+        obj.entry("flowShift").or_insert_with(|| json!(0.0));
+        obj.entry("eta").or_insert_with(|| json!(0.0));
+        obj.entry("distilledGuidance").or_insert_with(|| json!(0.0));
+        obj.entry("cache").or_insert_with(|| json!("off"));
+        obj.entry("weightType").or_insert_with(|| json!("auto"));
+    };
     if st["imageSettings"].is_null() {
         st["imageSettings"] = picture::defaults(&st["resolution"]);
+    } else if let Some(obj) = st["imageSettings"].as_object_mut() {
+        backfill_image_settings(obj);
+    }
+    if let Some(models) = st["models"].as_array_mut() {
+        for m in models {
+            if let Some(obj) = m.get_mut("imageSettings").and_then(Value::as_object_mut) {
+                backfill_image_settings(obj);
+            }
+        }
     }
     if op == "storage" {
         let mut out = storage(dir, &st, &a)?;
@@ -692,15 +711,27 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
 #[no_mangle]
 pub extern "system" fn Java_jp_nagi_chat_Main_probeImage(
     env: jni::JNIEnv,
+    cls: jni::objects::JClass,
+    data: jni::objects::JByteArray,
+    length: jni::sys::jlong,
+) -> jni::sys::jstring {
+    Java_jp_nagi_chat_Main_probeImageFor(env, cls, data, length, 0)
+}
+
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_jp_nagi_chat_Main_probeImageFor(
+    env: jni::JNIEnv,
     _: jni::objects::JClass,
     data: jni::objects::JByteArray,
     length: jni::sys::jlong,
+    flexible: jni::sys::jboolean,
 ) -> jni::sys::jstring {
     let result = std::panic::catch_unwind(|| {
         let header = env
             .convert_byte_array(&data)
             .map_err(|_| "ヘッダーを読み込めません。")?;
-        image_formats::probe(&header, u64::try_from(length).ok())
+        image_formats::probe_for(&header, u64::try_from(length).ok(), flexible != 0)
     })
     .unwrap_or(Err("ファイルの種類を判定できません。"))
     .unwrap_or_else(|e| json!({"failure":e}));

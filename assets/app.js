@@ -1504,6 +1504,9 @@ async function action(act, id, el) {
     case 'chooseFormat':
       chooseFormat(id);
       break;
+    case 'clearSlot':
+      clearImageSlot(id);
+      break;
     case 'useComponent':
       return useComponentSlot(id);
     case 'downloadComponent':

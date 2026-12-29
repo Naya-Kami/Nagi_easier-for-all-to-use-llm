@@ -29,6 +29,7 @@ struct ImageSelection {
     size: u64,
     pad: u64,
     is_component: bool,
+    is_gguf: bool,
 }
 
 pub struct SseHub {
@@ -471,6 +472,7 @@ impl AppState {
                     size,
                     pad,
                     is_component: true,
+                    is_gguf: false,
                 };
                 self.image_slots.lock().unwrap_or_else(|e| e.into_inner()).insert(slot, sel);
                 return Ok(item);
@@ -486,7 +488,7 @@ impl AppState {
                 let filter = if slot.is_empty() {
                     None
                 } else {
-                    Some("safetensors")
+                    Some("image")
                 };
                 let title = if slot.is_empty() {
                     "モデル・LoRAを選択"
@@ -516,8 +518,9 @@ impl AppState {
                     if !slot.bytes().all(|b| b.is_ascii_lowercase()) || slot.len() > 16 {
                         return Err("選択欄を確認してください。".to_string());
                     }
-                    let (header, len) = inspect::read_safetensors_header(&path)?;
-                    let probe = nagi::image_formats::probe(&header, Some(len))
+                    let flexible = a["flexible"].as_bool().unwrap_or(false);
+                    let (header, len, is_gguf) = inspect::read_image_header(&path)?;
+                    let probe = nagi::image_formats::probe_for(&header, Some(len), flexible)
                         .map_err(|e| e.to_string())?;
                     let mut matches = HashSet::new();
                     if let Some(list) = probe["matches"].as_array() {
@@ -537,7 +540,11 @@ impl AppState {
                         }
                     }
                     let token = platform::uuid_v4();
-                    let pad = inspect::safetensors_pad(header.len() as u64);
+                    let pad = if is_gguf {
+                        0
+                    } else {
+                        inspect::safetensors_pad(header.len() as u64)
+                    };
                     item["size"] = json!(probe["size"].as_u64().unwrap_or(size));
                     item["pad"] = json!(pad);
                     item["probe"] = probe.clone();
@@ -553,6 +560,7 @@ impl AppState {
                         size: item["size"].as_u64().unwrap_or(size),
                         pad,
                         is_component: false,
+                        is_gguf,
                     };
                     self.image_slots.lock().unwrap_or_else(|e| e.into_inner()).insert(slot, sel);
                 } else {
@@ -898,10 +906,13 @@ impl AppState {
         let kind = request["imageFormat"]
             .as_str()
             .ok_or_else(|| "画像の方式を選んでください。".to_string())?;
-        let parts = catalog
+        let format_entry = catalog
             .as_array()
             .and_then(|arr| arr.iter().find(|f| f["id"].as_str() == Some(kind)))
-            .and_then(|f| f["parts"].as_array())
+            .ok_or_else(|| "画像の方式を選んでください。".to_string())?;
+        let flexible = format_entry["flexible"].as_bool().unwrap_or(false);
+        let parts = format_entry["parts"]
+            .as_array()
             .ok_or_else(|| "画像の方式を選んでください。".to_string())?;
 
         let tokens = request["tokens"]
@@ -917,6 +928,7 @@ impl AppState {
             pad: u64,
             size: u64,
             is_component: bool,
+            is_gguf: bool,
         }
 
         let slots_guard = self.image_slots.lock().unwrap_or_else(|e| e.into_inner());
@@ -929,19 +941,28 @@ impl AppState {
             let role = part["role"].as_str().unwrap_or("");
             let title = part["title"].as_str().unwrap_or("ファイル");
             let suffix = part["suffix"].as_str().unwrap_or("");
+            let optional = part["optional"].as_bool().unwrap_or(false);
+            let token_val = tokens.get(role).and_then(|v| v.as_str());
+            if optional && token_val.map_or(true, str::is_empty) {
+                continue;
+            }
             let item = slots_guard
                 .get(role)
-                .filter(|sel| tokens.get(role).and_then(|v| v.as_str()) == Some(sel.token.as_str()))
+                .filter(|sel| token_val == Some(sel.token.as_str()))
                 .ok_or_else(|| format!("{title}を選択してください。"))?;
 
-            if !item.matches.is_empty() && !item.matches.contains(&format!("{kind}:{role}")) {
-                return Err(format!("{title}のファイルが一致しません。"));
-            }
-            if let Some(msg) = item.issues.get(kind).and_then(|v| v.as_str()) {
+            if !flexible {
+                if !item.matches.is_empty() && !item.matches.contains(&format!("{kind}:{role}")) {
+                    return Err(format!("{title}のファイルが一致しません。"));
+                }
+                if let Some(msg) = item.issues.get(kind).and_then(|v| v.as_str()) {
+                    return Err(msg.to_string());
+                }
+                if item.matches.is_empty() && role != "base" {
+                    return Err(format!("{title}の構成を確認できません。"));
+                }
+            } else if let Some(msg) = item.issues.get(kind).and_then(|v| v.as_str()) {
                 return Err(msg.to_string());
-            }
-            if item.matches.is_empty() && role != "base" {
-                return Err(format!("{title}の構成を確認できません。"));
             }
             let aligned_size = item
                 .size
@@ -968,6 +989,7 @@ impl AppState {
                 pad: item.pad,
                 size: aligned_size,
                 is_component: item.is_component,
+                is_gguf: item.is_gguf,
             });
         }
         if kind == "flux2klein" {
@@ -1018,9 +1040,12 @@ impl AppState {
                     let free_now = platform::free_disk_space(&self.data_dir);
                     download::check_space(free_now, p.size)?;
                 }
-                match self.copy_safetensors_aligned(
-                    &p.src, &p.dst, copied, total, p.raw_size, p.pad,
-                ) {
+                let copy_res = if p.is_gguf {
+                    self.copy_with_progress(&p.src, &p.dst, copied, total, Some(p.raw_size))
+                } else {
+                    self.copy_safetensors_aligned(&p.src, &p.dst, copied, total, p.raw_size, p.pad)
+                };
+                match copy_res {
                     Ok(n) => copied += n,
                     Err(e)
                         if e.contains("中止")
@@ -1115,7 +1140,7 @@ fn copy_safetensors_stream<R: Read, W: Write>(
         .map_err(|_| "ファイルが途中で切れています。再取得してください。".to_string())?;
     let hlen = u64::from_le_bytes(len_buf);
     if (hlen as u32) == 0x4655_4747 {
-        return Err("GGUFは会話用です。画像用の .safetensors を選んでください。".to_string());
+        return Err("ファイルが変更されています。選び直してください。".to_string());
     }
     if !(2..=inspect::SAFETENSORS_MAX_HEADER).contains(&hlen) || hlen >= raw_expected - 8 {
         return Err("Safetensorsのヘッダーが不正か、ファイルが不完全です。".to_string());

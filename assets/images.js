@@ -12,8 +12,8 @@ function imageLabel(model) {
 }
 function imageFormatSummary() {
   const list = state.imageFormats || [];
-  if (list.length <= 3) return list.map((f) => esc(f.name)).join(' · ');
-  return 'SD 1.5 · SDXL · FLUX · Anima <span>他' + list.length + '方式</span>';
+  if (list.length <= 4) return list.map((f) => esc(f.name)).join(' · ');
+  return 'SD 1.5 · SDXL · FLUX · Anima <span>他' + (list.length - 4) + '方式</span>';
 }
 function canUseLora(model) {
   const f = model.type === 'image' && imageFormat(model.imageFormat);
@@ -80,13 +80,17 @@ function flux2PairError(baseVariant, encoderVariant) {
     ? 'FLUX.2 Klein 9B本体にはQwen3 8Bエンコーダが必要です。qwen_3_8b.safetensors 等を選んでください。'
     : 'FLUX.2 Klein 4B本体にはQwen3 4Bエンコーダが必要です。qwen_3_4b.safetensors を選んでください。';
 }
+function requiredPartCount(f) {
+  return f.parts.filter((p) => !p.optional).length;
+}
 function renderFiles() {
   const d = imageDraft;
   const selected = d.method && imageFormat(d.method);
   const parts = selected
     ? selected.parts
-    : [{ role: 'base', title: 'モデル本体', example: '単体モデルまたは分割モデルの本体' }];
-  const missing = parts.filter((p) => !d.items[p.role]);
+    : [{ role: 'base', title: 'モデル本体', example: '単体モデルまたは分割モデルの本体（.safetensors / .gguf）' }];
+  const requiredParts = parts.filter((p) => !p.optional);
+  const missing = requiredParts.filter((p) => !d.items[p.role]);
   const total = parts.reduce(
     (sum, p) => sum + (d.items[p.role] ? d.items[p.role].size + (d.items[p.role].pad || 0) : 0),
     0,
@@ -129,7 +133,7 @@ function renderFiles() {
         '"><span class="methodTop"><strong>' +
         esc(f.name) +
         '</strong><span class="methodCount">' +
-        f.parts.length +
+        requiredPartCount(f) +
         'ファイル</span></span><small class="methodMeta"><span>' +
         esc(f.verifiedOn) +
         '</span> <span class="methodBadge">対応済み</span></small></button>',
@@ -145,8 +149,9 @@ function renderFiles() {
         '"><strong>' +
         esc(f.name) +
         '</strong><small>' +
-        f.parts.length +
-        'ファイル · 試験中</small></button>',
+        requiredPartCount(f) +
+        (f.flexible ? 'ファイル〜' : 'ファイル') +
+        ' · 試験中</small></button>',
     )
     .join('');
   const slots = parts
@@ -154,9 +159,25 @@ function renderFiles() {
       const item = d.items[p.role];
       const ok = item && selected && !(p.role === 'base' && mismatch) && !(p.role === 'encoder' && pairError);
       const presets = !item && selected ? presetButtons(p, baseVariant) : '';
+      const flags = [];
+      if (item && item.componentId) flags.push('共有部品');
+      if (item && item.probe && p.role === 'base') {
+        if (item.probe.prediction === 'edm_v') flags.push('EDM V-pred検出');
+        else if (item.probe.prediction === 'v' || item.probe.vpred) flags.push('V-pred検出');
+        if (item.probe.ztsnr) flags.push('ZTSNR');
+      }
+      const clearBtn =
+        item && p.optional
+          ? '<button class="clearSlot" data-act="clearSlot" data-id="' +
+            esc(p.role) +
+            '">' +
+            esc(p.title) +
+            'を外す</button>'
+          : '';
       return (
         '<button class="imageSlot' +
         (ok ? ' ready' : '') +
+        (p.optional ? ' optional' : '') +
         '" data-act="pick" data-id="' +
         esc(p.role) +
         '"><i>' +
@@ -168,22 +189,20 @@ function renderFiles() {
           ? esc(item.file) +
             ' · ' +
             modelSpace(item.size) +
-            (item.componentId ? '（共有部品）' : '') +
-            (p.role === 'base' && item.probe && item.probe.prediction === 'v' ? ' · V-pred検出' : '') +
-            (p.role === 'base' && item.probe && item.probe.prediction === 'edm_v' ? ' · EDM V-pred検出' : '') +
-            (p.role === 'base' && item.probe && item.probe.ztsnr ? ' · ZTSNR' : '')
+            (flags.length ? '（' + flags.join(' · ') + '）' : '')
           : esc(p.example)) +
         '</small></span>' +
         icon(item ? 'swap' : 'folder') +
         '</button>' +
+        clearBtn +
         presets
       );
     })
     .join('');
   const info = !selected
     ? d.items.base
-      ? '自動判定できませんでした。方式を選ぶと構成を再確認します。'
-      : '本体を選ぶと中身から方式を判定します。手動での選択もできます。'
+      ? '自動判定できませんでした。方式を選ぶか、「汎用（単体）」「汎用（分割構成）」をお試しください。'
+      : '本体を選ぶと中身から方式を判定します（.safetensors / .gguf 対応）。手動での選択もできます。'
     : selected.instructions;
   // A low-space or wrong-file message must not hide the remaining roles.
   const pending =
@@ -192,6 +211,8 @@ function renderFiles() {
     total && !error && !pending
       ? (copyTotal === total ? 'コピーする容量　' : '合計容量　') + modelSpace(total)
       : '';
+  const countLabel =
+    requiredParts.length + (parts.length > requiredParts.length ? 'ファイル〜' : 'ファイル');
   $('imageFiles').innerHTML =
     '<div class="imageMethods"><div class="imageLead"><b>画像生成の方式</b>' +
     (d.method
@@ -209,7 +230,7 @@ function renderFiles() {
         '</div>'
       : '') +
     '</div><div class="imageSlotsWrap"><div class="imageSlotsHead"><b>ファイルを選択</b><span>' +
-    (selected ? esc(selected.name) + ' · ' + parts.length + 'ファイル' : '本体から自動判定') +
+    (selected ? esc(selected.name) + ' · ' + countLabel : '本体から自動判定') +
     '</span></div><p class="hint imageHint">' +
     esc(info) +
     '</p>' +
@@ -232,14 +253,24 @@ function chooseFormat(id) {
   if (d.method !== id) {
     const base = d.items.base;
     const baseMatches = base ? probeMatches(base.probe) : [];
+    const nextFormat = id && imageFormat(id);
     const keepBase =
       base &&
       id &&
-      (!baseMatches.length || baseMatches.some((m) => m.format === id && m.role === 'base'));
+      ((nextFormat && nextFormat.flexible) ||
+        !baseMatches.length ||
+        baseMatches.some((m) => m.format === id && m.role === 'base'));
     d.items = keepBase ? { base } : {};
     if (!d.items.base && $('name').value === d.autoName) $('name').value = '';
     d.method = id;
   }
+  d.error = '';
+  renderFiles();
+}
+function clearImageSlot(role) {
+  const d = imageDraft;
+  if (!d || !role || !d.items[role]) return;
+  delete d.items[role];
   d.error = '';
   renderFiles();
 }
@@ -249,48 +280,56 @@ async function pickImage(role) {
   const previous = d.items[role];
   locked = true;
   try {
-    const item = await call('pick', { slot: role });
+    const currentFormat = d.method && imageFormat(d.method);
+    const item = await call('pick', {
+      slot: role,
+      flexible: !!(currentFormat && currentFormat.flexible),
+    });
     if (item.cancelled || d !== imageDraft || mode !== 'register') return;
     const p = item.probe;
     if (!p || !item.token) throw new Error('ファイルの中身を確認できません。');
     const matches = probeMatches(p);
-    if (matches.length) {
-      const roleMatches = matches.filter((m) => m.role === role);
-      const exact = d.method
-        ? matches.find((m) => m.format === d.method && m.role === role)
-        : roleMatches.length === 1
-          ? roleMatches[0]
-          : null;
-      if (exact) {
-        d.method = exact.format;
-      } else {
-        const sameFormat = d.method && matches.find((m) => m.format === d.method);
-        if (sameFormat) {
-          const f = imageFormat(sameFormat.format);
-          const part = f && f.parts.find((v) => v.role === sameFormat.role);
+    if (currentFormat && currentFormat.flexible) {
+      if (p.issues && p.issues[d.method]) throw new Error(p.issues[d.method]);
+    } else {
+      if (matches.length) {
+        const roleMatches = matches.filter((m) => m.role === role);
+        const exact = d.method
+          ? matches.find((m) => m.format === d.method && m.role === role)
+          : roleMatches.length === 1
+            ? roleMatches[0]
+            : null;
+        if (exact) {
+          d.method = exact.format;
+        } else {
+          const sameFormat = d.method && matches.find((m) => m.format === d.method);
+          if (sameFormat) {
+            const f = imageFormat(sameFormat.format);
+            const part = f && f.parts.find((v) => v.role === sameFormat.role);
+            if (!part) throw new Error('未対応のファイルです。');
+            throw new Error('「' + part.title + '」用のファイルです。選択欄を確認してください。');
+          }
+          if (d.method && roleMatches.length) {
+            const names = Array.from(
+              new Set(roleMatches.map((m) => (imageFormat(m.format) || {}).name).filter(Boolean)),
+            );
+            throw new Error(
+              (names.length ? names.join('・') + '用です。' : '') +
+                '方式を変更するか、別のファイルを選んでください。',
+            );
+          }
+          if (!d.method && roleMatches.length > 1) {
+            throw new Error('複数の方式で共通のファイルです。先に方式か本体を選んでください。');
+          }
+          const first = matches[0];
+          const f = imageFormat(first.format);
+          const part = f && f.parts.find((v) => v.role === first.role);
           if (!part) throw new Error('未対応のファイルです。');
           throw new Error('「' + part.title + '」用のファイルです。選択欄を確認してください。');
         }
-        if (d.method && roleMatches.length) {
-          const names = Array.from(
-            new Set(roleMatches.map((m) => (imageFormat(m.format) || {}).name).filter(Boolean)),
-          );
-          throw new Error(
-            (names.length ? names.join('・') + '用です。' : '') +
-              '方式を変更するか、別のファイルを選んでください。',
-          );
-        }
-        if (!d.method && roleMatches.length > 1) {
-          throw new Error('複数の方式で共通のファイルです。先に方式か本体を選んでください。');
-        }
-        const first = matches[0];
-        const f = imageFormat(first.format);
-        const part = f && f.parts.find((v) => v.role === first.role);
-        if (!part) throw new Error('未対応のファイルです。');
-        throw new Error('「' + part.title + '」用のファイルです。選択欄を確認してください。');
+      } else if (role !== 'base') {
+        throw new Error('追加ファイルの構成が一致しません。指定のファイルを選んでください。');
       }
-    } else if (role !== 'base') {
-      throw new Error('追加ファイルの構成が一致しません。指定のファイルを選んでください。');
     }
     if (d.method === 'flux2klein' && role === 'encoder') {
       const baseVariant = d.items.base && d.items.base.probe ? d.items.base.probe.variant || '' : '';
@@ -326,7 +365,7 @@ async function pickImage(role) {
       } else if (d.method && d.items[role] !== previous) {
         // The detected format can add rows below the visible area. On a
         // short landscape screen keep the next required picker in view.
-        const next = $('imageFiles').querySelector('.imageSlot:not(.ready)');
+        const next = $('imageFiles').querySelector('.imageSlot:not(.ready):not(.optional)');
         feedback.scrollIntoView({ block: 'nearest' });
         if (next) next.scrollIntoView({ block: 'nearest' });
       }
@@ -345,7 +384,7 @@ async function installImage() {
   }
   const tokens = {};
   format.parts.forEach((p) => {
-    tokens[p.role] = d.items[p.role].token;
+    if (d.items[p.role]) tokens[p.role] = d.items[p.role].token;
   });
   const newChat = inMenu();
   startTransfer(false);
@@ -382,37 +421,42 @@ async function installImage() {
 function applyPickedItem(d, role, item) {
   const p = item.probe;
   if (!p || !item.token) throw new Error('ファイルの中身を確認できません。');
+  const currentFormat = d.method && imageFormat(d.method);
   const matches = probeMatches(p);
-  if (matches.length) {
-    const roleMatches = matches.filter((m) => m.role === role);
-    const exact = d.method
-      ? matches.find((m) => m.format === d.method && m.role === role)
-      : roleMatches.length === 1
-        ? roleMatches[0]
-        : null;
-    if (exact) {
-      d.method = exact.format;
-    } else {
-      const sameFormat = d.method && matches.find((m) => m.format === d.method);
-      if (sameFormat) {
-        const f = imageFormat(sameFormat.format);
-        const part = f && f.parts.find((v) => v.role === sameFormat.role);
-        if (!part) throw new Error('未対応のファイルです。');
-        throw new Error('「' + part.title + '」用のファイルです。選択欄を確認してください。');
+  if (currentFormat && currentFormat.flexible) {
+    if (p.issues && p.issues[d.method]) throw new Error(p.issues[d.method]);
+  } else {
+    if (matches.length) {
+      const roleMatches = matches.filter((m) => m.role === role);
+      const exact = d.method
+        ? matches.find((m) => m.format === d.method && m.role === role)
+        : roleMatches.length === 1
+          ? roleMatches[0]
+          : null;
+      if (exact) {
+        d.method = exact.format;
+      } else {
+        const sameFormat = d.method && matches.find((m) => m.format === d.method);
+        if (sameFormat) {
+          const f = imageFormat(sameFormat.format);
+          const part = f && f.parts.find((v) => v.role === sameFormat.role);
+          if (!part) throw new Error('未対応のファイルです。');
+          throw new Error('「' + part.title + '」用のファイルです。選択欄を確認してください。');
+        }
+        if (d.method && roleMatches.length) {
+          const names = Array.from(
+            new Set(roleMatches.map((m) => (imageFormat(m.format) || {}).name).filter(Boolean)),
+          );
+          throw new Error(
+            (names.length ? names.join('・') + '用です。' : '') +
+              '方式を変更するか、別のファイルを選んでください。',
+          );
+        }
+        throw new Error('選択欄とファイルの役割が一致しません。');
       }
-      if (d.method && roleMatches.length) {
-        const names = Array.from(
-          new Set(roleMatches.map((m) => (imageFormat(m.format) || {}).name).filter(Boolean)),
-        );
-        throw new Error(
-          (names.length ? names.join('・') + '用です。' : '') +
-            '方式を変更するか、別のファイルを選んでください。',
-        );
-      }
-      throw new Error('選択欄とファイルの役割が一致しません。');
+    } else if (role !== 'base') {
+      throw new Error('追加ファイルの構成が一致しません。指定のファイルを選んでください。');
     }
-  } else if (role !== 'base') {
-    throw new Error('追加ファイルの構成が一致しません。指定のファイルを選んでください。');
   }
   if (d.method === 'flux2klein' && role === 'encoder') {
     const baseVariant = d.items.base && d.items.base.probe ? d.items.base.probe.variant || '' : '';

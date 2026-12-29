@@ -226,7 +226,9 @@ inline int generate(const std::string& file, const std::vector<std::string>& tur
     llama_sampler_chain_add(sampler.get(), llama_sampler_init_temp(0.35f));
     llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
     std::vector<char> piece(512);
-    const int remaining = std::min<int>(budget, cp.n_ctx - tokens.size());
+    const int remaining = cp.n_ctx > tokens.size()
+        ? std::min<int>(budget, static_cast<int>(cp.n_ctx - tokens.size()))
+        : 0;
     for (int i = 0; i < remaining; ++i) {
         auto token = llama_sampler_sample(sampler.get(), ctx.get(), -1);
         if (llama_vocab_is_eog(vocab, token)) return 0;

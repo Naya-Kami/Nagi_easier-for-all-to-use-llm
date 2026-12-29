@@ -238,6 +238,17 @@
   height: 20px;
   color: var(--jade);
 }
+.clearSlot {
+  margin: -2px 0 8px 12px;
+  padding: 4px 10px;
+  max-width: calc(100% - 12px);
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  min-height: 28px;
+}
 #fileFeedback:empty {
   display: none;
 }

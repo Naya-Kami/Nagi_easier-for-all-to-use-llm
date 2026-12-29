@@ -440,6 +440,7 @@ mod win_dialog {
 
     pub fn open_file(title: &str, filter_ext: Option<&str>) -> Result<Option<PathBuf>, String> {
         let filter_str = match filter_ext {
+            Some("image") => "画像モデル (*.safetensors;*.gguf)\0*.safetensors;*.gguf\0すべてのファイル (*.*)\0*.*\0\0",
             Some("safetensors") => "Safetensors (*.safetensors)\0*.safetensors\0すべてのファイル (*.*)\0*.*\0\0",
             Some("gguf") => "GGUF (*.gguf)\0*.gguf\0すべてのファイル (*.*)\0*.*\0\0",
             _ => "モデル・LoRA (*.gguf;*.safetensors)\0*.gguf;*.safetensors\0すべてのファイル (*.*)\0*.*\0\0",
@@ -526,12 +527,17 @@ pub fn pick_open_file(title: &str, filter_ext: Option<&str>) -> Result<Option<Pa
             format!("--title={title}"),
         ];
         if let Some(ext) = filter_ext {
-            zenity.push(format!("--file-filter=*.{ext}"));
+            if ext == "image" {
+                zenity.push("--file-filter=画像モデル (*.safetensors *.gguf) | *.safetensors *.gguf".to_string());
+            } else {
+                zenity.push(format!("--file-filter=*.{ext}"));
+            }
             zenity.push("--file-filter=すべてのファイル | *".to_string());
         }
         attempts.push(("zenity", zenity));
 
         let kdialog_filter = match filter_ext {
+            Some("image") => "*.safetensors *.gguf (*)|*.safetensors *.gguf *".to_string(),
             Some(ext) => format!("*.{ext} (*)|*.{ext} *"),
             None => "*.gguf *.safetensors (*)|*.gguf *.safetensors *".to_string(),
         };

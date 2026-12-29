@@ -12,8 +12,8 @@ pub fn register(st: &mut Value, a: &Value) -> Result<()> {
     {
         return Err("LoRAを登録できませんでした。");
     }
-    if name.is_empty() || name.chars().count() > 60 {
-        return Err("表示名は1〜60文字で入力してください。");
+    if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
+        return Err("表示名は改行を含まない1〜60文字で入力してください。");
     }
     if list(st, "loras")
         .iter()

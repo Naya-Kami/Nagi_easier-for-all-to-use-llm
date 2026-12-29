@@ -6,7 +6,15 @@
 #include <cstdlib>
 #include <map>
 #include <mutex>
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <sys/mman.h>
 #include <unistd.h>
 #ifdef __linux__
@@ -44,6 +52,7 @@ static void pin(void* data, size_t bytes) {
 #ifdef _WIN32
     SYSTEM_INFO info;
     GetSystemInfo(&info);
+    if (!info.dwPageSize) return;
     const size_t page = info.dwPageSize;
 #else
     const long pageSize = sysconf(_SC_PAGESIZE);

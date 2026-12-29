@@ -27,6 +27,8 @@ import org.json.JSONObject;
 // backgrounding, rotation, or recreation, while keeping nagi.json single-writer.
 final class BackgroundState {
     static final ExecutorService disk = Executors.newSingleThreadExecutor();
+    private static final ExecutorService transferExecutor = Executors.newSingleThreadExecutor();
+    private static final Object CORE_LOCK = new Object();
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final AtomicBoolean recovered = new AtomicBoolean(false);
     private static final String ACTIVE_INFERENCE_FILE = "active-inference.json";
@@ -135,6 +137,21 @@ final class BackgroundState {
         return new File(filesDir, ACTIVE_INFERENCE_FILE);
     }
 
+    static void deleteActiveMarkerIfMatches(File filesDir, String expectedId) {
+        if (expectedId == null || expectedId.isEmpty()) return;
+        File active = activeInferenceFile(filesDir);
+        if (!active.isFile()) return;
+        try {
+            JSONObject info = new JSONObject(readUtf8(active));
+            if (expectedId.equals(info.optString("id"))) {
+                active.delete();
+            }
+        } catch (JSONException e) {
+            active.delete();
+        } catch (IOException ignored) {
+        }
+    }
+
     static File jobFile(File filesDir, String id) {
         return new File(filesDir, id + ".job.json");
     }
@@ -164,7 +181,23 @@ final class BackgroundState {
         } catch (JSONException impossible) {
             throw new IllegalArgumentException(impossible);
         }
-        return Main.core(filesDir.getPath(), obj.toString());
+        synchronized (CORE_LOCK) {
+            return Main.core(filesDir.getPath(), obj.toString());
+        }
+    }
+
+    // Delete a pending .result.json only when commit succeeded or the target entry no longer exists.
+    // Retain it on transient storage/IO failures so it can be retried on next resume/launch.
+    private static boolean shouldDeleteResultAfterCommit(String replyJson) {
+        if (replyJson == null || replyJson.isEmpty()) return false;
+        try {
+            JSONObject out = new JSONObject(replyJson);
+            if (!out.has("failure")) return true;
+            String failure = out.optString("failure");
+            return "履歴が変更されました。".equals(failure);
+        } catch (JSONException e) {
+            return false;
+        }
     }
 
     static void runStartupRecovery(Context app, ImageImport imageImport) {
@@ -195,11 +228,18 @@ final class BackgroundState {
                 JSONObject obj = new JSONObject(raw);
                 if (!obj.has("op")) obj.put("op", "finish");
                 String id = obj.optString("id");
-                if (session != null && session.id.equals(id)) continue;
-                callCore(app, obj);
+                Session cur = session;
+                if (cur != null && cur.id.equals(id)) continue;
+                String res = callCore(app, obj);
+                if (shouldDeleteResultAfterCommit(res)) {
+                    file.delete();
+                }
+            } catch (JSONException corrupt) {
                 file.delete();
-            } catch (Exception ignored) {
-                file.delete();
+            } catch (IOException transientIo) {
+                // Keep .result.json so the next recovery pass can retry.
+            } catch (RuntimeException ignored) {
+                // Keep .result.json on unexpected transient failure.
             }
         }
     }
@@ -207,15 +247,7 @@ final class BackgroundState {
     static JSONObject activeJobJson() {
         Session s = session;
         if (s == null) return null;
-        try {
-            return new JSONObject()
-                .put("id", s.id)
-                .put("chatId", s.chatId)
-                .put("code", s.lastKind)
-                .put("text", s.lastText);
-        } catch (JSONException e) {
-            return null;
-        }
+        return s.snapshotJson();
     }
 
     static JSONObject activeTransferJson() {
@@ -263,8 +295,7 @@ final class BackgroundState {
                 return;
             }
             Session s = new Session(ctx, id, chatId, isImage, null, true);
-            s.lastKind = info.optInt("code", 1);
-            s.lastText = info.optString("text", "処理中");
+            s.setPhase(info.optInt("code", 1), info.optString("text", "処理中"));
             session = s;
             s.bindExisting();
         } catch (Exception e) {
@@ -325,7 +356,7 @@ final class BackgroundState {
         pendingTransfer = null;
         if (pt == null) return false;
         activeNotif = notif;
-        disk.execute(() -> {
+        transferExecutor.execute(() -> {
             String result;
             try {
                 result = pt.runner.run(pt.task);
@@ -380,9 +411,9 @@ final class BackgroundState {
         Messenger worker;
         boolean bound;
         boolean finished;
-        int lastKind = 1;
-        String lastText = "モデルを読み込み中";
-        String partial = "";
+        private int lastKind = 1;
+        private String lastText = "モデルを読み込み中";
+        private final StringBuilder partialBuf = new StringBuilder();
 
         Session(Context app, String id, String chatId, boolean isImage, JSONObject job, boolean attachOnly) {
             this.app = app;
@@ -391,6 +422,42 @@ final class BackgroundState {
             this.isImage = isImage;
             this.job = job;
             this.attachOnly = attachOnly;
+        }
+
+        synchronized void setPhase(int kind, String text) {
+            lastKind = kind;
+            lastText = text == null ? "" : text;
+        }
+
+        synchronized String currentPartial() {
+            return partialBuf.toString();
+        }
+
+        synchronized JSONObject snapshotJson() {
+            try {
+                return new JSONObject()
+                    .put("id", id)
+                    .put("chatId", chatId)
+                    .put("code", lastKind)
+                    .put("text", lastKind == 2 ? partialBuf.toString() : lastText);
+            } catch (JSONException e) {
+                return null;
+            }
+        }
+
+        synchronized void applyStream(int kind, String text, boolean append) {
+            lastKind = kind;
+            if (kind == 2) {
+                if (append) {
+                    partialBuf.append(text);
+                } else {
+                    partialBuf.setLength(0);
+                    partialBuf.append(text);
+                }
+                lastText = partialBuf.toString();
+            } else {
+                lastText = text;
+            }
         }
 
         void start() {
@@ -428,7 +495,7 @@ final class BackgroundState {
                 bound = false;
             }
             if (!bound) {
-                activeInferenceFile(app.getFilesDir()).delete();
+                deleteActiveMarkerIfMatches(app.getFilesDir(), id);
                 if (session == this) session = null;
                 disk.execute(() -> commitPendingResults(app));
             }
@@ -442,13 +509,17 @@ final class BackgroundState {
             m.getData().putString("id", id);
             m.replyTo = new Messenger(new Handler(Looper.getMainLooper(), reply -> {
                 if (session != this || finished) return true;
+                String replyId = reply.getData().getString("id");
+                if (replyId != null && !replyId.isEmpty() && !id.equals(replyId)) return true;
                 String text = reply.getData().getString("text", "");
+                boolean append = reply.getData().getBoolean("append", false);
+                boolean fromFile = reply.getData().getBoolean("fromFile", false);
                 if (reply.what <= 2) {
-                    lastKind = reply.what;
-                    lastText = text;
-                    if (reply.what == 2) partial = text;
+                    applyStream(reply.what, text, append);
                     Main ui = currentUi();
-                    if (ui != null) ui.sendStream(id, reply.what, text);
+                    if (ui != null) ui.sendStream(id, reply.what, text, append);
+                } else if (fromFile && resultFile(app.getFilesDir(), id).isFile()) {
+                    finishFromResultFile();
                 } else {
                     finishJob(reply.what, text);
                 }
@@ -475,11 +546,16 @@ final class BackgroundState {
 
         void cancel() {
             if (finished) return;
+            String partial = currentPartial();
             try {
                 if (worker != null) {
-                    worker.send(Message.obtain(null, 9));
+                    Message stopMsg = Message.obtain(null, 9);
+                    stopMsg.getData().putString("id", id);
+                    worker.send(stopMsg);
                 } else {
-                    app.startService(new Intent(app, Inference.class).setAction(Inference.ACTION_STOP));
+                    app.startService(new Intent(app, Inference.class)
+                        .setAction(Inference.ACTION_STOP)
+                        .putExtra(Inference.EXTRA_ID, id));
                 }
             } catch (Exception ignored) {
             }
@@ -504,14 +580,20 @@ final class BackgroundState {
                     JSONObject obj = new JSONObject(readUtf8(rf));
                     if (!obj.has("op")) obj.put("op", "finish");
                     outJson = callCore(app, obj);
-                    rf.delete();
+                    if (shouldDeleteResultAfterCommit(outJson)) {
+                        rf.delete();
+                    }
                     if (obj.has("reason")) {
                         notifyText = obj.optString("reason");
                     } else if (!"stopped".equals(obj.optString("status"))) {
                         notifyText = isImage ? "画像の生成が完了しました。" : "返答の生成が完了しました。";
                     }
-                } catch (Exception ignored) {
+                } catch (JSONException corrupt) {
                     rf.delete();
+                } catch (IOException transientIo) {
+                    // Retain .result.json so recovery can retry saving the result.
+                } catch (RuntimeException ignored) {
+                    // Retain .result.json on unexpected transient error.
                 }
                 final String doneData = outJson;
                 final String summary = notifyText;
@@ -545,9 +627,11 @@ final class BackgroundState {
                         a.put("reply", text)
                             .put("status", code == 4 ? "limit" : code == 6 ? "stopped" : "done");
                     outJson = callCore(app, a);
-                    resultFile(app.getFilesDir(), id).delete();
+                    if (shouldDeleteResultAfterCommit(outJson)) {
+                        resultFile(app.getFilesDir(), id).delete();
+                    }
                     jobFile(app.getFilesDir(), id).delete();
-                    activeInferenceFile(app.getFilesDir()).delete();
+                    deleteActiveMarkerIfMatches(app.getFilesDir(), id);
                 } catch (Exception ignored) {
                 }
                 final String doneData = outJson;

@@ -180,7 +180,7 @@ final class HardwareInfo {
             EGL14.eglMakeCurrent(display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT);
             if (surface != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(display, surface);
             if (context != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(display, context);
-            EGL14.eglTerminate(display);
+            // Do not call eglTerminate(EGL_DEFAULT_DISPLAY): it is shared with HWUI/WebView in the UI process.
             EGL14.eglReleaseThread();
         }
     }

@@ -138,8 +138,14 @@ inline bool nagiSetWifiPeers(JNIEnv* env, jstring value) {
 }
 
 inline void nagiReportDevice(JNIEnv* env, jobject service, const NagiDevice& device) {
-    auto method = env->GetMethodID(env->GetObjectClass(service), "device", "(Ljava/lang/String;)V");
-    auto kind = env->NewStringUTF(nagiDistributed() ? "wifi" : device.kind);
+    if (!env || !service) return;
+    jclass cls = env->GetObjectClass(service);
+    if (!cls) return;
+    jmethodID method = env->GetMethodID(cls, "device", "(Ljava/lang/String;)V");
+    env->DeleteLocalRef(cls);
+    if (!method) return;
+    jstring kind = env->NewStringUTF(nagiDistributed() ? "wifi" : device.kind);
+    if (!kind) return;
     env->CallVoidMethod(service, method, kind);
     env->DeleteLocalRef(kind);
 }

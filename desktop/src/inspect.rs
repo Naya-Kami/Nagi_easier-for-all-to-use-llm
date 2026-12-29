@@ -7,13 +7,13 @@ pub const SAFETENSORS_MAX_HEADER: u64 = 16 << 20;
 const BAD: &str = "モデルの形式またはファイルサイズが正しくありません。";
 
 const WIDTHS: [u64; 13] = [1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8];
-const BLOCK_BYTES: [u64; 44] = [
+const BLOCK_BYTES: [u64; 45] = [
     4, 2, 18, 20, 0, 0, 22, 24, 34, 36, 84, 110, 144, 176, 210, 292, 66, 74, 98, 50, 18, 110, 82,
-    136, 1, 2, 4, 8, 8, 56, 2, 0, 0, 0, 54, 66, 0, 0, 0, 17, 36, 18, 18, 1,
+    136, 1, 2, 4, 8, 8, 56, 2, 0, 0, 0, 54, 66, 0, 0, 0, 17, 36, 18, 18, 1, 1,
 ];
-const BLOCK_SIZES: [u64; 44] = [
+const BLOCK_SIZES: [u64; 45] = [
     1, 1, 32, 32, 0, 0, 32, 32, 32, 32, 256, 256, 256, 256, 256, 256, 256, 256, 256, 256, 32, 256,
-    256, 256, 1, 1, 1, 1, 1, 256, 1, 0, 0, 0, 256, 256, 0, 0, 0, 32, 64, 128, 64, 1,
+    256, 256, 1, 1, 1, 1, 1, 256, 1, 0, 0, 0, 256, 256, 0, 0, 0, 32, 64, 128, 64, 1, 1,
 ];
 
 struct GgufReader {
@@ -58,6 +58,13 @@ impl GgufReader {
         }
         self.position += bytes;
         Ok(())
+    }
+
+    fn read_u8(&mut self) -> Result<u8, String> {
+        self.advance(1)?;
+        let mut buf = [0u8; 1];
+        self.reader.read_exact(&mut buf).map_err(|_| Self::bad())?;
+        Ok(buf[0])
     }
 
     fn read_u16(&mut self) -> Result<u16, String> {
@@ -157,12 +164,20 @@ impl GgufReader {
         }
         if key == "split.count" {
             let parts: u64 = match typ {
+                0 => self.read_u8()? as u64,
                 2 => self.read_u16()? as u64,
                 4 => self.read_u32()? as u64,
+                5 => {
+                    let v = self.read_u32()? as i32;
+                    if v < 0 {
+                        return Err(Self::bad());
+                    }
+                    v as u64
+                }
                 10 => self.read_u64()?,
                 _ => return Err(Self::bad()),
             };
-            self.split |= parts != 1;
+            self.split |= parts > 1;
             return Ok(());
         }
         if typ == 4 {
@@ -536,6 +551,35 @@ mod tests {
         assert!(!inspect_model_file(&p, false, true).unwrap());
 
         fs::write(&p, make_gguf("clip", Some("projector"), None, None)).unwrap();
+        assert!(inspect_model_file(&p, false, false).is_err());
+
+        // split.count as UINT8(0) = 0 -> not split; INT32(5) = 2 -> split rejected; GGML type 44 accepted.
+        let build_custom_gguf = |split_type: u32, split_bytes: &[u8], tensor_type: u32| {
+            let mut buf = Vec::new();
+            buf.extend_from_slice(b"GGUF");
+            buf.extend_from_slice(&3u32.to_le_bytes());
+            buf.extend_from_slice(&1u64.to_le_bytes()); // n_tensors
+            buf.extend_from_slice(&2u64.to_le_bytes()); // n_kv
+            push_str(&mut buf, "general.architecture");
+            buf.extend_from_slice(&8u32.to_le_bytes());
+            push_str(&mut buf, "llama");
+            push_str(&mut buf, "split.count");
+            buf.extend_from_slice(&split_type.to_le_bytes());
+            buf.extend_from_slice(split_bytes);
+            push_str(&mut buf, "blk.0.weight");
+            buf.extend_from_slice(&1u32.to_le_bytes());
+            buf.extend_from_slice(&32u64.to_le_bytes());
+            buf.extend_from_slice(&tensor_type.to_le_bytes());
+            buf.extend_from_slice(&0u64.to_le_bytes());
+            while buf.len() % 32 != 0 {
+                buf.push(0);
+            }
+            buf.resize(buf.len() + 32, 0);
+            buf
+        };
+        fs::write(&p, build_custom_gguf(0, &[0u8], 44)).unwrap();
+        assert!(!inspect_model_file(&p, false, false).unwrap());
+        fs::write(&p, build_custom_gguf(5, &2i32.to_le_bytes(), 44)).unwrap();
         assert!(inspect_model_file(&p, false, false).is_err());
         let _ = fs::remove_file(p);
     }

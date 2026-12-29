@@ -79,6 +79,9 @@ fn resolve_url_checked(start: &str) -> Result<String, String> {
             ])
             .output()
             .map_err(|_| "配布元に接続できませんでした。curlが見つかりません。".to_string())?;
+        if !out.status.success() {
+            return Err("配布元に接続できませんでした。接続を確認して再試行してください。".to_string());
+        }
         let text = String::from_utf8_lossy(&out.stdout);
         let mut lines = text.lines();
         let code: u16 = lines.next().unwrap_or("0").trim().parse().unwrap_or(0);
@@ -89,6 +92,9 @@ fn resolve_url_checked(start: &str) -> Result<String, String> {
             }
             current = next.to_string();
             continue;
+        }
+        if code == 0 || (code >= 400 && code != 405) {
+            return Err("配布元からファイルを取得できませんでした。時間をおいて再試行してください。".to_string());
         }
         return Ok(current);
     }
@@ -189,10 +195,8 @@ where
             "--fail",
             "--proto",
             "=https",
-            "--proto-redir",
-            "=https",
             "--max-redirs",
-            "6",
+            "0",
             "--connect-timeout",
             "15",
             "--speed-time",
@@ -210,11 +214,19 @@ where
         cmd.arg(&target_url)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            .stderr(Stdio::null());
 
-        let child = cmd
+        let mut child = cmd
             .spawn()
             .map_err(|_| "ダウンロード処理を起動できませんでした。".to_string())?;
+        let stdout_pipe = child.stdout.take();
+        let stdout_reader = thread::spawn(move || {
+            let mut buf = Vec::new();
+            if let Some(pipe) = stdout_pipe {
+                let _ = pipe.take(16 * 1024).read_to_end(&mut buf);
+            }
+            buf
+        });
         *child_holder.lock().unwrap_or_else(|e| e.into_inner()) = Some(child);
 
         loop {
@@ -240,14 +252,19 @@ where
         }
 
         let finished = child_holder.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(c) = finished {
-            let output = c
-                .wait_with_output()
-                .map_err(|_| "通信が中断されました。接続を確認して再試行してください。".to_string())?;
+        let status_opt = match finished {
+            Some(mut c) => Some(
+                c.wait()
+                    .map_err(|_| "通信が中断されました。接続を確認して再試行してください。".to_string())?,
+            ),
+            None => None,
+        };
+        let stdout_bytes = stdout_reader.join().unwrap_or_default();
+        if let Some(status) = status_opt {
             if cancelled.load(Ordering::Relaxed) {
                 return Err("取得を一時停止しました".to_string());
             }
-            let out_text = String::from_utf8_lossy(&output.stdout);
+            let out_text = String::from_utf8_lossy(&stdout_bytes);
             let lines: Vec<&str> = out_text.lines().collect();
             let final_url = lines.last().copied().unwrap_or("");
             let code: u16 = lines
@@ -259,7 +276,7 @@ where
                 discard(part)?;
                 return Err("配布先を確認できませんでした。".to_string());
             }
-            if let Err(msg) = check_transfer_response(output.status.success(), output.status.code(), code, offset) {
+            if let Err(msg) = check_transfer_response(status.success(), status.code(), code, offset) {
                 if offset == 0 && code > 0 && code != 200 {
                     let _ = discard(part);
                 }

@@ -42,22 +42,45 @@ extern "C" JNIEXPORT jint JNICALL Java_jp_nagi_chat_Inference_chat(JNIEnv* env, 
             turns.push_back(std::move(text));
             env->DeleteLocalRef(raw);
         }
-        auto prefill = env->GetMethodID(env->GetObjectClass(me), "prefill", "(IIIII)V");
-        auto method = env->GetMethodID(env->GetObjectClass(me), "piece", "([BI)V");
+        struct LocalRefGuard {
+            JNIEnv* env;
+            jobject* ref;
+            ~LocalRefGuard() { if (ref && *ref) env->DeleteLocalRef(*ref); }
+        };
+        jobject clsObj = env->GetObjectClass(me);
+        LocalRefGuard clsGuard{env, &clsObj};
+        auto cls = static_cast<jclass>(clsObj);
+        if (!cls) return 3;
+        auto prefill = env->GetMethodID(cls, "prefill", "(IIIII)V");
+        auto method = env->GetMethodID(cls, "piece", "([BI)V");
+        if (!prefill || !method) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            return 3;
+        }
         // Java appends the supplied bytes synchronously. Keep a single JNI
         // array for the job, growing it only for unusually large pieces.
-        jbyteArray buffer = nullptr;
+        jobject bufferObj = nullptr;
+        LocalRefGuard bufferGuard{env, &bufferObj};
         int capacity = 0;
         return nagi_chat::generate(
             name, turns, budget,
             [&](const char* data, int n) {
+                if (n <= 0 || !data) return;
                 if (n > capacity) {
-                    if (buffer) env->DeleteLocalRef(buffer);
+                    if (bufferObj) {
+                        env->DeleteLocalRef(bufferObj);
+                        bufferObj = nullptr;
+                    }
                     capacity = max(512, n);
-                    buffer = env->NewByteArray(capacity);
-                    if (!buffer) throw bad_alloc();
+                    bufferObj = env->NewByteArray(capacity);
+                    if (!bufferObj) {
+                        capacity = 0;
+                        throw bad_alloc();
+                    }
                 }
+                auto buffer = static_cast<jbyteArray>(bufferObj);
                 env->SetByteArrayRegion(buffer, 0, n, (const jbyte*)data);
+                if (env->ExceptionCheck()) throw runtime_error("reply copy failed");
                 env->CallVoidMethod(me, method, buffer, n);
                 if (env->ExceptionCheck()) throw runtime_error("reply callback failed");
             },
@@ -71,6 +94,7 @@ extern "C" JNIEXPORT jint JNICALL Java_jp_nagi_chat_Inference_chat(JNIEnv* env, 
                 if (env->ExceptionCheck()) throw runtime_error("device callback failed");
             });
     } catch (...) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
         return 3;
     }
 }

@@ -335,12 +335,18 @@ function draw(value, scroll) {
     };
   });
 }
-window.stream = (id, kind, text) => {
+window.stream = (id, kind, text, append) => {
   const box = $('body-' + id);
   if (!box || busy !== id) return;
   const stick = nearBottom() && $('findBar').hidden;
   if (kind === 1) {
     box.innerHTML = '<span class="status" id="progress" role="status"><i class="pulse"></i>' + esc(text) + '</span>';
+  } else if (append) {
+    if (box.firstChild && box.firstChild.nodeType === Node.TEXT_NODE && box.childNodes.length === 1) {
+      box.firstChild.appendData(text);
+    } else {
+      box.textContent = text;
+    }
   } else if (box.firstChild && box.firstChild.nodeType === Node.TEXT_NODE && text.startsWith(box.firstChild.data)) {
     box.firstChild.appendData(text.slice(box.firstChild.length));
   } else box.textContent = text;

@@ -203,6 +203,10 @@ int main(int argc, char** argv) {
                 "CPU disk fallback accepts params_backend=disk with unquantized mmap, 128px tiles, and safe kernels");
         require(nagi_image::sanitizeError("  line1\r\n\tline2\n").compare("line1 line2") == 0,
                 "sanitizeError collapses whitespace and newlines");
+        require(nagi_image::sanitizeError("エラー").compare("エラー") == 0,
+                "sanitizeError preserves complete trailing UTF-8 characters");
+        require(nagi_image::sanitizeError("abc\xE3\x82").compare("abc") == 0,
+                "sanitizeError trims incomplete trailing UTF-8 sequence");
         require(nagi_image::sanitizeError(nullptr).empty(),
                 "sanitizeError handles null");
         require(nagiImageQuantType({1024, 1024, 0}, 256, 0) == nullptr,

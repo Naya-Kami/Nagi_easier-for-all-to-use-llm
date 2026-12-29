@@ -199,13 +199,17 @@ impl AppState {
         let _g = self.disk_lock.lock().unwrap_or_else(|e| e.into_inner());
         let _ = fs::create_dir_all(&self.data_dir);
         if let Ok(entries) = fs::read_dir(&self.data_dir) {
-            let mut adding_markers = Vec::new();
+            let mut adding_markers: Vec<(std::path::PathBuf, String)> = Vec::new();
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if name.ends_with(".importing") && name.len() == 46 {
-                    let _ = fs::remove_file(entry.path());
-                } else if name.ends_with(".adding") && name.len() == 43 {
-                    adding_markers.push(entry.path());
+                if let Some(id) = name.strip_suffix(".importing") {
+                    if crate::inference::is_safe_uuid(id) {
+                        let _ = fs::remove_file(entry.path());
+                    }
+                } else if let Some(id) = name.strip_suffix(".adding") {
+                    if crate::inference::is_safe_uuid(id) {
+                        adding_markers.push((entry.path(), id.to_string()));
+                    }
                 }
             }
             if !adding_markers.is_empty() {
@@ -218,10 +222,8 @@ impl AppState {
                             }
                         }
                     }
-                    for marker in adding_markers {
-                        let mname = marker.file_name().unwrap().to_string_lossy();
-                        let id = &mname[..36];
-                        if !saved.contains(id) {
+                    for (marker, id) in adding_markers {
+                        if !saved.contains(id.as_str()) {
                             let prefix = format!("{id}.model");
                             let mut all_ok = true;
                             if let Ok(files) = fs::read_dir(&self.data_dir) {
@@ -386,7 +388,21 @@ impl AppState {
             return Ok(self.status_json());
         }
 
-        if self.transfer_active.load(Ordering::Relaxed) && op != "haptic" {
+        if self.transfer_active.load(Ordering::Relaxed)
+            && !matches!(
+                op.as_str(),
+                "haptic"
+                    | "copy"
+                    | "menu"
+                    | "load"
+                    | "open"
+                    | "history"
+                    | "storage"
+                    | "prompts"
+                    | "imageComponents"
+                    | "componentStatus"
+            )
+        {
             return Err("ファイルの保存が終わるまでお待ちください。".to_string());
         }
 
@@ -830,7 +846,7 @@ impl AppState {
                 let pick = self
                     .single_pick
                     .lock()
-                    .unwrap()
+                    .unwrap_or_else(|e| e.into_inner())
                     .take()
                     .ok_or_else(|| "ファイルを選択してください。".to_string())?;
                 let ext = if image { ".safetensors" } else { ".gguf" };
@@ -1274,5 +1290,37 @@ mod tests {
         )
         .unwrap_err();
         assert!(err.contains("変更"), "unexpected error: {err}");
+    }
+
+    #[test]
+    fn startup_recover_ignores_non_uuid_and_non_ascii_markers() {
+        let dir = std::env::temp_dir().join(format!(
+            "nagi-state-recover-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        // Non-ASCII and non-UUID .adding/.importing filenames must never panic or be deleted.
+        let non_ascii = dir.join("あいうえおあいうえおあa.adding");
+        let mid_char = dir.join("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaあ.adding");
+        let stray_adding = dir.join("あいうえおあいうえおあい.adding"); // 43 bytes total
+        let stray_importing = dir.join("あいうえおあいうえおあいう.importing");
+        fs::write(&non_ascii, b"x").unwrap();
+        fs::write(&mid_char, b"x").unwrap();
+        fs::write(&stray_adding, b"x").unwrap();
+        fs::write(&stray_importing, b"x").unwrap();
+        let state = Arc::new(AppState::new(dir.clone(), dir.clone(), "tok".to_string()));
+        // Must not panic and must not delete non-UUID stray files.
+        assert!(stray_adding.exists());
+        assert!(non_ascii.exists());
+        // Read-only ops must work while transfer_active is true, while mutating ops are rejected.
+        state.transfer_active.store(true, Ordering::Relaxed);
+        let menu = state.perform(r#"{"op":"menu"}"#);
+        assert!(menu["models"].is_array());
+        let blocked = state.perform(r#"{"op":"send","text":"hi"}"#);
+        assert!(blocked["failure"].as_str().unwrap_or("").contains("保存が終わるまで"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

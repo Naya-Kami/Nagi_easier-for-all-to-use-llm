@@ -13,7 +13,7 @@ final class ImageImport {
     private final File dir;
     private final ContentResolver resolver;
     private final Core core;
-    private final Map<String, Selection> chosen = new HashMap<>();
+    private final Map<String, Selection> chosen = Collections.synchronizedMap(new HashMap<>());
 
     private static final class Selection {
         final Uri uri;

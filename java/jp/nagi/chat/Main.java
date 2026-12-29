@@ -162,7 +162,11 @@ public final class Main extends Activity {
     }
 
     void sendStream(String id, int kind, String text) {
-        js("window.stream && window.stream(" + quote(id) + "," + kind + "," + quote(text) + ")");
+        sendStream(id, kind, text, false);
+    }
+
+    void sendStream(String id, int kind, String text, boolean append) {
+        js("window.stream && window.stream(" + quote(id) + "," + kind + "," + quote(text) + "," + append + ")");
     }
 
     void sendDone(String rawJson) {
@@ -232,7 +236,10 @@ public final class Main extends Activity {
         web.setBackgroundColor(color);
         if (Build.VERSION.SDK_INT >= 35) {
             // Edge-to-edge windows draw the root view underneath system bars.
-            ((View) web.getParent()).setBackgroundColor(color);
+            android.view.ViewParent parent = web != null ? web.getParent() : null;
+            if (parent instanceof View) {
+                ((View) parent).setBackgroundColor(color);
+            }
         }
         if (Build.VERSION.SDK_INT >= 30) {
             WindowInsetsController controller = window.getInsetsController();
@@ -244,6 +251,24 @@ public final class Main extends Activity {
             int flags = decor.getSystemUiVisibility();
             int mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
             decor.setSystemUiVisibility(dark ? (flags & ~mask) : (flags | mask));
+        }
+    }
+
+    private static boolean isAllowedDuringTransfer(String op) {
+        switch (op) {
+            case "haptic":
+            case "copy":
+            case "menu":
+            case "load":
+            case "open":
+            case "history":
+            case "storage":
+            case "prompts":
+            case "componentStatus":
+            case "select":
+                return true;
+            default:
+                return false;
         }
     }
 
@@ -272,6 +297,7 @@ public final class Main extends Activity {
     }
 
     private void handle(long n, String raw) {
+        boolean startingSet = false;
         try {
             JSONObject a = new JSONObject(raw);
             String op = a.getString("op");
@@ -303,7 +329,7 @@ public final class Main extends Activity {
                 });
                 return;
             }
-            if (BackgroundState.isTransferActive() && !op.equals("haptic")) {
+            if (BackgroundState.isTransferActive() && !isAllowedDuringTransfer(op)) {
                 error(n, "ファイルの保存が終わるまでお待ちください。");
                 return;
             }
@@ -399,6 +425,7 @@ public final class Main extends Activity {
                     maybeRequestNotifications();
                     a.put("id", UUID.randomUUID().toString()).put("time", System.currentTimeMillis());
                     BackgroundState.setStarting(true);
+                    startingSet = true;
                     break;
                 case "register":
                 case "registerLora":
@@ -445,24 +472,24 @@ public final class Main extends Activity {
                     throw new IllegalArgumentException();
             }
             BackgroundState.disk.execute(() -> {
-                if ("menu".equals(op) || "load".equals(op) || "open".equals(op) || "history".equals(op)) {
-                    BackgroundState.commitPendingResults(getApplicationContext());
-                    BackgroundState.tryReconnectInference(getApplicationContext());
-                }
-                String data = call(a);
-                if ("menu".equals(op) || "load".equals(op)) {
-                    try {
-                        JSONObject out = new JSONObject(data);
-                        BackgroundState.attachBackgroundFields(out);
-                        data = out.toString();
-                    } catch (JSONException ignored) {}
-                    pageReady = true;
-                }
-                if (!op.equals("send")) {
-                    respond(n, data);
-                    return;
-                }
                 try {
+                    if ("menu".equals(op) || "load".equals(op) || "open".equals(op) || "history".equals(op)) {
+                        BackgroundState.commitPendingResults(getApplicationContext());
+                        BackgroundState.tryReconnectInference(getApplicationContext());
+                    }
+                    String data = call(a);
+                    if ("menu".equals(op) || "load".equals(op)) {
+                        try {
+                            JSONObject out = new JSONObject(data);
+                            BackgroundState.attachBackgroundFields(out);
+                            data = out.toString();
+                        } catch (JSONException ignored) {}
+                        pageReady = true;
+                    }
+                    if (!op.equals("send")) {
+                        respond(n, data);
+                        return;
+                    }
                     JSONObject out = new JSONObject(data);
                     if (!out.has("job")) {
                         BackgroundState.setStarting(false);
@@ -478,17 +505,26 @@ public final class Main extends Activity {
                     boolean isImage = job.optBoolean("image", false);
                     final String sendData = data;
                     runOnUiThread(() -> {
-                        BackgroundState.setStarting(false);
-                        BackgroundState.startInference(getApplicationContext(), jobId, chatId, isImage, job);
+                        try {
+                            BackgroundState.startInference(getApplicationContext(), jobId, chatId, isImage, job);
+                        } finally {
+                            BackgroundState.setStarting(false);
+                        }
                         refreshKeepScreen();
                         respond(n, sendData);
                     });
-                } catch (Exception e) {
-                    BackgroundState.setStarting(false);
-                    error(n, "生成を開始できませんでした。");
+                } catch (Throwable e) {
+                    if ("send".equals(op)) {
+                        BackgroundState.setStarting(false);
+                        error(n, "生成を開始できませんでした。");
+                    } else {
+                        error(n, "操作を完了できませんでした。");
+                    }
                 }
             });
-        } catch (Exception e) {
+            startingSet = false;
+        } catch (Throwable e) {
+            if (startingSet) BackgroundState.setStarting(false);
             error(n, "操作を完了できませんでした。");
         }
     }

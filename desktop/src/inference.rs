@@ -187,7 +187,7 @@ fn reply_prefix(bytes: &[u8]) -> &str {
     }
 }
 
-fn is_safe_uuid(s: &str) -> bool {
+pub(crate) fn is_safe_uuid(s: &str) -> bool {
     s.len() == 36
         && s.bytes()
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f' | b'-'))

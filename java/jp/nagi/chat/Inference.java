@@ -34,11 +34,53 @@ public final class Inference extends Service {
         byte[] cache, byte[] weightType,
         String[] paths, float[] weights, String peers);
 
-    // Decode the bytes in place for UI updates. Copying the entire growing
-    // buffer on every refresh is especially expensive on long replies.
+    // Decode only new UTF-8 delta bytes for live UI updates so long replies
+    // never exceed Android's Binder transaction buffer or re-decode O(N^2) bytes.
     private static final class Reply extends ByteArrayOutputStream {
+        private static final int MAX_DELTA_BYTES = 24 * 1024;
+        private int sentOffset;
+        private boolean started;
+
         synchronized String text() {
             return new String(buf, 0, count, StandardCharsets.UTF_8).trim();
+        }
+
+        synchronized String drainDelta() {
+            if (!started) {
+                while (sentOffset < count && isAsciiSpace(buf[sentOffset])) sentOffset++;
+                if (sentOffset >= count) return "";
+                started = true;
+            }
+            if (sentOffset >= count) return "";
+            int end = Math.min(count, sentOffset + MAX_DELTA_BYTES);
+            end = utf8SafeEnd(buf, sentOffset, end);
+            if (end <= sentOffset) return "";
+            String delta = new String(buf, sentOffset, end - sentOffset, StandardCharsets.UTF_8);
+            sentOffset = end;
+            return delta;
+        }
+
+        private static boolean isAsciiSpace(byte b) {
+            return b == ' ' || b == '\n' || b == '\r' || b == '\t';
+        }
+
+        private static int utf8SafeEnd(byte[] data, int start, int limit) {
+            if (limit <= start) return start;
+            int back = 0;
+            while (limit - 1 - back >= start && back < 4 && (data[limit - 1 - back] & 0xC0) == 0x80) {
+                back++;
+            }
+            int leadIdx = limit - 1 - back;
+            if (leadIdx < start) return start;
+            int lead = data[leadIdx] & 0xFF;
+            int expected;
+            if ((lead & 0x80) == 0) expected = 1;
+            else if ((lead & 0xE0) == 0xC0) expected = 2;
+            else if ((lead & 0xF0) == 0xE0) expected = 3;
+            else if ((lead & 0xF8) == 0xF0) expected = 4;
+            else return leadIdx;
+            int have = limit - leadIdx;
+            return have < expected ? leadIdx : limit;
         }
     }
     private final Reply answer = new Reply();
@@ -60,46 +102,85 @@ public final class Inference extends Service {
 
     private final Messenger channel = new Messenger(new Handler(Looper.getMainLooper(), msg -> {
         if (msg.what == 9) {
-            stopActiveJob();
+            String targetId = msg.getData().getString("id");
+            stopActiveJob(targetId, true);
             return true;
         }
         if (msg.what == 2) {
             receiver = msg.replyTo;
             if (running && !finished.get()) {
-                sendMessenger(lastKind, lastText);
+                replayCurrentState();
             }
             return true;
         }
         if (running) {
             receiver = msg.replyTo;
-            sendMessenger(lastKind, lastText);
+            replayCurrentState();
             return true;
         }
         receiver = msg.replyTo;
         String jobId = msg.getData().getString("id");
         String payload = msg.getData().getString("job");
-        if (jobId != null && payload != null) {
+        if (jobId != null && jobId.matches("[a-f0-9-]{36}") && payload != null) {
             String peers = msg.getData().getString("wifiPeers");
             wifiPeers = peers == null ? "" : peers;
-            beginForeground(false, "モデルを読み込み中");
-            startWorker(jobId, jobId, payload.contains("\"image\":true"), payload);
+            boolean img = false;
+            String cid = jobId;
+            try {
+                JSONObject jobObj = new JSONObject(payload);
+                img = jobObj.optBoolean("image", false);
+                cid = jobObj.optString("chatId", jobId);
+            } catch (JSONException ignored) {}
+            beginForeground(img, "モデルを読み込み中");
+            startWorker(jobId, cid, img, payload);
         }
         return true;
     }));
+
+    private void replayCurrentState() {
+        if (lastKind == 2) {
+            String full = answer.text();
+            if (!full.isEmpty()) {
+                sendTextChunks(2, full);
+                return;
+            }
+        }
+        sendMessenger(lastKind, lastText, false, false);
+    }
+
+    private void sendTextChunks(int code, String full) {
+        final int step = 12 * 1024;
+        int offset = 0;
+        boolean first = true;
+        while (offset < full.length()) {
+            int end = Math.min(full.length(), offset + step);
+            if (end < full.length() && Character.isHighSurrogate(full.charAt(end - 1))) {
+                end--;
+            }
+            if (!sendMessenger(code, full.substring(offset, end), !first, false)) return;
+            offset = end;
+            first = false;
+        }
+    }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent == null ? null : intent.getAction();
         if (ACTION_STOP.equals(action)) {
-            stopActiveJob();
+            String targetId = intent.getStringExtra(EXTRA_ID);
+            stopActiveJob(targetId, false);
             return START_NOT_STICKY;
         }
         if (!ACTION_START.equals(action)) {
             if (!running) stopSelf(startId);
             return START_NOT_STICKY;
         }
+        if (running) {
+            // Re-post current notification without mutating active job state.
+            beginForeground(isImage, lastKind == 1 ? lastText : "返答を生成中…");
+            return START_NOT_STICKY;
+        }
         beginForeground(intent.getBooleanExtra(EXTRA_IS_IMAGE, false), "モデルを読み込み中");
-        if (running) return START_NOT_STICKY;
         String jobId = intent.getStringExtra(EXTRA_ID);
         String cid = intent.getStringExtra(EXTRA_CHAT_ID);
         boolean img = intent.getBooleanExtra(EXTRA_IS_IMAGE, false);
@@ -148,9 +229,11 @@ public final class Inference extends Service {
         if (!wifiPeers.isEmpty()) {
             wifiLock = Notifications.acquireWifiLock(this, "Nagi:InferenceWifi");
         }
-        writeActiveMarker(true);
         // Tokenizer regexes and image graphs can require a deeper native stack.
-        new Thread(null, () -> runJob(payload), "NagiInference", 16L * 1024 * 1024).start();
+        new Thread(null, () -> {
+            writeActiveMarker(true);
+            runJob(payload);
+        }, "NagiInference", 16L * 1024 * 1024).start();
     }
 
     @Override
@@ -184,14 +267,24 @@ public final class Inference extends Service {
         if (!force && now - lastMarker < 1000) return;
         lastMarker = now;
         try {
+            // Persist only compact phase metadata (never the full growing reply).
+            String phaseText = lastKind == 1 ? lastText : "返答を生成中…";
             JSONObject obj = new JSONObject()
                 .put("pid", android.os.Process.myPid())
                 .put("id", jobId)
                 .put("chatId", chatId)
                 .put("isImage", isImage)
-                .put("code", lastKind)
-                .put("text", lastText);
-            BackgroundState.writeAtomic(BackgroundState.activeInferenceFile(getFilesDir()), obj.toString());
+                .put("code", 1)
+                .put("text", phaseText);
+            File target = BackgroundState.activeInferenceFile(getFilesDir());
+            File tmp = new File(target.getParentFile(), target.getName() + ".tmp");
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(obj.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            if (!tmp.renameTo(target)) {
+                if (target.exists() && target.delete()) tmp.renameTo(target);
+                else tmp.delete();
+            }
         } catch (Exception ignored) {
         }
     }
@@ -211,13 +304,16 @@ public final class Inference extends Service {
         }
     }
 
-    private boolean sendMessenger(int code, String text) {
+    private boolean sendMessenger(int code, String text, boolean append, boolean fromFile) {
         Messenger target = receiver;
         if (target == null) return false;
         try {
             Message msg = Message.obtain(null, code);
-            msg.getData().putString("text", text);
-            msg.getData().putString("id", id);
+            Bundle data = msg.getData();
+            data.putString("text", text);
+            data.putString("id", id);
+            if (append) data.putBoolean("append", true);
+            if (fromFile) data.putBoolean("fromFile", true);
             target.send(msg);
             return true;
         } catch (RemoteException ignored) {
@@ -255,33 +351,46 @@ public final class Inference extends Service {
     }
 
     private void notifyUi(int code, String text) {
-        if (code <= 2) {
-            lastKind = code;
+        if (code == 1) {
+            lastKind = 1;
             lastText = text;
             writeActiveMarker(false);
-            if (code == 1) updateNotification(text, false);
-            else updateNotification("返答を生成中…", false);
-            sendMessenger(code, text);
+            updateNotification(text, false);
+            sendMessenger(1, text, false, false);
+            return;
+        }
+        if (code == 2) {
+            lastKind = 2;
+            updateNotification("返答を生成中…", false);
+            sendMessenger(2, text, true, false);
             return;
         }
         finishAndExit(code, text);
     }
 
-    private void stopActiveJob() {
+    private void stopActiveJob(String targetId, boolean fromClient) {
+        String currentId = id;
+        if (targetId != null && !targetId.isEmpty() && currentId != null && !targetId.equals(currentId)) {
+            return;
+        }
         if (!finished.compareAndSet(false, true)) return;
-        String partial = answer.text();
-        writeResultFile(6, partial);
-        BackgroundState.activeInferenceFile(getFilesDir()).delete();
-        sendMessenger(6, partial);
+        BackgroundState.deleteActiveMarkerIfMatches(getFilesDir(), currentId);
+        if (!fromClient) {
+            String partial = answer.text();
+            writeResultFile(6, partial);
+            sendMessenger(6, "", false, true);
+        }
         releaseAndStop();
         android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     private void finishAndExit(int code, String text) {
         if (!finished.compareAndSet(false, true)) return;
+        final String jobId = id;
         writeResultFile(code, text);
-        BackgroundState.activeInferenceFile(getFilesDir()).delete();
-        boolean delivered = sendMessenger(code, text);
+        BackgroundState.deleteActiveMarkerIfMatches(getFilesDir(), jobId);
+        String inlineText = text.length() <= 4096 ? text : "";
+        boolean delivered = sendMessenger(code, inlineText, false, true);
         if (!delivered && code != 6) {
             String summary = code == 5 ? text
                 : isImage ? "画像の生成が完了しました。" : "返答の生成が完了しました。";
@@ -293,7 +402,11 @@ public final class Inference extends Service {
         wakeLock = null;
         Notifications.stopForegroundCompat(this);
         stopSelf();
-        mainHandler.postDelayed(() -> android.os.Process.killProcess(android.os.Process.myPid()), 200);
+        mainHandler.postDelayed(() -> {
+            if (jobId == null || jobId.equals(id)) {
+                android.os.Process.killProcess(android.os.Process.myPid());
+            }
+        }, 200);
     }
 
     private void releaseAndStop() {
@@ -311,11 +424,13 @@ public final class Inference extends Service {
         }
         long now = SystemClock.uptimeMillis();
         if (now - lastStream >= 80) {
-            String text = answer.text();
-            if (!text.endsWith("\uFFFD")) {
-                notifyUi(2, text);
-                lastStream = now;
+            String delta;
+            boolean sentAny = false;
+            while (!(delta = answer.drainDelta()).isEmpty()) {
+                notifyUi(2, delta);
+                sentAny = true;
             }
+            if (sentAny) lastStream = now;
         }
     }
 

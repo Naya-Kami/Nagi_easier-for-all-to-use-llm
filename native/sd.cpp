@@ -75,10 +75,15 @@ extern "C" JNIEXPORT jintArray JNICALL Java_jp_nagi_chat_Inference_image(
             env->DeleteLocalRef(item);
         }
         auto cls = env->GetObjectClass(me);
+        if (!cls) return nullptr;
         auto deviceMethod = env->GetMethodID(cls, "device", "(Ljava/lang/String;)V");
         auto errorMethod = env->GetMethodID(cls, "imageError", "(Ljava/lang/String;)V");
         auto method = env->GetMethodID(cls, "progress", "(IIIII)V");
-        if (!method) return nullptr;
+        env->DeleteLocalRef(cls);
+        if (!method) {
+            if (env->ExceptionCheck()) env->ExceptionClear();
+            return nullptr;
+        }
         auto prepare = [&](const NagiDevice& device, sd_opt_t* model) {
             nagiReportDevice(env, me, device);
             if (env->ExceptionCheck()) return false;

@@ -29,12 +29,31 @@ inline std::string sanitizeError(const char* raw) {
         if (out.size() >= 200) break;
     }
     while (!out.empty() && out.back() == ' ') out.pop_back();
-    // Avoid splitting a multi-byte UTF-8 sequence at the cap.
-    while (!out.empty() && (static_cast<unsigned char>(out.back()) & 0xC0) == 0x80)
-        out.pop_back();
-    if (!out.empty() && (static_cast<unsigned char>(out.back()) & 0x80) != 0 &&
-        (static_cast<unsigned char>(out.back()) & 0xC0) == 0xC0)
-        out.pop_back();
+    // Avoid splitting a multi-byte UTF-8 sequence at the cap while preserving
+    // complete trailing UTF-8 characters.
+    if (!out.empty()) {
+        size_t cont = 0;
+        while (cont < out.size() && cont < 4 &&
+               (static_cast<unsigned char>(out[out.size() - 1 - cont]) & 0xC0) == 0x80) {
+            ++cont;
+        }
+        if (cont == out.size()) {
+            out.clear();
+        } else {
+            const size_t leadIdx = out.size() - 1 - cont;
+            const unsigned char lead = static_cast<unsigned char>(out[leadIdx]);
+            size_t expected = 1;
+            if ((lead & 0x80) == 0) expected = 1;
+            else if ((lead & 0xE0) == 0xC0) expected = 2;
+            else if ((lead & 0xF0) == 0xE0) expected = 3;
+            else if ((lead & 0xF8) == 0xF0) expected = 4;
+            else expected = 0;
+            const size_t have = out.size() - leadIdx;
+            if (expected == 0 || have < expected) {
+                out.resize(leadIdx);
+            }
+        }
+    }
     return out;
 }
 
@@ -42,11 +61,8 @@ inline int generate(const NagiPicture& picture, const NagiImageInputs& inputs, R
                     const Prepare& prepare, const Progress& progress,
                     std::string* errorOut = nullptr, const StageNotify& onStage = {}) {
     using Option = std::unique_ptr<sd_opt_t, decltype(&sd_opt_free)>;
-#ifdef __linux__
-    // Drop each stage's file pagecache when run_once releases it so finished
-    // text-encoder and diffusion pages do not crowd out the next stage.
-    setenv("SD_MMAP_FLAGS", "dontneed", 0);
-#endif
+    // Linux/Android pagecache eviction (dontneed) is defaulted directly in
+    // sd_no_swap.cmake's get_mmap_flags() patch to avoid multithreaded setenv().
     auto device = nagiSelectDevice(nagiGraphMode());
     const auto ram = nagiAvailableMiB();
     auto hostBudget = nagiMinimum(ram, nagiLiveAvailableMiB());

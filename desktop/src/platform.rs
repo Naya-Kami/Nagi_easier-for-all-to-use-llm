@@ -537,9 +537,9 @@ pub fn pick_open_file(title: &str, filter_ext: Option<&str>) -> Result<Option<Pa
         attempts.push(("zenity", zenity));
 
         let kdialog_filter = match filter_ext {
-            Some("image") => "*.safetensors *.gguf (*)|*.safetensors *.gguf *".to_string(),
-            Some(ext) => format!("*.{ext} (*)|*.{ext} *"),
-            None => "*.gguf *.safetensors (*)|*.gguf *.safetensors *".to_string(),
+            Some("image") => "*.safetensors *.gguf|画像モデル\n*|すべてのファイル".to_string(),
+            Some(ext) => format!("*.{ext}|*.{ext}\n*|すべてのファイル"),
+            None => "*.gguf *.safetensors|モデル・LoRA\n*|すべてのファイル".to_string(),
         };
         attempts.push((
             "kdialog",
@@ -563,10 +563,18 @@ pub fn pick_open_file(title: &str, filter_ext: Option<&str>) -> Result<Option<Pa
                         let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
                         return Ok(if p.is_empty() { None } else { Some(PathBuf::from(p)) });
                     }
-                    return Ok(None);
+                    let cancelled = match (cmd, out.status.code()) {
+                        ("yad", Some(1 | 252)) => true,
+                        (_, Some(1)) => true,
+                        _ => false,
+                    };
+                    if cancelled {
+                        return Ok(None);
+                    }
+                    continue;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(_) => return Ok(None),
+                Err(_) => continue,
             }
         }
         Err("ファイル選択ダイアログが見つかりません（zenity または kdialog をインストールしてください）。".to_string())
@@ -597,13 +605,14 @@ pub fn pick_save_png(default_name: &str) -> Result<Option<PathBuf>, String> {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
+        // Zenity 4 (GTK4, Ubuntu 24.04+ / Fedora 39+) removed --confirm-overwrite
+        // and natively prompts before overwriting; passing it causes immediate exit 255.
         let attempts: Vec<(&str, Vec<String>)> = vec![
             (
                 "zenity",
                 vec![
                     "--file-selection".to_string(),
                     "--save".to_string(),
-                    "--confirm-overwrite".to_string(),
                     "--title=画像を保存".to_string(),
                     format!("--filename={default_name}"),
                 ],
@@ -613,7 +622,7 @@ pub fn pick_save_png(default_name: &str) -> Result<Option<PathBuf>, String> {
                 vec![
                     "--getsavefilename".to_string(),
                     default_name.to_string(),
-                    "*.png".to_string(),
+                    "*.png|PNG 画像".to_string(),
                 ],
             ),
             (
@@ -633,10 +642,18 @@ pub fn pick_save_png(default_name: &str) -> Result<Option<PathBuf>, String> {
                         let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
                         return Ok(if p.is_empty() { None } else { Some(PathBuf::from(p)) });
                     }
-                    return Ok(None);
+                    let cancelled = match (cmd, out.status.code()) {
+                        ("yad", Some(1 | 252)) => true,
+                        (_, Some(1)) => true,
+                        _ => false,
+                    };
+                    if cancelled {
+                        return Ok(None);
+                    }
+                    continue;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
-                Err(_) => return Ok(None),
+                Err(_) => continue,
             }
         }
         Err("保存先ダイアログが見つかりません（zenity または kdialog をインストールしてください）。".to_string())

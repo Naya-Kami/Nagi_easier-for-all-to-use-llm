@@ -8,14 +8,14 @@ import java.nio.charset.StandardCharsets;
 final class GgufHeader {
     private static final long MAX_HEADER = 128L << 20;
     private static final int[] WIDTHS = {1, 1, 2, 2, 4, 4, 4, 1, 0, 0, 8, 8, 8};
-    // GGML type traits (v1.2.0), bytes per encoded block. 0 = obsolete.
+    // GGML type traits (0..=44), bytes per encoded block. 0 = obsolete.
     private static final int[] BLOCK_BYTES = {
         4,2,18,20,0,0,22,24,34,36,84,110,144,176,210,292,66,74,98,50,18,110,
-        82,136,1,2,4,8,8,56,2,0,0,0,54,66,0,0,0,17,36,18,18,1
+        82,136,1,2,4,8,8,56,2,0,0,0,54,66,0,0,0,17,36,18,18,1,1
     };
     private static final int[] BLOCK_SIZES = {
         1,1,32,32,0,0,32,32,32,32,256,256,256,256,256,256,256,256,256,256,32,
-        256,256,256,1,1,1,1,1,256,1,0,0,0,256,256,0,0,0,32,64,128,64,1
+        256,256,256,1,1,1,1,1,256,1,0,0,0,256,256,0,0,0,32,64,128,64,1,1
     };
 
     private final DataInputStream in;
@@ -61,7 +61,19 @@ final class GgufHeader {
     }
     private void skip(long n) throws IOException {
         advance(n);
-        if (in.skipBytes((int)n) != n) throw new EOFException();
+        long rem = n;
+        byte[] discard = null;
+        while (rem > 0) {
+            long skipped = in.skip(rem);
+            if (skipped > 0) {
+                rem -= skipped;
+                continue;
+            }
+            if (discard == null) discard = new byte[4096];
+            int got = in.read(discard, 0, (int) Math.min(rem, discard.length));
+            if (got < 0) throw new EOFException();
+            rem -= got;
+        }
     }
     private void ignore(int type, long n, int depth) throws IOException {
         if (type < 0 || type >= WIDTHS.length || depth > 4) throw new EOFException();
@@ -88,13 +100,24 @@ final class GgufHeader {
         }
         if ("split.count".equals(key)) {
             long parts;
-            if (type == 2) {
+            if (type == 0) {
+                advance(1);
+                parts = in.readUnsignedByte();
+            } else if (type == 2) {
                 advance(2);
                 parts = Short.reverseBytes(in.readShort()) & 65535;
-            } else if (type == 4) parts = number();
-            else if (type == 10) parts = count();
-            else throw new EOFException();
-            split |= parts != 1;
+            } else if (type == 4) {
+                parts = Integer.toUnsignedLong(number());
+            } else if (type == 5) {
+                int v = number();
+                if (v < 0) throw new EOFException();
+                parts = v;
+            } else if (type == 10) {
+                parts = count();
+            } else {
+                throw new EOFException();
+            }
+            split |= parts > 1;
             return;
         }
         if (type == 4) {

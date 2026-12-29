@@ -211,6 +211,21 @@ nagi_patch_source(stable-diffusion "${sd_util_src}" nagi-sd-util.cpp
 set(sd_util_copy "${CMAKE_CURRENT_BINARY_DIR}/nagi-sd-util.cpp")
 if(EXISTS "${sd_util_copy}")
   file(READ "${sd_util_copy}" sd_util_body)
+  set(sd_util_mmap_orig [=[static MmapFlags get_mmap_flags() {
+    MmapFlags result          = {};
+    const char* SD_MMAP_FLAGS = std::getenv("SD_MMAP_FLAGS");]=])
+  set(sd_util_mmap_new [=[static MmapFlags get_mmap_flags() {
+    MmapFlags result          = {};
+    const char* SD_MMAP_FLAGS = std::getenv("SD_MMAP_FLAGS");
+#if defined(__linux__)
+    if (!SD_MMAP_FLAGS || !*SD_MMAP_FLAGS) {
+        result.dontneed = true;
+    }
+#endif]=])
+  string(REPLACE "${sd_util_mmap_orig}" "${sd_util_mmap_new}" sd_util_body1 "${sd_util_body}")
+  if(sd_util_body1 STREQUAL sd_util_body)
+    message(FATAL_ERROR "Unknown util.cpp get_mmap_flags block. Check sd_no_swap customization.")
+  endif()
   set(sd_util_fadv_orig [=[    if (cfg_flags.sequential) {
         posix_fadvise(file_descriptor, 0, 0, POSIX_FADV_SEQUENTIAL);
     }]=])
@@ -219,8 +234,8 @@ if(EXISTS "${sd_util_copy}")
     } else if (cfg_flags.dontneed) {
         posix_fadvise(file_descriptor, 0, 0, POSIX_FADV_RANDOM);
     }]=])
-  string(REPLACE "${sd_util_fadv_orig}" "${sd_util_fadv_new}" sd_util_body2 "${sd_util_body}")
-  if(sd_util_body2 STREQUAL sd_util_body)
+  string(REPLACE "${sd_util_fadv_orig}" "${sd_util_fadv_new}" sd_util_body2 "${sd_util_body1}")
+  if(sd_util_body2 STREQUAL sd_util_body1)
     message(FATAL_ERROR "Unknown util.cpp POSIX_FADV_SEQUENTIAL block. Check sd_no_swap customization.")
   else()
     file(CONFIGURE OUTPUT "${sd_util_copy}" CONTENT "${sd_util_body2}" @ONLY)

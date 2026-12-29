@@ -98,6 +98,7 @@ struct Server {
     bool pinRotated = false;
     SessionKey sessionKey;
     bool hasSessionKey = false;
+    Clock::time_point sessionExpiresAt{};
     uint64_t controlEpoch = 0;
     bool hostConnected = false;
     std::string connectedIP;
@@ -110,6 +111,14 @@ struct Server {
     std::mutex computeJoinMutex;
     std::shared_ptr<std::atomic<bool>> computeFlag;
     std::thread computeThread;
+
+    struct HandshakeSlot {
+        std::thread thread;
+        std::atomic<bool> done{false};
+    };
+    static constexpr size_t maxHandshakes = 4;
+    std::mutex handshakeMutex;
+    std::vector<std::unique_ptr<HandshakeSlot>> handshakes;
 
     Stream listener;
     std::thread acceptThread;
@@ -144,12 +153,50 @@ struct Server {
         stop = true;
         if (acceptThread.joinable()) acceptThread.join();
         if (discoveryThread.joinable()) discoveryThread.join();
+        {
+            std::vector<std::unique_ptr<HandshakeSlot>> pending;
+            {
+                std::lock_guard<std::mutex> hlock(handshakeMutex);
+                pending = std::move(handshakes);
+            }
+            for (auto& slot : pending) {
+                if (slot && slot->thread.joinable()) slot->thread.join();
+            }
+        }
         stopControlThread();
         stopComputeThread();
         std::lock_guard<std::mutex> lock(stateMutex);
         crypto_wipe(pin.digits.data(), pin.digits.size());
         crypto_wipe(sessionKey.bytes.data(), sessionKey.bytes.size());
         hasSessionKey = false;
+        sessionExpiresAt = {};
+    }
+
+    void expireSessionIfNeededLocked() {
+        if (hasSessionKey && !hostConnected && sessionExpiresAt != Clock::time_point{} &&
+            Clock::now() >= sessionExpiresAt) {
+            crypto_wipe(sessionKey.bytes.data(), sessionKey.bytes.size());
+            hasSessionKey = false;
+            sessionExpiresAt = {};
+        }
+    }
+
+    void reapHandshakes() {
+        std::vector<std::unique_ptr<HandshakeSlot>> finished;
+        {
+            std::lock_guard<std::mutex> hlock(handshakeMutex);
+            for (auto it = handshakes.begin(); it != handshakes.end();) {
+                if ((*it)->done.load()) {
+                    finished.push_back(std::move(*it));
+                    it = handshakes.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
+        for (auto& slot : finished) {
+            if (slot->thread.joinable()) slot->thread.join();
+        }
     }
 
     void stopControlThread() {
@@ -211,6 +258,7 @@ struct Server {
             std::lock_guard<std::mutex> lock(stateMutex);
             crypto_wipe(sessionKey.bytes.data(), sessionKey.bytes.size());
             hasSessionKey = false;
+            sessionExpiresAt = {};
             hostConnected = false;
             connectedIP.clear();
             hostProfile = {};
@@ -226,6 +274,7 @@ struct Server {
         DeviceProfile peer;
         {
             std::lock_guard<std::mutex> lock(stateMutex);
+            expireSessionIfNeededLocked();
             conn = hostConnected;
             rot = pinRotated;
             ip = connectedIP;
@@ -288,6 +337,7 @@ struct Server {
                         if (controlEpoch == myEpoch) {
                             crypto_wipe(sessionKey.bytes.data(), sessionKey.bytes.size());
                             hasSessionKey = false;
+                            sessionExpiresAt = {};
                             hostConnected = false;
                             connectedIP.clear();
                             hostProfile = {};
@@ -301,12 +351,21 @@ struct Server {
         } catch (...) {
             // Connection dropped, cancelled, or timed out.
         }
-        std::lock_guard<std::mutex> lock(stateMutex);
-        if (controlEpoch == myEpoch) {
-            hostConnected = false;
-            connectedIP.clear();
-            hostProfile = {};
+        bool mine = false;
+        {
+            std::lock_guard<std::mutex> lock(stateMutex);
+            if (controlEpoch == myEpoch) {
+                hostConnected = false;
+                connectedIP.clear();
+                hostProfile = {};
+                // Keep sessionKey alive briefly for automatic PeerSession reconnect,
+                // then wipe it once the grace window elapses.
+                if (hasSessionKey) sessionExpiresAt = Clock::now() + seconds(60);
+                mine = true;
+            }
         }
+        // Release compute RAM/VRAM/mlock promptly instead of waiting up to 120s.
+        if (mine) abortComputeFromControl();
     }
 
     void serveCompute(Channel& c, const std::atomic<bool>& flag) {
@@ -470,10 +529,125 @@ struct Server {
         }
     }
 
+    void handleIncoming(std::unique_ptr<Channel> c, Endpoint peer) {
+        try {
+            uint8_t mode = 0;
+            c->transfer(false, &mode, 1, Clock::now() + seconds(2));
+
+            if (mode == modePairControl) {
+                PinCode pinCopy;
+                {
+                    std::lock_guard<std::mutex> lock(stateMutex);
+                    if (Clock::now() < pinCooldownUntil) return;
+                    pinCopy = pin;
+                }
+                try {
+                    c->handshakePin(pinCopy, true);
+                } catch (const WifiError& e) {
+                    if (e.code != "version" && e.code != "route") {
+                        std::lock_guard<std::mutex> lock(stateMutex);
+                        ++failedPinAttempts;
+                        pinCooldownUntil = Clock::now() + milliseconds(500 * failedPinAttempts);
+                        if (failedPinAttempts >= 5) {
+                            generatePin(pin);
+                            pinRotated = true;
+                            failedPinAttempts = 0;
+                        }
+                    }
+                    return;
+                }
+                SessionKey fresh;
+                randomBytes(fresh.bytes.data(), fresh.bytes.size());
+                c->write(fresh.bytes.data(), fresh.bytes.size());
+
+                uint8_t tag = 0;
+                std::string payload;
+                c->readFrame(tag, payload, 5);
+                if (tag != frameInfo) return;
+                DeviceProfile hostProf = DeviceProfile::fromJson(payload);
+                const auto myProf = currentProfile("provider", allowGpu ? "auto" : "cpu", limit);
+                c->writeFrame(frameInfo, myProf.toJson());
+
+                stopControlThread();
+                stopComputeThread();
+                uint64_t myEpoch = 0;
+                {
+                    std::lock_guard<std::mutex> lock(stateMutex);
+                    if (stop) return;
+                    sessionKey = fresh;
+                    hasSessionKey = true;
+                    sessionExpiresAt = {};
+                    myEpoch = ++controlEpoch;
+                    hostConnected = true;
+                    connectedIP = peer.ip();
+                    hostProfile = std::move(hostProf);
+                    failedPinAttempts = 0;
+                    pinCooldownUntil = {};
+                    pinRotated = false;
+                }
+                launchControl(std::move(c), myEpoch);
+            } else if (mode == modeControlReconnect) {
+                SessionKey keyCopy;
+                {
+                    std::lock_guard<std::mutex> lock(stateMutex);
+                    expireSessionIfNeededLocked();
+                    if (!hasSessionKey) return;
+                    keyCopy = sessionKey;
+                }
+                c->handshakeSession(keyCopy, true);
+                uint8_t tag = 0;
+                std::string payload;
+                c->readFrame(tag, payload, 5);
+                if (tag != frameInfo) return;
+                DeviceProfile hostProf = DeviceProfile::fromJson(payload);
+                const auto myProf = currentProfile("provider", allowGpu ? "auto" : "cpu", limit);
+                c->writeFrame(frameInfo, myProf.toJson());
+
+                stopControlThread();
+                uint64_t myEpoch = 0;
+                {
+                    std::lock_guard<std::mutex> lock(stateMutex);
+                    expireSessionIfNeededLocked();
+                    if (stop || !hasSessionKey) return;
+                    if (crypto_verify32(sessionKey.bytes.data(), keyCopy.bytes.data()) != 0) return;
+                    sessionExpiresAt = {};
+                    myEpoch = ++controlEpoch;
+                    hostConnected = true;
+                    connectedIP = peer.ip();
+                    hostProfile = std::move(hostProf);
+                }
+                launchControl(std::move(c), myEpoch);
+            } else if (mode == modeCompute) {
+                SessionKey keyCopy;
+                {
+                    std::lock_guard<std::mutex> lock(stateMutex);
+                    expireSessionIfNeededLocked();
+                    if (!hasSessionKey) return;
+                    keyCopy = sessionKey;
+                }
+                c->handshakeSession(keyCopy, true);
+                {
+                    std::lock_guard<std::mutex> lock(stateMutex);
+                    expireSessionIfNeededLocked();
+                    if (stop || !hasSessionKey) return;
+                    if (crypto_verify32(sessionKey.bytes.data(), keyCopy.bytes.data()) != 0) return;
+                }
+                launchCompute(std::move(c));
+            }
+        } catch (...) {
+            // Reject invalid or dropped incoming connections.
+        }
+    }
+
     void run() {
         auto nextCheck = Clock::now()+seconds(1);
         while (!stop) {
+            reapHandshakes();
             if (Clock::now() >= nextCheck) {
+                {
+                    std::lock_guard<std::mutex> lock(stateMutex);
+                    expireSessionIfNeededLocked();
+                }
                 try { if (!assigned(host)) stop = true; }
                 catch (...) { stop = true; }
                 if (stop) break;
@@ -493,103 +667,16 @@ struct Server {
                 incoming.sourceIndex = host.interfaceIndex;
                 incoming.checkRoute();
                 auto c = std::make_unique<Channel>(std::move(incoming));
-                uint8_t mode = 0;
-                c->transfer(false, &mode, 1, Clock::now() + seconds(2));
-
-                if (mode == modePairControl) {
-                    PinCode pinCopy;
-                    {
-                        std::lock_guard<std::mutex> lock(stateMutex);
-                        if (Clock::now() < pinCooldownUntil) continue;
-                        pinCopy = pin;
-                    }
-                    try {
-                        c->handshakePin(pinCopy, true);
-                    } catch (const WifiError& e) {
-                        if (e.code != "version" && e.code != "route") {
-                            std::lock_guard<std::mutex> lock(stateMutex);
-                            ++failedPinAttempts;
-                            pinCooldownUntil = Clock::now() + milliseconds(500 * failedPinAttempts);
-                            if (failedPinAttempts >= 5) {
-                                generatePin(pin);
-                                pinRotated = true;
-                                failedPinAttempts = 0;
-                            }
-                        }
-                        continue;
-                    }
-                    SessionKey fresh;
-                    randomBytes(fresh.bytes.data(), fresh.bytes.size());
-                    c->write(fresh.bytes.data(), fresh.bytes.size());
-
-                    uint8_t tag = 0;
-                    std::string payload;
-                    c->readFrame(tag, payload, 5);
-                    if (tag != frameInfo) continue;
-                    DeviceProfile hostProf = DeviceProfile::fromJson(payload);
-                    const auto myProf = currentProfile("provider", allowGpu ? "auto" : "cpu", limit);
-                    c->writeFrame(frameInfo, myProf.toJson());
-
-                    stopControlThread();
-                    stopComputeThread();
-                    uint64_t myEpoch = 0;
-                    {
-                        std::lock_guard<std::mutex> lock(stateMutex);
-                        if (stop) continue;
-                        sessionKey = fresh;
-                        hasSessionKey = true;
-                        myEpoch = ++controlEpoch;
-                        hostConnected = true;
-                        connectedIP = peer.ip();
-                        hostProfile = std::move(hostProf);
-                        failedPinAttempts = 0;
-                        pinCooldownUntil = {};
-                        pinRotated = false;
-                    }
-                    launchControl(std::move(c), myEpoch);
-                } else if (mode == modeControlReconnect) {
-                    SessionKey keyCopy;
-                    {
-                        std::lock_guard<std::mutex> lock(stateMutex);
-                        if (!hasSessionKey) continue;
-                        keyCopy = sessionKey;
-                    }
-                    c->handshakeSession(keyCopy, true);
-                    uint8_t tag = 0;
-                    std::string payload;
-                    c->readFrame(tag, payload, 5);
-                    if (tag != frameInfo) continue;
-                    DeviceProfile hostProf = DeviceProfile::fromJson(payload);
-                    const auto myProf = currentProfile("provider", allowGpu ? "auto" : "cpu", limit);
-                    c->writeFrame(frameInfo, myProf.toJson());
-
-                    stopControlThread();
-                    uint64_t myEpoch = 0;
-                    {
-                        std::lock_guard<std::mutex> lock(stateMutex);
-                        if (stop || !hasSessionKey) continue;
-                        if (crypto_verify32(sessionKey.bytes.data(), keyCopy.bytes.data()) != 0) continue;
-                        myEpoch = ++controlEpoch;
-                        hostConnected = true;
-                        connectedIP = peer.ip();
-                        hostProfile = std::move(hostProf);
-                    }
-                    launchControl(std::move(c), myEpoch);
-                } else if (mode == modeCompute) {
-                    SessionKey keyCopy;
-                    {
-                        std::lock_guard<std::mutex> lock(stateMutex);
-                        if (!hasSessionKey) continue;
-                        keyCopy = sessionKey;
-                    }
-                    c->handshakeSession(keyCopy, true);
-                    {
-                        std::lock_guard<std::mutex> lock(stateMutex);
-                        if (stop || !hasSessionKey) continue;
-                        if (crypto_verify32(sessionKey.bytes.data(), keyCopy.bytes.data()) != 0) continue;
-                    }
-                    launchCompute(std::move(c));
-                }
+                reapHandshakes();
+                std::lock_guard<std::mutex> hlock(handshakeMutex);
+                if (stop || handshakes.size() >= maxHandshakes) continue;
+                auto slot = std::make_unique<HandshakeSlot>();
+                auto* rawSlot = slot.get();
+                slot->thread = std::thread([this, c = std::move(c), peer, rawSlot]() mutable {
+                    handleIncoming(std::move(c), peer);
+                    rawSlot->done.store(true);
+                });
+                handshakes.push_back(std::move(slot));
             } catch (...) {
                 // Reject invalid or dropped incoming connections and keep listening.
             }
@@ -1501,7 +1588,7 @@ struct PeerSession {
 std::string nagiWifiControl(const std::string& command) {
     using namespace wifi;
     static std::mutex control;
-    static std::unique_ptr<Server> server;
+    static std::shared_ptr<Server> server;
     static std::map<std::string, std::unique_ptr<PeerSession>> peers;
     auto peersJson = [&] {
         std::string out = "[";
@@ -1514,9 +1601,7 @@ std::string nagiWifiControl(const std::string& command) {
         out += "]";
         return out;
     };
-    std::lock_guard<std::mutex> lock(control);
     try {
-        if (server && server->stop) server.reset();
         if (command.find('\n') != std::string::npos || command.find('\r') != std::string::npos)
             return "error";
         if (command.compare(0, 8, "profile ") == 0) {
@@ -1537,6 +1622,18 @@ std::string nagiWifiControl(const std::string& command) {
         if (op == "discover") {
             return discoverLanProviders();
         }
+
+        std::shared_ptr<Server> deadServer;
+        std::unique_lock<std::mutex> lock(control);
+        if (server && server->stop) {
+            deadServer = std::move(server);
+        }
+        if (deadServer) {
+            lock.unlock();
+            deadServer.reset();
+            lock.lock();
+        }
+
         if (op == "add") {
             require((in >> arg) && !(in >> extra));
             const auto sep = arg.find('/');
@@ -1546,11 +1643,13 @@ std::string nagiWifiControl(const std::string& command) {
             if (!parsePin(std::string_view(arg).substr(sep + 1), pin)) return "error:pin";
             const std::string label = ep.label();
             if (peers.size() >= maxPeers && !peers.count(label)) return "error:limit";
+            const std::string hostProfJson = currentProfile("host", "host", 0).toJson();
+            lock.unlock();
 
             auto ch = connectWithPin(ep, pin);
             SessionKey sessionKey;
             ch->read(sessionKey.bytes.data(), sessionKey.bytes.size(), 5);
-            ch->writeFrame(frameInfo, currentProfile("host", "host", 0).toJson());
+            ch->writeFrame(frameInfo, hostProfJson);
             uint8_t tag = 0;
             std::string payload;
             ch->readFrame(tag, payload, 5);
@@ -1558,28 +1657,45 @@ std::string nagiWifiControl(const std::string& command) {
             DeviceProfile prof = DeviceProfile::fromJson(payload);
 
             auto session = std::make_unique<PeerSession>(ep, sessionKey, std::move(prof), std::move(ch));
+
+            std::unique_ptr<PeerSession> replaced;
+            std::string out;
+            lock.lock();
             auto it = peers.find(label);
             if (it != peers.end()) {
-                it->second->stop(false);
+                replaced = std::move(it->second);
                 it->second = std::move(session);
+            } else if (peers.size() >= maxPeers) {
+                lock.unlock();
+                session->stop(false);
+                return "error:limit";
             } else {
                 peers.emplace(label, std::move(session));
             }
-            return peersJson();
+            out = peersJson();
+            lock.unlock();
+            if (replaced) replaced->stop(false);
+            return out;
         }
         if (op == "remove") {
             require((in >> arg) && !(in >> extra));
             const std::string label = Endpoint::parse(arg).label();
+            std::unique_ptr<PeerSession> removed;
             auto it = peers.find(label);
             if (it != peers.end()) {
-                it->second->stop(true);
+                removed = std::move(it->second);
                 peers.erase(it);
             }
-            return peersJson();
+            std::string out = peersJson();
+            lock.unlock();
+            if (removed) removed->stop(true);
+            return out;
         }
         if (op == "clear") {
-            for (auto& kv : peers) kv.second->stop(true);
+            auto old = std::move(peers);
             peers.clear();
+            lock.unlock();
+            for (auto& kv : old) kv.second->stop(true);
             return "[]";
         }
         if (op == "peers") {
@@ -1607,22 +1723,27 @@ std::string nagiWifiControl(const std::string& command) {
                 std::string allowed, rest;
                 if (in >> allowed) {
                     require(!(in >> rest));
-                    only = Endpoint::parse((host.tail ? "ts:" : "") + allowed);
+                    const bool hasTs = allowed.rfind("ts:", 0) == 0;
+                    only = Endpoint::parse((host.tail && !hasTs ? "ts:" : "") + allowed);
                 }
             }
-            server = std::make_unique<Server>(host, limit, extra != "cpu", only);
+            server = std::make_shared<Server>(host, limit, extra != "cpu", only);
             return server->statusJson();
         }
         if (op == "stop") {
-            server.reset();
+            auto old = std::move(server);
+            lock.unlock();
+            old.reset();
             return "off";
         }
         if (op == "code") return server ? server->code() : "error";
         if (op == "regen") return server ? server->regenPin() : "error";
         if (op == "kick") {
-            if (!server) return "error";
-            server->kick();
-            return server->statusJson();
+            auto srv = server;
+            if (!srv) return "error";
+            lock.unlock();
+            srv->kick();
+            return srv->statusJson();
         }
         if (op == "status") return server ? server->statusJson() : "off";
         return "error";

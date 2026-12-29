@@ -201,10 +201,10 @@ async function updateLora(id, weight) {
   }
 }
 async function pickLora() {
-  const item = await call('pick');
-  if (item.cancelled || mode !== 'lora') return;
+  const item = await runLocked(() => call('pick'));
+  if (!item || item.cancelled || mode !== 'lora') return;
   const ext = loraType === 'image' ? '.safetensors' : '.gguf';
-  const issue = fileIssue(item,loraType);
+  const issue = fileIssue(item, loraType);
   if (issue) {
     toast(issue);
     return;

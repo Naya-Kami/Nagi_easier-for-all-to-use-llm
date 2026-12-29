@@ -31,11 +31,11 @@ static bool parseInt(const string& s, int& out) {
 }
 
 int main(int argc, char** argv) {
+    nagiBinaryStdio();
     if (argc == 2 && !std::strcmp(argv[1], "--devices")) return nagiListGpus();
     if (argc == 2 && !std::strcmp(argv[1], "--probe")) {
         return nagiProbeGpu();
     }
-    nagiBinaryStdio();
     vector<NagiJobField> fields;
     if (!readJobFields(cin, fields)) return 1;
 

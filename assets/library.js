@@ -147,8 +147,10 @@ function listPrompts() {
   $('libraryList').scrollTop = 0;
 }
 function editPrompt(id) {
-  editIndex = id === '' ? null : Number(id);
-  const existing = editIndex === null ? null : library.items[editIndex];
+  const parsed = id === '' ? null : Number(id);
+  const items = (library && library.items) || [];
+  editIndex = parsed !== null && Number.isInteger(parsed) && parsed >= 0 && parsed < items.length ? parsed : null;
+  const existing = editIndex === null ? null : items[editIndex];
   const kind = existing ? existing.type : active().type;
   sheet(
     'editPrompt',
@@ -183,7 +185,7 @@ function leavePromptEditor(exit) {
     stopDeletePrompt();
     return;
   }
-  const existing = editIndex === null ? null : library.items[editIndex];
+  const existing = editIndex === null || !library ? null : library.items[editIndex];
   if (
     $('promptTitle').value !== (existing ? existing.title : '') ||
     $('promptText').value !== (existing ? existing.text : input.value) ||
@@ -255,7 +257,10 @@ async function updatePrompt(act) {
 }
 function usePrompt(index) {
   const text =
-    libraryTab === 'saved' ? library.items[index].text : promptExamples[active().type][index][1];
+    libraryTab === 'saved'
+      ? library && library.items && library.items[index] && library.items[index].text
+      : promptExamples[active().type] && promptExamples[active().type][index] && promptExamples[active().type][index][1];
+  if (!text) return;
   close();
   offerText(text);
 }

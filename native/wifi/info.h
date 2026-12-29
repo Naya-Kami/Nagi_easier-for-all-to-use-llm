@@ -191,8 +191,32 @@ inline std::string jsonString(std::string_view json, const char* key, size_t max
             }
         } else {
             const uint8_t b = uint8_t(json[i]);
-            if (b >= 0x20 && b != 0x7f) out += char(b);
-            ++i;
+            if (b < 0x80) {
+                if (b >= 0x20 && b != 0x7f) out += char(b);
+                ++i;
+            } else {
+                size_t seq = (b & 0xe0u) == 0xc0u ? 2
+                           : (b & 0xf0u) == 0xe0u ? 3
+                           : (b & 0xf8u) == 0xf0u ? 4 : 1;
+                if (seq == 1 || i + seq > json.size()) {
+                    ++i;
+                    continue;
+                }
+                bool valid = true;
+                for (size_t k = 1; k < seq; ++k) {
+                    if ((uint8_t(json[i + k]) & 0xc0u) != 0x80u) {
+                        valid = false;
+                        break;
+                    }
+                }
+                if (!valid) {
+                    ++i;
+                    continue;
+                }
+                if (out.size() + seq > maxBytes) break;
+                out.append(json.data() + i, seq);
+                i += seq;
+            }
         }
     }
     return out;
@@ -360,11 +384,13 @@ inline std::string discoverLanProviders() {
 #ifdef _WIN32
         WSAPOLLFD pfd = {fd, POLLRDNORM, 0};
         int ready = WSAPoll(&pfd, 1, std::max(1, ms));
+        if (ready <= 0) break;
 #else
         pollfd pfd = {fd, POLLIN, 0};
         int ready = poll(&pfd, 1, std::max(1, ms));
-#endif
+        if (ready < 0 && errno == EINTR) continue;
         if (ready <= 0) break;
+#endif
         sockaddr_storage from{};
         socklen_t fromLen = sizeof(from);
         int n = recvfrom(fd, buf, sizeof(buf) - 1, 0, reinterpret_cast<sockaddr*>(&from), &fromLen);

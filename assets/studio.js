@@ -858,10 +858,12 @@ function viewPhoto(id, focusAct) {
     esc(image.text.slice(0, 120)) + '"></button></div>' +
     '<div class="viewerTools">' + button('zoomPhoto','zoom','拡大') + photoNavigation(id) +
     button('export','save','PNGで保存',id) + '</div>', false, 'cancel');
-  panel.querySelector('[data-act="' + (focusAct || 'zoomPhoto') + '"]').focus({preventScroll:true});
+  const focusEl = panel.querySelector('[data-act="' + (focusAct || 'zoomPhoto') + '"]');
+  if (focusEl) focusEl.focus({ preventScroll: true });
 }
 function zoomPhoto() {
   const stage = $('photoStage');
+  if (!stage) return;
   const zoom = stage.classList.toggle('zoomed');
   const label = zoom ? '全体を表示' : '拡大';
   panel.querySelectorAll('[data-act="zoomPhoto"]').forEach(el => {
@@ -875,7 +877,7 @@ function zoomPhoto() {
   if (zoom) stage.focus({preventScroll:true});
 }
 function previewImage(id, focusAct) {
-  const entry = state.chat.entries.find((e) => e.id === id);
+  const entry = state.chat && state.chat.entries && state.chat.entries.find((e) => e.id === id);
   if (!entry || !entry.file) return;
   const o = entry.imageSettings;
   let details = '';
@@ -925,7 +927,8 @@ function previewImage(id, focusAct) {
       '</div><p tabindex="0">' + esc(entry.text) + '</p></div>' + details +
       '</div></div>',
   );
-  if (focusAct) panel.querySelector('[data-act="' + focusAct + '"]').focus({preventScroll:true});
+  const focusBtn = focusAct && panel.querySelector('[data-act="' + focusAct + '"]');
+  if (focusBtn) focusBtn.focus({ preventScroll: true });
 }
 
 async function studioAction(act, id) {
@@ -977,7 +980,6 @@ async function studioAction(act, id) {
       let v;
       try {
         v = await call('settings', {
-          budget: +$('budget').value,
           modelId: model.id,
           clearModelSettings: true,
         });
@@ -1184,8 +1186,13 @@ function storageItem(m) {
     '<span>削除</span></button></div>'
   );
 }
+let storageBackToModels = false;
 async function showStorage() {
   if (busy || locked) return;
+  if (mode === 'models') storageBackToModels = true;
+  else if (!['storage', 'renameModel', 'forget', 'lora', 'loraImport', 'forgetLora', 'four'].includes(mode)) {
+    storageBackToModels = false;
+  }
   locked = true;
   try {
     storageInfo = await call('storage');
@@ -1255,7 +1262,7 @@ async function showStorage() {
     ${Native.version ? '<p class="versionFoot">Nagi v' + versionLabel() + '</p>' : ''}
     </div>`,
     false,
-    mode === 'models' ? 'registered' : '',
+    storageBackToModels ? 'registered' : '',
   );
 }
 function confirmForget(id) {

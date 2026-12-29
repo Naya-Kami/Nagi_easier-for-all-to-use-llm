@@ -207,15 +207,17 @@ function format(text) {
     let m;
     if (!line.trim()) {
       endGroup();
-    } else if ((m = line.match(/^ {0,3}(\x60{3}|~{3})(.*)$/))) {
+    } else if ((m = line.match(/^ {0,3}(\x60{3,}|~{3,})(.*)$/))) {
       endGroup();
       const fence = m[1];
+      const fenceChar = fence[0];
       const info = m[2].trim();
       const block = [];
-      if (info.endsWith(fence)) {
+      const closeRe = new RegExp('^ {0,3}' + fenceChar + '{' + fence.length + ',}\\s*$');
+      if (info.endsWith(fence) && info.length > fence.length) {
         block.push(m[2].slice(0, m[2].lastIndexOf(fence)));
       } else {
-        while (++i < lines.length && lines[i].trim() !== fence) block.push(lines[i]);
+        while (++i < lines.length && !closeRe.test(lines[i])) block.push(lines[i]);
       }
       const language = /^[a-z0-9_+#.-]{1,30}$/i.test(info) ? info : 'コード';
       out +=
@@ -274,7 +276,9 @@ let matches = [],
   hit = -1,
   highlighted = [];
 function unmark() {
-  for (const { original, span } of highlighted) span.replaceWith(original);
+  for (const { original, span } of highlighted) {
+    if (span && span.isConnected) span.replaceWith(original);
+  }
   highlighted = [];
 }
 function showHit(step) {
@@ -292,6 +296,7 @@ function showHit(step) {
   hit = (hit + step + count) % count;
   const { nodes, start, end } = matches[hit];
   for (const { original, offset } of nodes) {
+    if (!original || !original.isConnected) continue;
     const text = original.data;
     if (offset >= end) break;
     if (offset + text.length <= start) continue;
@@ -304,7 +309,7 @@ function showHit(step) {
     original.replaceWith(span);
     highlighted.push({ original, span });
   }
-  if (highlighted.length)
+  if (highlighted.length && highlighted[0].span.firstElementChild)
     highlighted[0].span.firstElementChild.scrollIntoView({ block: 'center', inline: 'nearest' });
   updateLatest();
 }

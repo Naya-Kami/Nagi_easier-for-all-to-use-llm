@@ -246,21 +246,6 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
             }
         }
         "settings" => {
-            if !matches!(a["budget"].as_u64(), Some(256 | 512 | 1024)) {
-                return Err("設定値をご確認ください。");
-            }
-            if let Some(mode) = a.get("compute") {
-                if compute_mode(a).is_none() {
-                    return Err("処理デバイスを選んでください。");
-                }
-                st["compute"] = mode.clone();
-            }
-            if let Some(value) = a.get("highPerformance") {
-                if !value.is_boolean() {
-                    return Err("設定値をご確認ください。");
-                }
-                st["highPerformance"] = value.clone();
-            }
             let target_model = s(a, "modelId");
             if a["clearModelSettings"] == true {
                 if target_model.is_empty() {
@@ -273,8 +258,22 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
                 if let Some(obj) = st["models"][idx].as_object_mut() {
                     obj.remove("imageSettings");
                 }
-                st["budget"] = a["budget"].clone();
             } else {
+                if !matches!(a["budget"].as_u64(), Some(256 | 512 | 1024)) {
+                    return Err("設定値をご確認ください。");
+                }
+                if let Some(mode) = a.get("compute") {
+                    if compute_mode(a).is_none() {
+                        return Err("処理デバイスを選んでください。");
+                    }
+                    st["compute"] = mode.clone();
+                }
+                if let Some(value) = a.get("highPerformance") {
+                    if !value.is_boolean() {
+                        return Err("設定値をご確認ください。");
+                    }
+                    st["highPerformance"] = value.clone();
+                }
                 let options = if a.get("imageSettings").is_some() {
                     picture::checked(&a["imageSettings"])?
                 } else if matches!(a["resolution"].as_u64(), Some(256 | 384 | 512)) {

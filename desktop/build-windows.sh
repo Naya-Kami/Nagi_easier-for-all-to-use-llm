@@ -87,7 +87,7 @@ for engine in llama sd; do
 done
 
 # Ensure static libgcc / pthread linkage in Rust PE binary alongside nagi.res.o.
-CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
+CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc-posix \
   NAGI_WIN_RES_OBJ="$BUILD_DIR/nagi.res.o" \
   RUSTFLAGS="-C link-arg=-static -C link-arg=-static-libgcc" \
   cargo build --release --locked --target x86_64-pc-windows-gnu --manifest-path "$ROOT/desktop/Cargo.toml" --target-dir "$ROOT/target"

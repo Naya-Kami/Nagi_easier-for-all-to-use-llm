@@ -207,8 +207,9 @@ public final class Main extends Activity {
     }
 
     private void handleBack() {
+        if (isDestroyed() || isFinishing() || web == null) return;
         web.evaluateJavascript("window.back ? window.back() : false", value -> {
-            if (!"true".equals(value))
+            if (!isDestroyed() && !isFinishing() && !"true".equals(value))
                 moveTaskToBack(true);
         });
     }
@@ -221,8 +222,16 @@ public final class Main extends Activity {
             Wifi.close(getApplicationContext());
         }
         BackgroundState.detach(this);
-        web.removeJavascriptInterface("Native");
-        web.destroy();
+        if (web != null) {
+            web.stopLoading();
+            web.removeJavascriptInterface("Native");
+            android.view.ViewParent parent = web.getParent();
+            if (parent instanceof android.view.ViewGroup) {
+                ((android.view.ViewGroup) parent).removeView(web);
+            }
+            web.destroy();
+            web = null;
+        }
         super.onDestroy();
     }
 
@@ -322,7 +331,13 @@ public final class Main extends Activity {
                 return;
             }
             if ("hardware".equals(op)) {
-                new Thread(() -> respond(n, HardwareInfo.models(this)), "NagiHardware").start();
+                final Context appCtx = getApplicationContext();
+                final java.lang.ref.WeakReference<Main> selfRef = new java.lang.ref.WeakReference<>(this);
+                new Thread(() -> {
+                    String models = HardwareInfo.models(appCtx);
+                    Main target = selfRef.get();
+                    if (target != null) target.respond(n, models);
+                }, "NagiHardware").start();
                 return;
             }
             if ("memory".equals(op)) {

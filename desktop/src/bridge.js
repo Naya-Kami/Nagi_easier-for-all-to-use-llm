@@ -21,42 +21,40 @@ window.Native = {
       obj = JSON.parse(raw);
       op = obj && obj.op ? obj.op : '';
     } catch (_) {}
+    const postPerform = () =>
+      fetch('/api/perform', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ n, raw }),
+      })
+        .then((r) =>
+          r.text().then((body) => {
+            if (!r.ok) {
+              try {
+                const parsed = JSON.parse(body);
+                if (parsed && parsed.failure) return body;
+              } catch (_) {}
+              return JSON.stringify({ failure: 'リクエストを処理できませんでした（HTTP ' + r.status + '）。' });
+            }
+            return body;
+          }),
+        )
+        .then((body) => window.receive(n, body))
+        .catch(() =>
+          window.receive(
+            n,
+            JSON.stringify({ failure: 'アプリとの通信が切れました。再起動してください。' }),
+          ),
+        );
     if (op === 'copy' && obj && typeof obj.text === 'string' && navigator.clipboard) {
       navigator.clipboard
         .writeText(obj.text)
         .then(() => window.receive(n, '{}'))
-        .catch(() => {
-          fetch('/api/perform', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ n, raw }),
-          })
-            .then((r) => r.text())
-            .then((body) => window.receive(n, body))
-            .catch(() =>
-              window.receive(
-                n,
-                JSON.stringify({ failure: 'アプリとの通信が切れました。再起動してください。' }),
-              ),
-            );
-        });
+        .catch(postPerform);
       return;
     }
-    fetch('/api/perform', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ n, raw }),
-    })
-      .then((r) => r.text())
-      .then((body) => window.receive(n, body))
-      .catch(() =>
-        window.receive(
-          n,
-          JSON.stringify({ failure: 'アプリとの通信が切れました。再起動してください。' }),
-        ),
-      );
+    postPerform();
   },
 };
 
@@ -66,6 +64,7 @@ window.Native = {
   es.addEventListener('open', () => {
     if (openedOnce) {
       if (window.syncBackground) window.syncBackground();
+      if (window.syncWifiBackground) window.syncWifiBackground();
     } else {
       openedOnce = true;
     }

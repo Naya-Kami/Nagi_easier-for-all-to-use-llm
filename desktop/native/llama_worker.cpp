@@ -2,16 +2,17 @@
 #include "chat.h"
 #include "wifi/control.h"
 #include "protocol.h"
+#include <charconv>
 #include <cmath>
 
 using namespace std;
 
 int main(int argc, char** argv) {
+    nagiBinaryStdio();
     if (argc == 2 && !std::strcmp(argv[1], "--devices")) return nagiListGpus();
     if (argc == 2 && !std::strcmp(argv[1], "--probe")) {
         return nagiProbeGpu();
     }
-    nagiBinaryStdio();
     if (argc == 2 && !std::strcmp(argv[1], "--wifi")) {
         string line;
         while (getline(cin, line)) cout << nagiWifiControl(line) << endl;
@@ -29,7 +30,14 @@ int main(int argc, char** argv) {
     bool havePendingLora = false;
     for (const auto& f : fields) {
         if (f.key == "model") modelPath = f.value;
-        else if (f.key == "budget") budget = max(64, min(2048, atoi(f.value.c_str())));
+        else if (f.key == "budget") {
+            int parsed = 512;
+            const char* begin = f.value.data();
+            const char* end = begin + f.value.size();
+            auto res = std::from_chars(begin, end, parsed);
+            if (res.ec == std::errc{} && res.ptr == end)
+                budget = max(64, min(2048, parsed));
+        }
         else if (f.key == "turn") turns.push_back(f.value);
         else if (f.key == "lora_path") {
             if (havePendingLora) return 5;

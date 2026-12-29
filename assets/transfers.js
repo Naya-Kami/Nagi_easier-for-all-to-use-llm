@@ -110,12 +110,18 @@ function startTransfer(download, title, resumed) {
       el.dataset.transferLock = '1';
       el.disabled = true;
     });
-    $('install').hidden = true;
-    $('install').insertAdjacentHTML('beforebegin', transferPanel(false));
-    panel.querySelector('[data-act="stopTransfer"]').scrollIntoView({block:'nearest'});
+    const installBtn = $('install');
+    if (installBtn) {
+      installBtn.hidden = true;
+      installBtn.insertAdjacentHTML('beforebegin', transferPanel(false));
+    }
+    const stopBtn = panel.querySelector('[data-act="stopTransfer"]');
+    if (stopBtn) stopBtn.scrollIntoView({ block: 'nearest' });
   }
-  panel.querySelector('.panelHead [data-act="close"]').setAttribute('aria-label',
-    download ? '取得を一時停止' : 'コピーを中止');
+  const closeBtn = panel.querySelector('.panelHead [data-act="close"]');
+  if (closeBtn) {
+    closeBtn.setAttribute('aria-label', download ? '取得を一時停止' : 'コピーを中止');
+  }
 }
 function resumeTransfer(info) {
   if (!info || transferInProgress) return;
@@ -146,33 +152,39 @@ window.transferFinished = (raw) => {
 function stopTransfer() {
   if (!transferInProgress || transferCancelled) return;
   transferCancelled = true;
-  $('transferStage').textContent = transferInProgress === 'download' ? '一時停止しています…' : '中止しています…';
-  panel.querySelector('[data-act="stopTransfer"]').disabled = true;
+  if ($('transferStage')) {
+    $('transferStage').textContent = transferInProgress === 'download' ? '一時停止しています…' : '中止しています…';
+  }
+  const stopBtn = panel.querySelector('[data-act="stopTransfer"]');
+  if (stopBtn) stopBtn.disabled = true;
   Native.cancelTransfer();
 }
 function endTransfer() {
   if (transferInProgress === 'copy' && $('transferStatus') && $('install')) {
     $('transferStatus').remove();
-    panel.querySelector('[data-act="stopTransfer"]').remove();
+    const stopBtn = panel.querySelector('[data-act="stopTransfer"]');
+    if (stopBtn) stopBtn.remove();
     $('install').hidden = false;
     panel.querySelectorAll('[data-transfer-lock]').forEach((el) => {
       delete el.dataset.transferLock;
       el.disabled = false;
     });
-    panel.querySelector('.panelHead [data-act="close"]').setAttribute('aria-label', '閉じる');
   }
+  const closeBtn = panel.querySelector('.panelHead [data-act="close"]');
+  if (closeBtn) closeBtn.setAttribute('aria-label', '閉じる');
   locked = false;
   transferInProgress = '';
 }
 window.transferProgress = (done, total, verifying) => {
   if (transferCancelled || !transferInProgress || !$('transferBar')) return;
-  const complete = total > 0 && done === total;
+  const complete = total > 0 && done >= total;
   const label = transferInProgress === 'download' ? 'ダウンロード中' : 'コピー中';
   $('transferStage').textContent = complete && verifying ? '登録中…' :
     verifying ? 'ファイルを検証中' : complete ? '形式を確認中…' : label;
   if (total > 0) {
-    $('transferBar').value = done / total;
-    $('transferPercent').textContent = Math.floor(100 * done / total) + '%';
+    const ratio = Math.max(0, Math.min(1, done / total));
+    $('transferBar').value = ratio;
+    $('transferPercent').textContent = Math.floor(100 * ratio) + '%';
   }
   $('transferBytes').textContent = modelSpace(done) + (total > 0 ? ' / ' + modelSpace(total) : '');
 };

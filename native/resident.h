@@ -49,16 +49,17 @@ static void unpin(void* data) {
 static void pin(void* data, size_t bytes) {
     if (!data || bytes < MiB) return;
     // Avoid locking adjacent allocations sharing the first or last page.
+    static const size_t page = []() -> size_t {
 #ifdef _WIN32
-    SYSTEM_INFO info;
-    GetSystemInfo(&info);
-    if (!info.dwPageSize) return;
-    const size_t page = info.dwPageSize;
+        SYSTEM_INFO info;
+        GetSystemInfo(&info);
+        return info.dwPageSize ? size_t(info.dwPageSize) : 0;
 #else
-    const long pageSize = sysconf(_SC_PAGESIZE);
-    if (pageSize <= 0) return;
-    const size_t page = size_t(pageSize);
+        const long pageSize = sysconf(_SC_PAGESIZE);
+        return pageSize > 0 ? size_t(pageSize) : 0;
 #endif
+    }();
+    if (!page) return;
     const size_t skip = (page - uintptr_t(data)%page)%page;
     if (bytes <= skip) return;
     std::lock_guard<std::mutex> lock(guard);

@@ -38,7 +38,7 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 cp "$ROOT/target/release/nagi" "$APP_BUNDLE/Contents/MacOS/nagi"
 cp "$BUILD_DIR/llama/nagi-llama" "$APP_BUNDLE/Contents/MacOS/nagi-llama"
 cp "$BUILD_DIR/sd/nagi-sd" "$APP_BUNDLE/Contents/MacOS/nagi-sd"
-strip -x "$APP_BUNDLE/Contents/MacOS/nagi" "$APP_BUNDLE/Contents/MacOS/nagi-llama" "$APP_BUNDLE/Contents/MacOS/nagi-sd" || true
+strip -x "$APP_BUNDLE/Contents/MacOS/nagi" "$APP_BUNDLE/Contents/MacOS/nagi-llama" "$APP_BUNDLE/Contents/MacOS/nagi-sd"
 chmod 755 "$APP_BUNDLE/Contents/MacOS/nagi" "$APP_BUNDLE/Contents/MacOS/nagi-llama" "$APP_BUNDLE/Contents/MacOS/nagi-sd"
 
 cp "$ROOT/desktop/icon.svg" "$APP_BUNDLE/Contents/Resources/icon.svg"

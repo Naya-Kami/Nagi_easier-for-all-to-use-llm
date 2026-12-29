@@ -309,8 +309,9 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearTimeout(wifiBgTimer);
   else if (!$('wifiPanel')) syncWifiState();
 });
+let triggerWifiPanelRefresh = null;
 window.syncWifiBackground = () => {
-  if ($('wifiPanel')) window.dispatchEvent(new Event('online'));
+  if ($('wifiPanel') && triggerWifiPanelRefresh) triggerWifiPanelRefresh();
   else syncWifiState();
 };
 
@@ -1042,10 +1043,12 @@ function showWifi() {
     else refresh();
   }
   document.addEventListener('visibilitychange', visibility);
+  triggerWifiPanelRefresh = refresh;
   window.addEventListener('online', refresh);
   window.addEventListener('offline', refresh);
   stopWifiRefresh = () => {
     clearTimeout(timer);
+    triggerWifiPanelRefresh = null;
     document.removeEventListener('visibilitychange', visibility);
     window.removeEventListener('online', refresh);
     window.removeEventListener('offline', refresh);
@@ -1063,20 +1066,26 @@ function showWifi() {
       const target = btn.dataset.wifiRole;
       if (target === wifiRole) return;
       run(async () => {
-        if (wifiProviderStatus && target !== 'provider') {
-          renderProviderStatus(await panelRequest('stop'));
-        }
-        if (wifiPeerList.length > 0 && target !== 'host') {
-          renderPeers(await panelRequest('clear'));
-        }
-        wifiRole = target;
-        updateRoleButtons();
-        if (target === 'provider' && !wifiProviderStatus) {
-          rendered = '';
-          renderInterfaces(await panelRequest('interfaces'));
-        } else if (target === 'host') {
-          renderPeers(await panelRequest('peers'));
-          runDiscover();
+        try {
+          if (wifiProviderStatus && target !== 'provider') {
+            renderProviderStatus(await panelRequest('stop'));
+          }
+          if (wifiPeerList.length > 0 && target !== 'host') {
+            renderPeers(await panelRequest('clear'));
+          }
+          wifiRole = target;
+          updateRoleButtons();
+          if (target === 'provider' && !wifiProviderStatus) {
+            rendered = '';
+            renderInterfaces(await panelRequest('interfaces'));
+          } else if (target === 'host') {
+            renderPeers(await panelRequest('peers'));
+            runDiscover();
+          }
+        } catch (err) {
+          wifiRole = wifiProviderStatus ? 'provider' : wifiPeerList.length > 0 ? 'host' : 'off';
+          updateRoleButtons();
+          throw err;
         }
       });
     };

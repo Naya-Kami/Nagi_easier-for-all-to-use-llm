@@ -110,14 +110,28 @@ function call(op, data) {
     Native.perform(n, JSON.stringify(Object.assign({ op }, data)));
   });
 }
-window.receive = (n, raw) => {
-  const value = JSON.parse(raw),
-    cb = callbacks[n];
-  delete callbacks[n];
-  if (cb) {
-    if (value.failure) cb.reject(new Error(value.failure));
-    else cb.resolve(value);
+async function runLocked(fn) {
+  if (locked) return;
+  locked = true;
+  try {
+    return await fn();
+  } finally {
+    locked = false;
   }
+}
+window.receive = (n, raw) => {
+  const cb = callbacks[n];
+  delete callbacks[n];
+  if (!cb) return;
+  let value;
+  try {
+    value = JSON.parse(raw);
+  } catch (_) {
+    cb.reject(new Error('応答を読み込めませんでした。'));
+    return;
+  }
+  if (value && value.failure) cb.reject(new Error(value.failure));
+  else cb.resolve(value);
 };
 function versionLabel() {
   return esc(Native.version()) + (Native.buildNumber ? '（ビルド' + esc(Native.buildNumber()) + '）' : '');
@@ -357,16 +371,22 @@ window.done = (raw) => {
   const stick = nearBottom() && $('findBar').hidden;
   const id = busy;
   busy = '';
-  const v = JSON.parse(raw);
-  if (v.models) {
+  let v;
+  try {
+    v = JSON.parse(raw || '{}');
+  } catch (_) {
+    v = { failure: '保存できませんでした。' };
+  }
+  if (v && v.models) {
     draw(v, stick);
-    const last = v.chat && v.chat.entries[v.chat.entries.length - 1];
+    const entries = v.chat && v.chat.entries;
+    const last = entries && entries.length ? entries[entries.length - 1] : null;
     $('generationStatus').textContent = !last || last.error ? '生成を完了できませんでした' :
       last.status === 'stopped' ? '生成を停止しました' : '生成が完了しました';
   }
   else {
-    const reason = v.failure || '保存できませんでした。';
-    const item = state.chat && state.chat.entries.find(e => e.id === id);
+    const reason = (v && v.failure) || '保存できませんでした。';
+    const item = state && state.chat && state.chat.entries && state.chat.entries.find(e => e.id === id);
     if (item) {
       const body = $('body-' + id);
       if (body && !body.querySelector('.status') && body.textContent) {
@@ -375,7 +395,7 @@ window.done = (raw) => {
         item.status = 'unsaved';
       } else item.reason = reason;
     }
-    draw(state, stick);
+    if (state) draw(state, stick);
     toast(reason);
   }
   if (typeof syncWifiState === 'function' && (wifiPeerList.length > 0 || wifiProviderStatus)) {
@@ -451,7 +471,10 @@ async function send() {
   submitting = true;
   try {
     const out = await call('send', { text });
-    busy = out.view.chat.entries.slice(-1)[0].id;
+    const entries = out && out.view && out.view.chat && out.view.chat.entries;
+    const lastEntry = entries && entries.length ? entries[entries.length - 1] : null;
+    if (!lastEntry) return;
+    busy = lastEntry.id;
     $('generationStatus').textContent = '生成を開始しました';
     if (input.value === draft) {
       input.value = '';
@@ -837,6 +860,26 @@ function highlightChat() {
     next.setAttribute('aria-current', 'true');
   }
 }
+function highlightMatch(text, rawQuery) {
+  const needle = rawQuery.trim().toLowerCase();
+  if (!needle) return esc(text);
+  let lower = '';
+  const map = [];
+  for (let i = 0; i < text.length; ) {
+    const cp = text.codePointAt(i);
+    const ch = String.fromCodePoint(cp);
+    const next = i + ch.length;
+    const lc = ch.toLowerCase();
+    for (let k = 0; k < lc.length; k++) map.push({ start: i, end: next });
+    lower += lc;
+    i = next;
+  }
+  const found = lower.indexOf(needle);
+  if (found === -1) return esc(text);
+  const start = map[found].start;
+  const end = map[found + needle.length - 1].end;
+  return esc(text.slice(0, start)) + '<mark>' + esc(text.slice(start, end)) + '</mark>' + esc(text.slice(end));
+}
 function drawList(start = 0) {
   const list = $('historyList');
   if (!list) return;
@@ -864,9 +907,7 @@ function drawList(start = 0) {
       group = label;
       const active = selected === r.id;
       const name = esc(r.name);
-      const found = query.trim() ? r.name.toLowerCase().indexOf(query.trim().toLowerCase()) : -1;
-      const display = found === -1 ? name : esc(r.name.slice(0,found)) + '<mark>' +
-        esc(r.name.slice(found,found+query.trim().length)) + '</mark>' + esc(r.name.slice(found+query.trim().length));
+      const display = highlightMatch(r.name, query);
       return (
         heading +
         '<div class="row ' + (active ? 'active' : '') +
@@ -1374,15 +1415,19 @@ async function switchChat(id) {
     if (Native.desktop) input.focus({ preventScroll: true });
     return;
   }
-  if (inMenu() && id === current() && state.models.some(m => m.id === state.active) &&
-      state.models.some(m => m.id === state.chat.entries[state.chat.entries.length - 1].modelId)) {
+  const curEntries = state && state.chat && state.chat.entries;
+  const curLast = curEntries && curEntries.length ? curEntries[curEntries.length - 1] : null;
+  if (inMenu() && id === current() && curLast && state.models.some(m => m.id === state.active) &&
+      state.models.some(m => m.id === curLast.modelId)) {
     enterChat(state, true);
     return;
   }
-  const v = await call('open', { id });
+  const v = await runLocked(() => call('open', { id }));
+  if (!v) return;
   enterChat(v, true);
-  const last = v.chat.entries[v.chat.entries.length - 1];
-  if (last.modelId !== v.active) {
+  const nextEntries = v && v.chat && v.chat.entries;
+  const last = nextEntries && nextEntries.length ? nextEntries[nextEntries.length - 1] : null;
+  if (last && last.modelId !== v.active) {
     toast(v.active ? '以前のモデルが未登録のため、' + active().name + 'を選択しました' : '続けるにはモデルを選択してください');
   }
 }
@@ -1470,8 +1515,8 @@ async function action(act, id, el) {
     }
     case 'begin':
     case 'select': {
-      const value = await call('select', { id, newChat: inMenu() });
-      useModel(value);
+      const value = await runLocked(() => call('select', { id, newChat: inMenu() }));
+      if (value) useModel(value);
       break;
     }
     case 'send':
@@ -1521,13 +1566,13 @@ async function action(act, id, el) {
       return discardComponentCache(id);
     case 'pick': {
       if (type === 'image') return pickImage(id);
-      const item = await call('pick');
-      if (item.cancelled || mode !== 'register') return;
-      const issue = fileIssue(item,type);
+      const item = await runLocked(() => call('pick'));
+      if (!item || item.cancelled || mode !== 'register') return;
+      const issue = fileIssue(item, type);
       chosen = issue ? null : item.file;
       $('filename').textContent = issue || item.file + (item.size > 0 ? ' · ' + modelSpace(item.size) : '');
       $('filename').classList.toggle('transferError', !!issue);
-      $('name').value = issue ? '' : Array.from(item.file.replace(/\.[^.]+$/, '')).slice(0,60).join('');
+      $('name').value = issue ? '' : Array.from(item.file.replace(/\.[^.]+$/, '')).slice(0, 60).join('');
       $('install').disabled = !!issue;
       break;
     }
@@ -1562,7 +1607,8 @@ async function action(act, id, el) {
       const rename = mode === 'rename';
       const old = current(),
         name = rename ? $('name').value.trim() : '';
-      const v = await call(mode, { id, name });
+      const v = await runLocked(() => call(mode, { id, name }));
+      if (!v) break;
       if (!rename) {
         drafts.delete(id);
         if (old === id) {
@@ -1583,13 +1629,19 @@ async function action(act, id, el) {
       break;
     }
     case 'copyPrompt':
-    case 'copy':
-      await call('copy', { text: state.chat.entries.find((e) => e.id === id)[act === 'copy' ? 'reply' : 'text'] });
+    case 'copy': {
+      const entry = state.chat && state.chat.entries && state.chat.entries.find((e) => e.id === id);
+      if (!entry) break;
+      await call('copy', { text: entry[act === 'copy' ? 'reply' : 'text'] || '' });
       toast('コピーしました');
       break;
-    case 'reuse':
-      offerText(state.chat.entries.find((e) => e.id === id).text);
+    }
+    case 'reuse': {
+      const entry = state.chat && state.chat.entries && state.chat.entries.find((e) => e.id === id);
+      if (!entry) break;
+      offerText(entry.text);
       break;
+    }
     case 'appendText':
     case 'replaceText': {
       const text = (act === 'appendText' ? input.value + '\n' : '') + pendingText;
@@ -1597,11 +1649,16 @@ async function action(act, id, el) {
       fill(text);
       break;
     }
-    case 'export':
-      if (!(await call('export', { id })).cancelled) toast('画像を保存しました');
+    case 'export': {
+      const res = await runLocked(() => call('export', { id }));
+      if (res && !res.cancelled) toast('画像を保存しました');
       break;
+    }
     case 'example': {
-      let text = (isImage() ? artSuggestions : suggestions)[+id][2];
+      const list = isImage() ? artSuggestions : suggestions;
+      const ex = list[+id];
+      if (!ex) break;
+      let text = ex[2];
       if (!active().id && id !== '3') {
         registration('chat');
         return;
@@ -1612,7 +1669,8 @@ async function action(act, id, el) {
           registration('image');
           return;
         }
-        useModel(await call('select', { id: image.id }));
+        const selected = await runLocked(() => call('select', { id: image.id }));
+        if (selected) useModel(selected);
       }
       offerText(text);
       break;
@@ -1661,7 +1719,16 @@ window.syncBackground = async () => {
       close();
       const v = await call('menu');
       draw(v, false);
-      toast('処理が完了しました');
+      const last = st && st.lastTransfer;
+      if (last && last.outcome === 'ok') {
+        toast(last.message || '処理が完了しました');
+      } else if (last && last.outcome === 'cancelled') {
+        toast(last.message || '処理を中止しました');
+      } else if (last && last.outcome === 'failure') {
+        toast(last.message || '処理を完了できませんでした。');
+      } else {
+        toast('処理が終了しました');
+      }
     }
   } catch (_) {
   } finally {

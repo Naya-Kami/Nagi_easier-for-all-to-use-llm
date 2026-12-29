@@ -808,3 +808,44 @@ fn saved_prompts_are_private_to_the_library_and_revision_checked() {
     assert!(execute(&a.0, json!({"op":"prompts"})).is_err());
     assert!(a.run(json!({"op":"menu"}))["models"].is_array());
 }
+
+#[test]
+fn clear_model_settings_does_not_overwrite_budget_or_compute() {
+    let a = app();
+    a.run(json!({"op":"register","type":"image","name":"Img","id":id(70),"size":1024}));
+    a.run(json!({
+        "op": "settings",
+        "budget": 1024,
+        "compute": "cpu",
+        "highPerformance": true,
+        "resolution": 512,
+        "modelId": id(70)
+    }));
+    // Clearing per-model settings without sending budget must keep budget=1024 and compute="cpu".
+    let cleared = a.run(json!({
+        "op": "settings",
+        "modelId": id(70),
+        "clearModelSettings": true
+    }));
+    assert_eq!(cleared["budget"], 1024);
+    assert_eq!(cleared["compute"], "cpu");
+    assert_eq!(cleared["highPerformance"], true);
+    let m = cleared["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == id(70))
+        .unwrap();
+    assert!(m.get("imageSettings").is_none());
+}
+
+#[test]
+fn lora_duplicate_name_check_is_unicode_case_insensitive() {
+    let a = app();
+    a.run(json!({"op":"registerLora","id":id(71),"type":"chat","name":"Éclair","size":1024}));
+    assert!(execute(
+        &a.0,
+        json!({"op":"registerLora","id":id(72),"type":"chat","name":"éclair","size":1024})
+    )
+    .is_err());
+}

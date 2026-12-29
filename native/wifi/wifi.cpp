@@ -544,7 +544,7 @@ struct Server {
                 try {
                     c->handshakePin(pinCopy, true);
                 } catch (const WifiError& e) {
-                    if (e.code != "version" && e.code != "route") {
+                    if (e.code != "version" && e.code != "route" && e.code != "pre_pin_net") {
                         std::lock_guard<std::mutex> lock(stateMutex);
                         ++failedPinAttempts;
                         pinCooldownUntil = Clock::now() + milliseconds(500 * failedPinAttempts);

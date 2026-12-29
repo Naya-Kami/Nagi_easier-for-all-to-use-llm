@@ -464,23 +464,30 @@ public final class Inference extends Service {
                 < 410000000L)
                 throw new IOException();
             File tmp = new File(getFilesDir(), "qwen.tmp");
-            try (InputStream input = getAssets().open("qwen.gguf");
-                 FileOutputStream out = new FileOutputStream(tmp)) {
-                byte[] b = new byte[262144];
-                int read;
-                long written = 0;
-                int next = 5;
-                while ((read = input.read(b)) != -1) {
-                    out.write(b, 0, read);
-                    written += read;
-                    if (100 * written / 396705472L >= next) {
-                        notifyUi(1, "内蔵モデルを展開中　" + next + "%");
-                        next += 5;
+            boolean ok = false;
+            try {
+                try (InputStream input = getAssets().open("qwen.gguf");
+                     FileOutputStream out = new FileOutputStream(tmp)) {
+                    byte[] b = new byte[262144];
+                    int read;
+                    long written = 0;
+                    int next = 5;
+                    while ((read = input.read(b)) != -1) {
+                        out.write(b, 0, read);
+                        written += read;
+                        if (100 * written / 396705472L >= next) {
+                            notifyUi(1, "内蔵モデルを展開中　" + next + "%");
+                            next += 5;
+                        }
                     }
+                    out.getFD().sync();
                 }
+                if (tmp.length() != 396705472L || !tmp.renameTo(file))
+                    throw new IOException();
+                ok = true;
+            } finally {
+                if (!ok && tmp.exists()) tmp.delete();
             }
-            if (tmp.length() != 396705472L || !tmp.renameTo(file))
-                throw new IOException();
         }
         return file;
     }
@@ -626,6 +633,8 @@ public final class Inference extends Service {
                 try (FileOutputStream out = openFileOutput(id + ".img", MODE_PRIVATE)) {
                     if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
                         throw new IOException();
+                } finally {
+                    bitmap.recycle();
                 }
                 notifyUi(3, "");
             } else {

@@ -107,6 +107,22 @@ void main() {
                      m.data);
     }
 
+  private:
+    bool eglReady = false;
+    static bool hasExtension(const char *list, const char *name) {
+        if (!list || !name || !*name) return false;
+        const size_t len = std::strlen(name);
+        const char *p = list;
+        while (*p) {
+            while (*p == ' ') ++p;
+            const char *start = p;
+            while (*p && *p != ' ') ++p;
+            if (size_t(p - start) == len && std::memcmp(start, name, len) == 0)
+                return true;
+        }
+        return false;
+    }
+
   public:
     Product() = default;
     Product(const Product &) = delete;
@@ -115,8 +131,9 @@ void main() {
         if (eglGetCurrentContext() != EGL_NO_CONTEXT)
             return false;
         display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-        if (!eglInitialize(display, nullptr, nullptr))
+        if (display == EGL_NO_DISPLAY || !eglInitialize(display, nullptr, nullptr))
             return false;
+        eglReady = true;
         EGLint attrs[] = {EGL_RENDERABLE_TYPE, 0x40, EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_NONE};
         EGLConfig config;
         EGLint count = 0;
@@ -130,7 +147,7 @@ void main() {
             !eglMakeCurrent(display, surface, surface, context))
             return false;
         const char *extensions = reinterpret_cast<const char *>(glGetString(GL_EXTENSIONS));
-        if (!extensions || !std::strstr(extensions, "GL_EXT_color_buffer_float"))
+        if (!hasExtension(extensions, "GL_EXT_color_buffer_float"))
             return false;
         glGetIntegerv(GL_MAX_TEXTURE_SIZE, &edge);
         glGenTextures(3, textures);
@@ -146,11 +163,26 @@ void main() {
         return glGetError() == GL_NO_ERROR && edge > 0;
     }
     ~Product() {
-        if (display == EGL_NO_DISPLAY)
+        if (!eglReady || display == EGL_NO_DISPLAY)
             return;
         if (context != EGL_NO_CONTEXT) {
-            if (context == eglGetCurrentContext())
+            if (context == eglGetCurrentContext()) {
+                for (GLuint &prog : programs) {
+                    if (prog) {
+                        glDeleteProgram(prog);
+                        prog = 0;
+                    }
+                }
+                if (fb) {
+                    glDeleteFramebuffers(1, &fb);
+                    fb = 0;
+                }
+                if (textures[0] || textures[1] || textures[2]) {
+                    glDeleteTextures(3, textures);
+                    textures[0] = textures[1] = textures[2] = 0;
+                }
                 eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+            }
             eglDestroyContext(display, context);
         }
         if (surface != EGL_NO_SURFACE)

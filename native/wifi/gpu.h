@@ -63,16 +63,23 @@ public:
     void start(const char* mode, uint64_t ram) {
 #ifdef NAGI_WIFI_GPU
         if (!std::strcmp(mode, "cpu")) return;
+        auto resetAll = [&]() {
+            ceiling = 0;
+            metadata.clear();
+            scratch.reset();
+            backend.reset();
+            choice = {};
+        };
         try {
             choice = nagiSelectDevice(mode);
-            if (!available(ram)) return;
+            if (!available(ram)) { resetAll(); return; }
             backend.reset(ggml_backend_dev_init(choice.devices[0], nullptr));
-            if (!backend) return;
+            if (!backend) { resetAll(); return; }
             scratch.reset(ggml_gallocr_new(ggml_backend_get_default_buffer_type(backend.get())));
-            if (!scratch) return;
+            if (!scratch) { resetAll(); return; }
             metadata.resize(ggml_graph_overhead_custom(8, false) + ggml_tensor_overhead()*2 + 1024);
             ceiling = available(ram);
-        } catch (...) { ceiling = 0; }
+        } catch (...) { resetAll(); }
 #else
         (void)mode;
         (void)ram;

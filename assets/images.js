@@ -352,8 +352,12 @@ async function pickImage(role) {
       $('name').value = d.autoName;
     }
   } catch (e) {
-    delete d.items[role];
-    if (role === 'base' && $('name') && $('name').value === d.autoName) $('name').value = '';
+    if (previous) {
+      d.items[role] = previous;
+    } else {
+      delete d.items[role];
+      if (role === 'base' && $('name') && $('name').value === d.autoName) $('name').value = '';
+    }
     d.error = e.message;
   } finally {
     locked = false;

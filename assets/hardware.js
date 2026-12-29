@@ -27,8 +27,27 @@ function setupCompute(selected) {
     list.dataset.choice = event.target.value;
     hint.textContent = computeMessage(list);
   };
-  list.models = call('hardware').catch(() => ({}));
+  let probeFailed = false;
+  list.models = call('hardware').catch(() => {
+    probeFailed = true;
+    return null;
+  });
   list.models.then((models) => {
+    if (probeFailed || !models) {
+      add('cpu', 'CPU', 'GPUを使わない');
+      const target = list.dataset.choice;
+      let match = choices.find((r) => r.value === target);
+      if (!match && target) {
+        const label = target === 'integrated' ? '内蔵GPU' : target === 'discrete' ? '専用GPU' : target.split(':').slice(2).join(':') || target;
+        add(target, label, '現在の設定を維持');
+        match = choices[choices.length - 1];
+      }
+      const active = match || choices[0];
+      active.checked = true;
+      list.dataset.choice = active.value;
+      hint.textContent = '機器情報を取得できませんでした。現在の設定を維持します。';
+      return;
+    }
     const gpus = (models.computeGpus || models.gpus || []).filter((gpu) =>
       (gpu.kind === 'integrated' || gpu.kind === 'discrete') && gpu.name && gpu.name.trim());
     const counts = new Map();

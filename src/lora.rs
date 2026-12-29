@@ -15,9 +15,10 @@ pub fn register(st: &mut Value, a: &Value) -> Result<()> {
     if name.is_empty() || name.chars().count() > 60 || name.chars().any(char::is_control) {
         return Err("表示名は改行を含まない1〜60文字で入力してください。");
     }
+    let lower_name = name.to_lowercase();
     if list(st, "loras")
         .iter()
-        .any(|v| v["type"] == kind && s(v, "name").eq_ignore_ascii_case(name))
+        .any(|v| v["type"] == kind && s(v, "name").to_lowercase() == lower_name)
     {
         return Err("同じ名前のLoRAが登録済みです。");
     }

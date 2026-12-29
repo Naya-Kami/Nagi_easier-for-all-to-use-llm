@@ -351,7 +351,11 @@ struct Channel : Stream {
             makeMask(msgS, 'S');
             for (size_t i = 0; i < 32; ++i) s.hiddenPeer[i] = msgS[24 + i] ^ s.mask[i];
         } else {
-            transfer(false, msgC, sizeof(msgC), end);
+            try {
+                transfer(false, msgC, sizeof(msgC), end);
+            } catch (const WifiError&) {
+                throw WifiError("pre_pin_net");
+            }
             makeMask(msgC, 'C');
             for (size_t i = 0; i < 32; ++i) s.hiddenPeer[i] = msgC[24 + i] ^ s.mask[i];
             randomBytes(msgS, 24);

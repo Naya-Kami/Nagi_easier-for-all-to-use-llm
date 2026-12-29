@@ -245,15 +245,28 @@ struct Channel : Stream {
     ~Channel() { crypto_wipe(&tx, sizeof(tx)); crypto_wipe(&rx, sizeof(rx)); }
 
     void exchangeVersion(bool server) {
-        uint32_t version = protocolVersion, reply = 0;
+        const uint32_t v = protocolVersion;
+        const uint8_t out[4] = {
+            uint8_t(v & 0xffu),
+            uint8_t((v >> 8) & 0xffu),
+            uint8_t((v >> 16) & 0xffu),
+            uint8_t((v >> 24) & 0xffu),
+        };
+        uint8_t in[4]{};
+        auto decode = [&]() -> uint32_t {
+            return uint32_t(in[0])
+                | (uint32_t(in[1]) << 8)
+                | (uint32_t(in[2]) << 16)
+                | (uint32_t(in[3]) << 24);
+        };
         if (server) {
-            read(&reply, 4, 3);
-            requireCode(version == reply, "version");
-            write(&version, 4);
+            read(in, 4, 3);
+            requireCode(v == decode(), "version");
+            write(out, 4);
         } else {
-            write(&version, 4);
-            read(&reply, 4, 3);
-            requireCode(version == reply, "version");
+            write(out, 4);
+            read(in, 4, 3);
+            requireCode(v == decode(), "version");
         }
     }
 

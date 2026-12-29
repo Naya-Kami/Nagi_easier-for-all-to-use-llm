@@ -45,13 +45,20 @@ public final class WifiService extends Service {
         if (ACTION_STOP.equals(action)) {
             Context app = getApplicationContext();
             Wifi.queue.execute(() -> {
-                Wifi.handle(app, "stop");
-                Main ui = BackgroundState.currentUi();
-                if (ui != null) ui.refreshWifiUi();
+                try {
+                    Wifi.handle(app, "stop");
+                    Main ui = BackgroundState.currentUi();
+                    if (ui != null) ui.refreshWifiUi();
+                } finally {
+                    new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                        if (!Wifi.sharing) {
+                            releaseLocks();
+                            Notifications.stopForegroundCompat(WifiService.this);
+                            stopSelf(startId);
+                        }
+                    });
+                }
             });
-            releaseLocks();
-            Notifications.stopForegroundCompat(this);
-            stopSelf();
             return START_NOT_STICKY;
         }
         String text = intent == null ? null : intent.getStringExtra("status");

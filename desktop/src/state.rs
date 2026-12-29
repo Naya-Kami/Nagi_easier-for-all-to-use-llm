@@ -89,6 +89,13 @@ struct ActiveTransfer {
     verifying: bool,
 }
 
+#[derive(Clone)]
+struct LastTransfer {
+    seq: u64,
+    outcome: String,
+    message: String,
+}
+
 pub struct AppState {
     pub data_dir: PathBuf,
     pub exe_dir: PathBuf,
@@ -105,6 +112,7 @@ pub struct AppState {
     transfer_cancelled: Arc<AtomicBool>,
     transfer_child: Arc<Mutex<Option<Child>>>,
     active_transfer: Mutex<Option<ActiveTransfer>>,
+    last_transfer: Mutex<Option<LastTransfer>>,
 
     inference_running: Arc<AtomicBool>,
     inference_cancelled: Arc<AtomicBool>,
@@ -128,6 +136,7 @@ impl AppState {
             transfer_cancelled: Arc::new(AtomicBool::new(false)),
             transfer_child: Arc::new(Mutex::new(None)),
             active_transfer: Mutex::new(None),
+            last_transfer: Mutex::new(None),
             inference_running: Arc::new(AtomicBool::new(false)),
             inference_cancelled: Arc::new(AtomicBool::new(false)),
             inference_child: Arc::new(Mutex::new(None)),
@@ -160,6 +169,15 @@ impl AppState {
                 "total": t.total,
                 "verifying": t.verifying,
             });
+        } else if let Some(last) = self.last_transfer.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+            let mut obj = json!({
+                "seq": last.seq,
+                "outcome": last.outcome,
+            });
+            if !last.message.is_empty() {
+                obj["message"] = json!(last.message);
+            }
+            out["lastTransfer"] = obj;
         }
         out
     }
@@ -757,6 +775,27 @@ impl AppState {
             Ok(v) => v.to_string(),
             Err(msg) => json!({"failure": msg}).to_string(),
         };
+        let cancelled = self.transfer_cancelled.load(Ordering::Relaxed);
+        {
+            let mut last = self.last_transfer.lock().unwrap_or_else(|e| e.into_inner());
+            let next_seq = last.as_ref().map(|l| l.seq).unwrap_or(0).saturating_add(1);
+            let (outcome, message) = match &res {
+                Ok(v) if v.get("failure").is_some() => (
+                    if cancelled { "cancelled" } else { "failure" }.to_string(),
+                    v["failure"].as_str().unwrap_or("").to_string(),
+                ),
+                Ok(_) => ("ok".to_string(), String::new()),
+                Err(msg) => (
+                    if cancelled { "cancelled" } else { "failure" }.to_string(),
+                    msg.clone(),
+                ),
+            };
+            *last = Some(LastTransfer {
+                seq: next_seq,
+                outcome,
+                message,
+            });
+        }
         *self.active_transfer.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.transfer_active.store(false, Ordering::SeqCst);
         self.hub.emit("transferDone", json!({"raw": raw_event}));
@@ -774,9 +813,22 @@ impl AppState {
                 .map_err(|e| e.to_string())?;
             let part = nagi::image_formats::component_part(&self.data_dir, &cid)
                 .map_err(|e| e.to_string())?;
+            let mut verified = false;
             if target.is_file() && fs::metadata(&target).map(|m| m.len()).unwrap_or(0) == bytes {
-                self.emit_progress(bytes, bytes, true);
-            } else {
+                let me = Arc::clone(self);
+                let hash = download::sha256_file(
+                    &target,
+                    bytes,
+                    &self.transfer_cancelled,
+                    move |done, total, ver| me.emit_progress(done, total, ver),
+                )?;
+                if hash == sha256 {
+                    verified = true;
+                } else {
+                    let _ = fs::remove_file(&target);
+                }
+            }
+            if !verified {
                 let free = platform::free_disk_space(&self.data_dir);
                 let me = Arc::clone(self);
                 download::fetch_url(

@@ -472,7 +472,7 @@ pub fn run_job<S, D>(
         if let Some(out) = stdout {
             let mut reader = BufReader::new(out);
             let mut line = String::new();
-            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+            while read_bounded_line(&mut reader, &mut line, 64 * 1024).unwrap_or(0) > 0 {
                 let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
                 if let Some(msg) = device_status(trimmed) {
                     on_stream(entry_id, 1, msg);
@@ -585,7 +585,7 @@ pub fn run_job<S, D>(
     if let Some(out) = stdout {
         let mut reader = BufReader::new(out);
         let mut line = String::new();
-        while reader.read_line(&mut line).unwrap_or(0) > 0 {
+        while read_bounded_line(&mut reader, &mut line, 64 * 1024).unwrap_or(0) > 0 {
             let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
             if let Some(msg) = device_status(trimmed) {
                 on_stream(entry_id, 1, msg);
@@ -660,8 +660,52 @@ pub fn run_job<S, D>(
     }
 }
 
+fn read_bounded_line<R: BufRead>(
+    reader: &mut R,
+    out: &mut String,
+    max_bytes: usize,
+) -> std::io::Result<usize> {
+    out.clear();
+    let mut kept = Vec::new();
+    let mut total = 0usize;
+    loop {
+        let buf = reader.fill_buf()?;
+        if buf.is_empty() {
+            break;
+        }
+        let (take, found_nl) = match buf.iter().position(|&b| b == b'\n') {
+            Some(pos) => (pos + 1, true),
+            None => (buf.len(), false),
+        };
+        if kept.len() < max_bytes {
+            let room = max_bytes - kept.len();
+            let copy = take.min(room);
+            kept.extend_from_slice(&buf[..copy]);
+        }
+        reader.consume(take);
+        total = total.saturating_add(take);
+        if found_nl {
+            break;
+        }
+    }
+    out.push_str(&String::from_utf8_lossy(&kept));
+    Ok(total)
+}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
+    #[test]
+    fn bounded_line_truncates_oversize_line_without_losing_next_line() {
+        let mut input = "abcdefghij\nnext\n".as_bytes();
+        let mut line = String::new();
+        let n1 = super::read_bounded_line(&mut input, &mut line, 4).unwrap();
+        assert_eq!(n1, 11);
+        assert_eq!(line, "abcd");
+        let n2 = super::read_bounded_line(&mut input, &mut line, 4).unwrap();
+        assert_eq!(n2, 5);
+        assert_eq!(line, "next");
+    }
+
     #[test]
     fn wifi_status_reports_only_the_worker_confirmed_capacity() {
         let label = |done: i64, line: &str| super::wifi_progress(done, line.split_whitespace());

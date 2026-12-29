@@ -29,12 +29,8 @@ pub fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
     let mut file = opts.open(&tmp)?;
     file.write_all(bytes)?;
-    let _ = file.sync_all();
+    file.sync_all()?;
     drop(file);
-    #[cfg(target_os = "windows")]
-    if path.exists() {
-        let _ = std::fs::remove_file(path);
-    }
     std::fs::rename(&tmp, path)
 }
 
@@ -266,15 +262,7 @@ pub fn random_bytes(buf: &mut [u8]) -> Result<(), String> {
 
 pub fn random_hex(n_bytes: usize) -> String {
     let mut bytes = vec![0u8; n_bytes];
-    if random_bytes(&mut bytes).is_err() {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        for (i, b) in bytes.iter_mut().enumerate() {
-            *b = ((nanos >> ((i % 16) * 4)) as u8) ^ (i as u8).wrapping_mul(31);
-        }
-    }
+    random_bytes(&mut bytes).expect("OS CSPRNG unavailable for security token generation");
     let mut out = String::with_capacity(n_bytes * 2);
     for b in bytes {
         out.push_str(&format!("{b:02x}"));
@@ -285,13 +273,18 @@ pub fn random_hex(n_bytes: usize) -> String {
 pub fn uuid_v4() -> String {
     let mut b = [0u8; 16];
     if random_bytes(&mut b).is_err() {
-        let nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        for (i, slot) in b.iter_mut().enumerate() {
-            *slot = (nanos >> ((i % 16) * 4)) as u8;
-        }
+        use std::collections::hash_map::RandomState;
+        use std::hash::{BuildHasher, Hasher};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static COUNTER: AtomicU64 = AtomicU64::new(1);
+        let c = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let mut h1 = RandomState::new().build_hasher();
+        h1.write_u64(c);
+        h1.write_u32(std::process::id());
+        let mut h2 = RandomState::new().build_hasher();
+        h2.write_u64(c.wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        b[..8].copy_from_slice(&h1.finish().to_le_bytes());
+        b[8..].copy_from_slice(&h2.finish().to_le_bytes());
     }
     b[6] = (b[6] & 0x0f) | 0x40;
     b[8] = (b[8] & 0x3f) | 0x80;

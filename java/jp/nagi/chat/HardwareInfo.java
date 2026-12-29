@@ -74,14 +74,30 @@ final class HardwareInfo {
             }
             JSONObject mem = new JSONObject(memory(context));
             long ramTotalMiB = mem.optLong("total", 0L) >> 20;
-            out.put("name", devName);
-            out.put("os", os);
-            out.put("cpu", cpu);
-            out.put("gpu", gpuText.toString());
+            out.put("name", clip(devName, 80));
+            out.put("os", clip(os, 40));
+            out.put("cpu", clip(cpu, 80));
+            out.put("gpu", clip(gpuText.toString(), 160));
             out.put("ramTotal", ramTotalMiB);
             out.put("threads", Runtime.getRuntime().availableProcessors());
         } catch (JSONException | RuntimeException ignored) {}
-        return out.toString().replace('\n', ' ').replace('\r', ' ');
+        String text = out.toString().replace('\n', ' ').replace('\r', ' ');
+        if (text.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 960) {
+            try {
+                out.put("gpu", clip(out.optString("gpu", ""), 64));
+                out.put("cpu", clip(out.optString("cpu", ""), 48));
+                out.put("name", clip(out.optString("name", ""), 48));
+                text = out.toString().replace('\n', ' ').replace('\r', ' ');
+            } catch (JSONException ignored) {}
+        }
+        return text;
+    }
+
+    private static String clip(String value, int maxChars) {
+        if (value == null || value.length() <= maxChars) return value == null ? "" : value;
+        int end = maxChars;
+        if (end > 0 && Character.isHighSurrogate(value.charAt(end - 1))) end--;
+        return value.substring(0, end);
     }
 
     private static String name(String value) {

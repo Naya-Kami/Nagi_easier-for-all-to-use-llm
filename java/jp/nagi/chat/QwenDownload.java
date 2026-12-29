@@ -39,16 +39,23 @@ final class QwenDownload {
         // file left by process death needs only verification, no network.
         if (offset < total) download(sourceUrl, part, transfer, offset, total, source);
         if (part.length() != total) throw new EOFException();
+        if (!verifySha256(part, total, expected, transfer)) {
+            discard(part);
+            throw new Transfer.Problem("ファイルが破損していたため削除しました。もう一度取得してください。");
+        }
+    }
+
+    static boolean verifySha256(File file, long total, String expected, Transfer transfer) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         byte[] bytes = new byte[Transfer.BLOCK];
         long done = 0, next = 0;
-        try (FileInputStream in = new FileInputStream(part)) {
+        try (FileInputStream in = new FileInputStream(file)) {
             int count;
             while ((count = in.read(bytes)) != -1) {
                 transfer.check();
                 if (done >= next) {
                     transfer.update(done, total, true);
-                    next = done + 16*1024*1024;
+                    next = done + 16 * 1024 * 1024;
                 }
                 digest.update(bytes, 0, count);
                 done += count;
@@ -56,10 +63,7 @@ final class QwenDownload {
         }
         transfer.update(done, total, true);
         String hash = String.format(Locale.ROOT, "%064x", new java.math.BigInteger(1, digest.digest()));
-        if (!expected.equals(hash)) {
-            discard(part);
-            throw new Transfer.Problem("ファイルが破損していたため削除しました。もう一度取得してください。");
-        }
+        return expected.equals(hash);
     }
 
     private static void download(String sourceUrl, File part, Transfer transfer, long offset, long total,

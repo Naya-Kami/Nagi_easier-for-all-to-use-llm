@@ -119,22 +119,26 @@ fn output(command: &mut Command) -> String {
     let pipe = child.stdout.take().unwrap();
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
-        pipe.take(1024 * 1024).read_to_end(&mut bytes).ok()?;
-        String::from_utf8(bytes).ok()
+        let _ = pipe.take(1024 * 1024).read_to_end(&mut bytes);
+        String::from_utf8_lossy(&bytes).into_owned()
     });
     let start = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => {
-                return reader.join().ok().flatten().unwrap_or_default();
+                return reader.join().unwrap_or_default();
             }
-            Ok(Some(_)) => return String::new(),
+            Ok(Some(_)) => {
+                let _ = reader.join();
+                return String::new();
+            }
             Ok(None) if start.elapsed() < Duration::from_secs(10) => {
                 std::thread::sleep(Duration::from_millis(20));
             }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();
+                let _ = reader.join();
                 return String::new();
             }
         }
@@ -205,58 +209,76 @@ pub fn models(dir: &Path) -> Value {
     info
 }
 
+fn clip_utf8(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_string();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_string()
+}
+
 pub fn wifi_profile_json(dir: &Path) -> String {
-    static CACHE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    CACHE
-        .get_or_init(|| {
-            let info = models(dir);
-            let all_gpus = info["gpus"].as_array().map(Vec::as_slice).unwrap_or(&[]);
-            let hw_gpus: Vec<&Value> = all_gpus
-                .iter()
-                .filter(|g| g["kind"].as_str() != Some("software"))
-                .collect();
-            let chosen: Vec<&Value> = if hw_gpus.is_empty() {
-                all_gpus.iter().collect()
-            } else {
-                hw_gpus
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<String>>> =
+        std::sync::OnceLock::new();
+    let lock = CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    if let Some(cached) = lock.lock().unwrap_or_else(|e| e.into_inner()).clone() {
+        return cached;
+    }
+    let info = models(dir);
+    let all_gpus = info["gpus"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+    let hw_gpus: Vec<&Value> = all_gpus
+        .iter()
+        .filter(|g| g["kind"].as_str() != Some("software"))
+        .collect();
+    let chosen: Vec<&Value> = if hw_gpus.is_empty() {
+        all_gpus.iter().collect()
+    } else {
+        hw_gpus
+    };
+    let gpu_text = chosen
+        .into_iter()
+        .filter_map(|g| {
+            let name = g["name"].as_str()?.trim();
+            if name.is_empty() {
+                return None;
+            }
+            let tag = match g["kind"].as_str() {
+                Some("discrete") => " (専用)",
+                Some("integrated") => " (内蔵)",
+                _ => "",
             };
-            let gpu_text = chosen
-                .into_iter()
-                .filter_map(|g| {
-                    let name = g["name"].as_str()?.trim();
-                    if name.is_empty() {
-                        return None;
-                    }
-                    let tag = match g["kind"].as_str() {
-                        Some("discrete") => " (専用)",
-                        Some("integrated") => " (内蔵)",
-                        _ => "",
-                    };
-                    Some(format!("{name}{tag}"))
-                })
-                .collect::<Vec<_>>()
-                .join(", ");
-            let (name, os) = if cfg!(target_os = "windows") {
-                ("Windows PC", "Windows")
-            } else if cfg!(target_os = "macos") {
-                ("macOS", "macOS")
-            } else {
-                ("Linux PC", "Linux")
-            };
-            let cpu = info["cpu"].as_str().unwrap_or("");
-            let threads = std::thread::available_parallelism().map_or(0, |n| n.get());
-            let ram_total = total_ram() >> 20;
-            json!({
-                "name": name,
-                "os": os,
-                "cpu": cpu,
-                "gpu": gpu_text,
-                "ramTotal": ram_total,
-                "threads": threads,
-            })
-            .to_string()
+            Some(format!("{name}{tag}"))
         })
-        .clone()
+        .collect::<Vec<_>>()
+        .join(", ");
+    let (name, os) = if cfg!(target_os = "windows") {
+        ("Windows PC", "Windows")
+    } else if cfg!(target_os = "macos") {
+        ("macOS", "macOS")
+    } else {
+        ("Linux PC", "Linux")
+    };
+    let cpu = info["cpu"].as_str().unwrap_or("");
+    let threads = std::thread::available_parallelism().map_or(0, |n| n.get());
+    let ram_total = total_ram() >> 20;
+    let profile = json!({
+        "name": clip_utf8(name, 80),
+        "os": clip_utf8(os, 40),
+        "cpu": clip_utf8(cpu, 120),
+        "gpu": clip_utf8(&gpu_text, 240),
+        "ramTotal": ram_total,
+        "threads": threads,
+    })
+    .to_string();
+    // Only cache when hardware probing returned CPU or GPU information so
+    // transient probe failures/timeouts are retried on the next call.
+    if !cpu.is_empty() || !gpu_text.is_empty() {
+        *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some(profile.clone());
+    }
+    profile
 }
 
 fn combine(info: Models, mut devices: Vec<Value>) -> Value {

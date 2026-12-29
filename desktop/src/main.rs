@@ -115,16 +115,64 @@ fn local_post(headers: &HashMap<String, String>, host: &str) -> bool {
     !matches!(headers.get("sec-fetch-site"), Some(site) if site != "same-origin")
 }
 
+const HTML_CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const ASSET_CSP: &str = "default-src 'none'; frame-ancestors 'none'";
+const MAX_HTTP_LINE: usize = 8 * 1024;
+const MAX_HTTP_HEADERS: usize = 64;
+const MAX_HTTP_HEADER_BYTES: usize = 32 * 1024;
+
+enum HttpLineError {
+    TooLong,
+    Io,
+}
+
+fn read_http_line<R: BufRead>(
+    reader: &mut R,
+    max_len: usize,
+) -> Result<Option<String>, HttpLineError> {
+    let mut out = Vec::new();
+    loop {
+        let buf = reader.fill_buf().map_err(|_| HttpLineError::Io)?;
+        if buf.is_empty() {
+            return if out.is_empty() {
+                Ok(None)
+            } else {
+                String::from_utf8(out).map(Some).map_err(|_| HttpLineError::Io)
+            };
+        }
+        if let Some(pos) = buf.iter().position(|&b| b == b'\n') {
+            let take = pos + 1;
+            if out.len().saturating_add(take) > max_len {
+                return Err(HttpLineError::TooLong);
+            }
+            out.extend_from_slice(&buf[..take]);
+            reader.consume(take);
+            return String::from_utf8(out).map(Some).map_err(|_| HttpLineError::Io);
+        }
+        if out.len().saturating_add(buf.len()) > max_len {
+            return Err(HttpLineError::TooLong);
+        }
+        let n = buf.len();
+        out.extend_from_slice(buf);
+        reader.consume(n);
+    }
+}
+
 fn handle_client(mut stream: TcpStream, state: Arc<AppState>, port: u16) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let Ok(cloned) = stream.try_clone() else {
         return;
     };
     let mut reader = BufReader::new(cloned);
-    let mut req_line = String::new();
-    if reader.read_line(&mut req_line).unwrap_or(0) == 0 {
-        return;
-    }
+    let req_line = match read_http_line(&mut reader, MAX_HTTP_LINE) {
+        Ok(Some(line)) => line,
+        Ok(None) => return,
+        Err(HttpLineError::TooLong) => {
+            send_response(&mut stream, "414 URI Too Long", "text/plain; charset=utf-8", &[], b"URI Too Long");
+            return;
+        }
+        Err(HttpLineError::Io) => return,
+    };
     let parts: Vec<&str> = req_line.split_whitespace().collect();
     if parts.len() < 2 {
         return;
@@ -133,10 +181,33 @@ fn handle_client(mut stream: TcpStream, state: Arc<AppState>, port: u16) {
     let target = parts[1];
 
     let mut headers: HashMap<String, String> = HashMap::new();
+    let mut header_bytes = 0usize;
     loop {
-        let mut line = String::new();
-        if reader.read_line(&mut line).unwrap_or(0) == 0 {
-            break;
+        let line = match read_http_line(&mut reader, MAX_HTTP_LINE) {
+            Ok(Some(l)) => l,
+            Ok(None) => break,
+            Err(HttpLineError::TooLong) => {
+                send_response(
+                    &mut stream,
+                    "431 Request Header Fields Too Large",
+                    "text/plain; charset=utf-8",
+                    &[],
+                    b"Request Header Fields Too Large",
+                );
+                return;
+            }
+            Err(HttpLineError::Io) => return,
+        };
+        header_bytes = header_bytes.saturating_add(line.len());
+        if header_bytes > MAX_HTTP_HEADER_BYTES || headers.len() >= MAX_HTTP_HEADERS {
+            send_response(
+                &mut stream,
+                "431 Request Header Fields Too Large",
+                "text/plain; charset=utf-8",
+                &[],
+                b"Request Header Fields Too Large",
+            );
+            return;
         }
         let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
         if trimmed.is_empty() {
@@ -200,7 +271,13 @@ fn handle_client(mut stream: TcpStream, state: Arc<AppState>, port: u16) {
 
     if method == "GET" && (path == "/" || path == "/index.html") {
         let html = render_index_html();
-        send_response(&mut stream, "200 OK", "text/html; charset=utf-8", &[], &html);
+        send_response(
+            &mut stream,
+            "200 OK",
+            "text/html; charset=utf-8",
+            &[("Content-Security-Policy", HTML_CSP)],
+            &html,
+        );
         return;
     }
 
@@ -290,13 +367,25 @@ fn handle_client(mut stream: TcpStream, state: Arc<AppState>, port: u16) {
     if method == "GET" {
         let rel = path.trim_start_matches('/');
         if let Some((mime, bytes)) = embedded_asset(rel) {
-            send_response(&mut stream, "200 OK", mime, &[], bytes);
+            send_response(
+                &mut stream,
+                "200 OK",
+                mime,
+                &[("Content-Security-Policy", ASSET_CSP)],
+                bytes,
+            );
             return;
         }
         if is_uuid_img(rel) {
             let file_path = state.data_dir.join(rel);
             if let Ok(bytes) = fs::read(file_path) {
-                send_response(&mut stream, "200 OK", "image/png", &[], &bytes);
+                send_response(
+                    &mut stream,
+                    "200 OK",
+                    "image/png",
+                    &[("Content-Security-Policy", ASSET_CSP)],
+                    &bytes,
+                );
                 return;
             }
         }

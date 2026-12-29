@@ -339,9 +339,18 @@ impl Header {
         }
         spans.sort_unstable();
         let mut cursor = 0;
-        for (start, end) in spans {
-            if start != cursor {
+        for (i, (start, end)) in spans.into_iter().enumerate() {
+            if i == 0 {
+                if start != 0 {
+                    return Err("重みの位置が重複しているか、データに欠落があります。");
+                }
+            } else if start < cursor {
                 return Err("重みの位置が重複しているか、データに欠落があります。");
+            } else if start > cursor {
+                let gap = start - cursor;
+                if gap >= 64 || start % 16 != 0 {
+                    return Err("重みの位置が重複しているか、データに欠落があります。");
+                }
             }
             cursor = end;
         }

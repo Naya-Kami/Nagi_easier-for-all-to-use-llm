@@ -55,8 +55,11 @@ final class ComponentDownload {
             throw new Transfer.Problem("保存フォルダを作成できませんでした。");
         File target = file(filesDir, id);
         if (target.isFile() && target.length() == bytes) {
-            transfer.update(bytes, bytes, true);
-            return;
+            if (QwenDownload.verifySha256(target, bytes, sha256, transfer)) {
+                return;
+            }
+            if (!target.delete())
+                throw new Transfer.Problem("破損した共有部品を削除できませんでした。");
         }
         File part = partial(filesDir, id);
         QwenDownload.receive(url, part, transfer, bytes, sha256, source);

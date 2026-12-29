@@ -1311,11 +1311,42 @@ extern "C" NagiWifiStats nagi_wifi_stats() {
 extern "C" void nagi_wifi_map(const void* owner, void* ptr, size_t size) {
     const auto start = reinterpret_cast<uintptr_t>(ptr);
     if (!nagi_wifi_enabled() || !size || size > UINTPTR_MAX-start) return;
+    const auto end = start + size;
     try {
         auto& c = wifi::client();
         std::lock_guard<std::mutex> lock(c.mutex);
-        if (c.serial != UINT32_MAX)
-            c.mappings.emplace(start, wifi::Mapping{owner, start+size, ++c.serial});
+        std::vector<uint32_t> released;
+        auto mark = [&](uint32_t id) {
+            if (id && std::find(released.begin(), released.end(), id) == released.end())
+                released.push_back(id);
+        };
+        auto it = c.mappings.upper_bound(start);
+        if (it != c.mappings.begin()) --it;
+        while (it != c.mappings.end() && it->first < end) {
+            auto range = it->second;
+            if (range.end <= start) {
+                ++it;
+                continue;
+            }
+            mark(range.id);
+            if (it->first < start) {
+                it->second.end = start;
+                ++it;
+            } else {
+                it = c.mappings.erase(it);
+            }
+            if (range.end > end) {
+                try { c.mappings.emplace(end, range); } catch (...) {}
+                break;
+            }
+        }
+        for (const auto id : released) c.release(id);
+        if (c.serial != UINT32_MAX) {
+            const uint32_t nextId = c.serial + 1;
+            if (c.mappings.emplace(start, wifi::Mapping{owner, end, nextId}).second) {
+                c.serial = nextId;
+            }
+        }
     } catch (...) {}
 }
 // llama.cpp can unmap individual weights as well as prefixes and suffixes.

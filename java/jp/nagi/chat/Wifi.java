@@ -68,8 +68,8 @@ final class Wifi {
                 loaded = true;
             }
             if (!profileSent && context != null && (command.startsWith("start ") || command.startsWith("add "))) {
-                Inference.wifi("profile " + HardwareInfo.wifiProfile(context));
-                profileSent = true;
+                String res = Inference.wifi("profile " + HardwareInfo.wifiProfile(context));
+                if ("ok".equals(res)) profileSent = true;
             }
             String result = Inference.wifi(command);
             if (result == null) return "error";

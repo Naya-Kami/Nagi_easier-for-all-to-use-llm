@@ -82,8 +82,10 @@ impl Worker {
     fn send_profile(&mut self, profile: &str) -> std::io::Result<()> {
         let clean: String = profile.chars().filter(|c| *c != '\r' && *c != '\n').collect();
         let line = format!("profile {clean}");
-        let _ = self.exchange(&line)?;
-        self.profile_sent = true;
+        let reply = self.exchange(&line)?;
+        if reply == "ok" {
+            self.profile_sent = true;
+        }
         Ok(())
     }
 }

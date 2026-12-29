@@ -24,13 +24,19 @@ pub fn recover(dir: &Path, index: &Value) -> Result<()> {
         let entry = entry.map_err(|_| IO)?;
         let name = entry.file_name().into_string().map_err(|_| IO)?;
         let (id, suffix) = name.split_once('.').ok_or(IO)?;
-        if !safe_id(id)
-            || !crate::image_formats::is_model_suffix(suffix)
-            || !entry.file_type().map_err(|_| IO)?.is_file()
-        {
+        if !entry.file_type().map_err(|_| IO)?.is_file() {
             return Err(IO);
         }
-        if pos(index, "models", id).is_ok() {
+        let still_registered = if id == "qwen" && matches!(suffix, "model" | "tmp") {
+            pos(index, "models", "qwen").is_ok()
+        } else if safe_id(id) && suffix == "lora" {
+            pos(index, "loras", id).is_ok()
+        } else if safe_id(id) && crate::image_formats::is_model_suffix(suffix) {
+            pos(index, "models", id).is_ok()
+        } else {
+            return Err(IO);
+        };
+        if still_registered {
             let original = dir.join(name);
             if original.try_exists().map_err(|_| IO)? {
                 return Err(IO);

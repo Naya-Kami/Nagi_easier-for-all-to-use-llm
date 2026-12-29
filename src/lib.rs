@@ -453,11 +453,23 @@ fn hydrate(dir: &Path, st: &mut Value, id: &str) -> Result<()> {
     Ok(())
 }
 fn atomic(path: &Path, value: &Value) -> Result<()> {
+    use std::io::Write;
     let tmp = path.with_extension("tmp");
     let bytes = serde_json::to_vec(value).map_err(|_| IO)?;
-    fs::write(&tmp, bytes)
-        .and_then(|_| fs::rename(tmp, path))
-        .map_err(|_| IO)
+    let write_res = (|| -> std::io::Result<()> {
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(&bytes)?;
+        f.sync_all()?;
+        Ok(())
+    })();
+    if write_res.is_err() {
+        let _ = fs::remove_file(&tmp);
+        return Err(IO);
+    }
+    fs::rename(&tmp, path).map_err(|_| {
+        let _ = fs::remove_file(&tmp);
+        IO
+    })
 }
 fn model_files(dir: &Path, model: &Value) -> Result<Vec<std::path::PathBuf>> {
     let id = s(model, "id");
@@ -680,25 +692,28 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
     }
     if matches!(op, "forget" | "disableBuiltin" | "forgetLora") {
         // Prepare the new index before freeing a possibly large model.
-        // If unlink is denied, keep the old registration so deletion is retryable.
+        // Staging ensures a crash or denied unlink cannot strand an orphaned registration.
+        use std::io::Write;
         let tmp = file.with_extension("tmp");
-        fs::write(&tmp, serde_json::to_vec(&st).map_err(|_| IO)?).map_err(|_| IO)?;
+        let bytes = serde_json::to_vec(&st).map_err(|_| IO)?;
+        let write_res = (|| -> std::io::Result<()> {
+            let mut f = fs::File::create(&tmp)?;
+            f.write_all(&bytes)?;
+            f.sync_all()?;
+            Ok(())
+        })();
+        if write_res.is_err() {
+            let _ = fs::remove_file(&tmp);
+            return Err(IO);
+        }
         let paths = if op == "forgetLora" {
             vec![dir.join(format!("{id}.lora"))]
         } else {
             deleting
         };
-        if paths.len() > 1 && safe_id(id) {
-            model_delete::commit(dir, &paths, &st)?;
-        } else {
-            for path in paths {
-                if let Err(err) = fs::remove_file(path) {
-                    if err.kind() != std::io::ErrorKind::NotFound {
-                        return Err("モデルのファイルを削除できませんでした。");
-                    }
-                }
-            }
-            fs::rename(tmp, &file).map_err(|_| IO)?;
+        if let Err(err) = model_delete::commit(dir, &paths, &st) {
+            let _ = fs::remove_file(&tmp);
+            return Err(err);
         }
     } else {
         atomic(&file, &st)?;

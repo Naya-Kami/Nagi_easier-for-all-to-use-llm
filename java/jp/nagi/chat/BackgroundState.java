@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -29,6 +30,8 @@ final class BackgroundState {
     static final ExecutorService disk = Executors.newSingleThreadExecutor();
     private static final ExecutorService transferExecutor = Executors.newSingleThreadExecutor();
     private static final Object CORE_LOCK = new Object();
+    private static final Object SESSION_LOCK = new Object();
+    private static final Object TRANSFER_LOCK = new Object();
     private static final Handler main = new Handler(Looper.getMainLooper());
     private static final AtomicBoolean recovered = new AtomicBoolean(false);
     private static final String ACTIVE_INFERENCE_FILE = "active-inference.json";
@@ -49,12 +52,15 @@ final class BackgroundState {
     private static volatile boolean starting;
     private static volatile boolean transferActive;
     private static volatile Transfer transfer;
-    private static volatile PendingTransfer pendingTransfer;
+    private static final AtomicReference<PendingTransfer> pendingTransfer = new AtomicReference<>();
     private static volatile boolean transferDownload;
     private static volatile String transferTitle = "";
     private static volatile long transferDone;
     private static volatile long transferTotal;
     private static volatile boolean transferVerifying;
+    private static long lastTransferSeq;
+    private static String lastTransferOutcome = "";
+    private static String lastTransferMessage = "";
 
     private static final class PendingTransfer {
         final Context app;
@@ -98,7 +104,11 @@ final class BackgroundState {
     }
 
     static boolean isUiVisible() { return uiVisible; }
-    static boolean isBusy() { return session != null || starting; }
+    static boolean isBusy() {
+        synchronized (SESSION_LOCK) {
+            return session != null || starting;
+        }
+    }
     static boolean isTransferActive() { return transferActive; }
     static boolean isTransferDownload() { return transferDownload; }
     static String transferLabel() {
@@ -106,7 +116,11 @@ final class BackgroundState {
             ? (transferTitle.isEmpty() ? "ダウンロード中…" : transferTitle + "をダウンロード中…")
             : "ファイルをコピー中…";
     }
-    static void setStarting(boolean v) { starting = v; }
+    static void setStarting(boolean v) {
+        synchronized (SESSION_LOCK) {
+            starting = v;
+        }
+    }
 
     static Main currentUi() { return attached.get(); }
 
@@ -269,18 +283,49 @@ final class BackgroundState {
             JSONObject job = activeJobJson();
             if (job != null) out.put("activeJob", job);
             JSONObject tr = activeTransferJson();
-            if (tr != null) out.put("activeTransfer", tr);
+            if (tr != null) {
+                out.put("activeTransfer", tr);
+            } else {
+                JSONObject last = lastTransferJson();
+                if (last != null) out.put("lastTransfer", last);
+            }
         } catch (JSONException ignored) {}
+    }
+
+    private static JSONObject lastTransferJson() {
+        long seq;
+        String outcome;
+        String message;
+        synchronized (TRANSFER_LOCK) {
+            if (lastTransferSeq == 0 || transferActive) return null;
+            seq = lastTransferSeq;
+            outcome = lastTransferOutcome;
+            message = lastTransferMessage;
+        }
+        try {
+            JSONObject obj = new JSONObject()
+                .put("seq", seq)
+                .put("outcome", outcome);
+            if (message != null && !message.isEmpty()) obj.put("message", message);
+            return obj;
+        } catch (JSONException e) {
+            return null;
+        }
     }
 
     static void startInference(Context app, String id, String chatId, boolean isImage, JSONObject job) {
         Session s = new Session(app.getApplicationContext(), id, chatId, isImage, job, false);
-        session = s;
+        synchronized (SESSION_LOCK) {
+            if (session != null) return;
+            session = s;
+        }
         s.start();
     }
 
     static void tryReconnectInference(Context app) {
-        if (session != null) return;
+        synchronized (SESSION_LOCK) {
+            if (session != null || starting) return;
+        }
         Context ctx = app.getApplicationContext();
         File active = activeInferenceFile(ctx.getFilesDir());
         if (!active.isFile()) return;
@@ -296,7 +341,10 @@ final class BackgroundState {
             }
             Session s = new Session(ctx, id, chatId, isImage, null, true);
             s.setPhase(info.optInt("code", 1), info.optString("text", "処理中"));
-            session = s;
+            synchronized (SESSION_LOCK) {
+                if (session != null || starting) return;
+                session = s;
+            }
             s.bindExisting();
         } catch (Exception e) {
             active.delete();
@@ -304,12 +352,18 @@ final class BackgroundState {
     }
 
     static void cancelInference() {
-        Session s = session;
+        Session s;
+        synchronized (SESSION_LOCK) {
+            s = session;
+        }
         if (s != null) s.cancel();
     }
 
     static void cancelTransfer() {
-        Transfer t = transfer;
+        Transfer t;
+        synchronized (TRANSFER_LOCK) {
+            t = transfer;
+        }
         if (t != null) t.cancel();
     }
 
@@ -317,12 +371,6 @@ final class BackgroundState {
             TransferRunner runner) {
         Context app = origin.getApplicationContext();
         final String label = title == null ? "" : title;
-        transferActive = true;
-        transferDownload = download;
-        transferTitle = label;
-        transferDone = 0;
-        transferTotal = 0;
-        transferVerifying = false;
         Transfer task = new Transfer((done, total, verifying) -> {
             transferDone = done;
             transferTotal = total;
@@ -335,15 +383,34 @@ final class BackgroundState {
                 notif.update(done, total, verifying, download, stage);
             }
         });
-        transfer = task;
-        pendingTransfer = new PendingTransfer(app, task, runner, requestSeq, origin, download, label);
+        synchronized (TRANSFER_LOCK) {
+            if (transferActive) {
+                String msg = "{\"failure\":" + Main.quote("ファイルの保存が終わるまでお待ちください。") + "}";
+                origin.deliverTransferResult(requestSeq, msg, false);
+                return;
+            }
+            transferActive = true;
+            transferDownload = download;
+            transferTitle = label;
+            transferDone = 0;
+            transferTotal = 0;
+            transferVerifying = false;
+            transfer = task;
+            pendingTransfer.set(new PendingTransfer(app, task, runner, requestSeq, origin, download, label));
+        }
         Notifications.cancel(app, Notifications.ID_DONE_TRANSFER);
         try {
             app.startForegroundService(new Intent(app, TransferService.class).setAction(TransferService.ACTION_START));
         } catch (RuntimeException e) {
-            pendingTransfer = null;
-            transfer = null;
-            transferActive = false;
+            synchronized (TRANSFER_LOCK) {
+                pendingTransfer.set(null);
+                transfer = null;
+                transferActive = false;
+                transferTitle = "";
+                lastTransferSeq++;
+                lastTransferOutcome = "failure";
+                lastTransferMessage = "処理を開始できませんでした。";
+            }
             String msg = "{\"failure\":" + Main.quote("処理を開始できませんでした。") + "}";
             origin.deliverTransferResult(requestSeq, msg, false);
         }
@@ -352,8 +419,7 @@ final class BackgroundState {
     private static volatile TransferNotif activeNotif;
 
     static boolean runPendingTransfer(TransferService service, TransferNotif notif, Runnable onDone) {
-        PendingTransfer pt = pendingTransfer;
-        pendingTransfer = null;
+        PendingTransfer pt = pendingTransfer.getAndSet(null);
         if (pt == null) return false;
         activeNotif = notif;
         transferExecutor.execute(() -> {
@@ -366,12 +432,31 @@ final class BackgroundState {
             }
             final String data = result;
             final boolean cancelled = pt.task.stopped();
+            String failureMsg = null;
+            try {
+                JSONObject parsed = new JSONObject(data);
+                if (parsed.has("failure")) failureMsg = parsed.optString("failure");
+            } catch (JSONException ignored) {}
+            final String finalFailure = failureMsg;
             String doneMsg = pt.runner.doneMessage(data);
             main.post(() -> {
-                activeNotif = null;
-                transfer = null;
-                transferActive = false;
-                transferTitle = "";
+                synchronized (TRANSFER_LOCK) {
+                    activeNotif = null;
+                    transfer = null;
+                    transferActive = false;
+                    transferTitle = "";
+                    lastTransferSeq++;
+                    if (cancelled) {
+                        lastTransferOutcome = "cancelled";
+                        lastTransferMessage = finalFailure != null ? finalFailure : "";
+                    } else if (finalFailure != null) {
+                        lastTransferOutcome = "failure";
+                        lastTransferMessage = finalFailure;
+                    } else {
+                        lastTransferOutcome = "ok";
+                        lastTransferMessage = doneMsg != null ? doneMsg : "";
+                    }
+                }
                 onDone.run();
                 Main ui = currentUi();
                 Main origin = pt.origin.get();
@@ -496,19 +581,25 @@ final class BackgroundState {
             }
             if (!bound) {
                 deleteActiveMarkerIfMatches(app.getFilesDir(), id);
-                if (session == this) session = null;
+                synchronized (SESSION_LOCK) {
+                    if (session == this) session = null;
+                }
                 disk.execute(() -> commitPendingResults(app));
             }
         }
 
         @Override
         public void onServiceConnected(ComponentName component, IBinder binder) {
-            if (session != this || finished) return;
+            synchronized (SESSION_LOCK) {
+                if (session != this || finished) return;
+            }
             worker = new Messenger(binder);
             Message m = Message.obtain(null, 2);
             m.getData().putString("id", id);
             m.replyTo = new Messenger(new Handler(Looper.getMainLooper(), reply -> {
-                if (session != this || finished) return true;
+                synchronized (SESSION_LOCK) {
+                    if (session != this || finished) return true;
+                }
                 String replyId = reply.getData().getString("id");
                 if (replyId != null && !replyId.isEmpty() && !id.equals(replyId)) return true;
                 String text = reply.getData().getString("text", "");
@@ -534,7 +625,9 @@ final class BackgroundState {
 
         @Override
         public void onServiceDisconnected(ComponentName component) {
-            if (finished) return;
+            synchronized (SESSION_LOCK) {
+                if (finished) return;
+            }
             // If :inference already wrote a result file before exiting, commit it instead of reporting an error.
             File rf = resultFile(app.getFilesDir(), id);
             if (rf.isFile()) {
@@ -545,7 +638,9 @@ final class BackgroundState {
         }
 
         void cancel() {
-            if (finished) return;
+            synchronized (SESSION_LOCK) {
+                if (finished) return;
+            }
             String partial = currentPartial();
             try {
                 if (worker != null) {
@@ -563,9 +658,11 @@ final class BackgroundState {
         }
 
         private void finishFromResultFile() {
-            if (session != this || finished) return;
-            finished = true;
-            session = null;
+            synchronized (SESSION_LOCK) {
+                if (session != this || finished) return;
+                finished = true;
+                session = null;
+            }
             if (bound) {
                 try { app.unbindService(this); } catch (IllegalArgumentException ignored) {}
                 bound = false;
@@ -608,9 +705,11 @@ final class BackgroundState {
         }
 
         void finishJob(int code, String text) {
-            if (session != this || finished) return;
-            finished = true;
-            session = null;
+            synchronized (SESSION_LOCK) {
+                if (session != this || finished) return;
+                finished = true;
+                session = null;
+            }
             if (bound) {
                 try { app.unbindService(this); } catch (IllegalArgumentException ignored) {}
                 bound = false;

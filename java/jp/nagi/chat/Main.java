@@ -29,7 +29,8 @@ public final class Main extends Activity {
     private Uri choice;
     private String fileName;
     private long fileSize = -1;
-    private long pickId;
+    private long pickSeq;
+    private long exportSeq;
     private String imageSlot = "";
     private boolean imageFlexible;
     private ImageImport imageImport;
@@ -40,6 +41,9 @@ public final class Main extends Activity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        if (saved != null) {
+            exportId = saved.getString("exportId");
+        }
         Context app = getApplicationContext();
         imageImport = new ImageImport(getFilesDir(), getContentResolver(), obj -> BackgroundState.callCore(app, obj));
         BackgroundState.attach(this);
@@ -120,6 +124,12 @@ public final class Main extends Activity {
     protected void onStop() {
         BackgroundState.setVisible(this, false);
         super.onStop();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (exportId != null) outState.putString("exportId", exportId);
     }
 
     private void maybeRequestNotifications() {
@@ -393,25 +403,45 @@ public final class Main extends Activity {
                     respond(n, "{}");
                     return;
                 case "pick":
-                    pickId = n;
+                    if (pickSeq != 0) {
+                        respond(n, "{\"cancelled\":true}");
+                        return;
+                    }
+                    pickSeq = n;
                     imageSlot = a.optString("slot");
                     imageFlexible = a.optBoolean("flexible", false);
-                    startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                                               .addCategory(Intent.CATEGORY_OPENABLE)
-                                               .setType("*/*"),
-                        41);
+                    try {
+                        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                                                   .addCategory(Intent.CATEGORY_OPENABLE)
+                                                   .setType("*/*"),
+                            41);
+                    } catch (RuntimeException e) {
+                        pickSeq = 0;
+                        throw e;
+                    }
                     return;
                 case "export":
-                    exportId = a.getString("id");
-                    if (!exportId.matches("[0-9a-f-]{36}"))
+                    if (exportSeq != 0) {
+                        respond(n, "{\"cancelled\":true}");
+                        return;
+                    }
+                    String targetExportId = a.getString("id");
+                    if (!targetExportId.matches("[0-9a-f-]{36}"))
                         throw new IOException();
-                    pickId = n;
-                    startActivityForResult(
-                        new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                            .addCategory(Intent.CATEGORY_OPENABLE)
-                            .setType("image/png")
-                            .putExtra(Intent.EXTRA_TITLE, "Nagi-" + exportId.substring(0, 8) + ".png"),
-                        42);
+                    exportId = targetExportId;
+                    exportSeq = n;
+                    try {
+                        startActivityForResult(
+                            new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                                .addCategory(Intent.CATEGORY_OPENABLE)
+                                .setType("image/png")
+                                .putExtra(Intent.EXTRA_TITLE, "Nagi-" + exportId.substring(0, 8) + ".png"),
+                            42);
+                    } catch (RuntimeException e) {
+                        exportSeq = 0;
+                        exportId = null;
+                        throw e;
+                    }
                     return;
                 case "stop":
                     BackgroundState.cancelInference();
@@ -532,20 +562,22 @@ public final class Main extends Activity {
     @Override
     protected void onActivityResult(int code, int status, Intent result) {
         super.onActivityResult(code, status, result);
-        long n = pickId;
-        if (status != RESULT_OK || result == null || result.getData() == null) {
-            respond(n, "{\"cancelled\":true}");
-            return;
-        }
-        Uri uri = result.getData();
-        if (!"content".equals(uri.getScheme())) {
-            error(n, "ファイルを選択してください。");
-            return;
-        }
         if (code == 41) {
-            choice = null;
+            long n = pickSeq;
+            pickSeq = 0;
             String slot = imageSlot;
             boolean flexible = imageFlexible;
+            if (n == 0) return;
+            if (status != RESULT_OK || result == null || result.getData() == null) {
+                respond(n, "{\"cancelled\":true}");
+                return;
+            }
+            Uri uri = result.getData();
+            if (!"content".equals(uri.getScheme())) {
+                error(n, "ファイルを選択してください。");
+                return;
+            }
+            choice = null;
             BackgroundState.disk.execute(() -> {
                 try (Cursor c = getContentResolver().query(uri,
                         new String[] {OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE},
@@ -573,7 +605,24 @@ public final class Main extends Activity {
                 }
             });
         } else if (code == 42) {
+            long n = exportSeq;
             String id = exportId;
+            exportSeq = 0;
+            exportId = null;
+            if (n == 0) return;
+            if (status != RESULT_OK || result == null || result.getData() == null) {
+                respond(n, "{\"cancelled\":true}");
+                return;
+            }
+            Uri uri = result.getData();
+            if (!"content".equals(uri.getScheme())) {
+                error(n, "ファイルを選択してください。");
+                return;
+            }
+            if (id == null || !id.matches("[0-9a-f-]{36}")) {
+                error(n, "画像を保存できませんでした。");
+                return;
+            }
             BackgroundState.disk.execute(() -> {
                 try {
                     try (InputStream in = openFileInput(id + ".img");
@@ -658,14 +707,17 @@ public final class Main extends Activity {
                 if (uri == null || name == null || !name.toLowerCase(Locale.ROOT).endsWith(ext))
                     throw new Transfer.Problem(ext + " ファイルを選んでください。");
                 int pad = 0;
-                if (image && size > 0) {
+                if (image) {
                     try (InputStream hin = app.getContentResolver().openInputStream(uri)) {
-                        pad = ImageHeader.pad(ImageHeader.read(hin, size).length);
+                        if (hin == null) throw new Transfer.Problem("ファイルを開けません。");
+                        pad = ImageHeader.pad(ImageHeader.read(hin, size > 0 ? size : -1).length);
                     }
                 }
-                Transfer.checkSpace(filesDir.getUsableSpace(), size > 0 ? Math.addExact(size, pad) : size);
+                Transfer.checkSpace(filesDir.getUsableSpace(),
+                    size > 0 ? Math.addExact(size, pad) : Transfer.UNKNOWN_CHUNK);
                 try (InputStream in = app.getContentResolver().openInputStream(uri)) {
-                    if (image && size > 0) task.copySafetensors(in, stage, size, pad);
+                    if (in == null) throw new Transfer.Problem("ファイルを開けません。");
+                    if (image) task.copySafetensors(in, stage, size > 0 ? size : -1, pad);
                     else task.copy(in, stage, 0, size > 0 ? size : -1);
                 }
             }

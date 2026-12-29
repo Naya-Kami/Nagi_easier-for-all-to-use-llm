@@ -70,6 +70,14 @@ int main(int argc, char** argv) {
             char* endp = nullptr;
             picture.distilledGuidance = strtof(f.value.c_str(), &endp);
             if (endp == f.value.c_str() || *endp != '\0' || !std::isfinite(picture.distilledGuidance)) return 1;
+        } else if (f.key == "cfg_rescale") {
+            char* endp = nullptr;
+            picture.cfgRescale = strtof(f.value.c_str(), &endp);
+            if (endp == f.value.c_str() || *endp != '\0' || !std::isfinite(picture.cfgRescale)) return 1;
+        } else if (f.key == "ztsnr") {
+            picture.ztsnr = f.value.empty() ? "auto" : f.value;
+        } else if (f.key == "detected_prediction") {
+            picture.detectedPrediction = f.value;
         } else if (f.key == "width") {
             if (!parseInt(f.value, picture.width)) return 1;
         } else if (f.key == "height") {

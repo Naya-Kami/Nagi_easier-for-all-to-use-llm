@@ -12,6 +12,7 @@ pub fn defaults(side: &Value) -> Value {
            "sampler":"auto","schedule":"auto","clipSkip":0,"negative":"",
            "prediction":"auto","rngType":"auto","samplerRngType":"auto",
            "flowShift":0.0,"eta":0.0,"distilledGuidance":0.0,
+           "cfgRescale":0.0,"ztsnr":"auto",
            "cache":"off","weightType":"auto"})
 }
 
@@ -139,6 +140,24 @@ pub fn checked(v: &Value) -> Result<Value> {
     if !distilled_guidance.is_finite() || !(0.0..=15.0).contains(&distilled_guidance) {
         return Err("Distilled Guidanceは0〜15の数値で入力してください。");
     }
+    let cfg_rescale = match v.get("cfgRescale") {
+        None | Some(Value::Null) => 0.0,
+        Some(x) => x
+            .as_f64()
+            .ok_or("CFG Rescaleは0〜1の数値で入力してください。")?,
+    };
+    if !cfg_rescale.is_finite() || !(0.0..=1.0).contains(&cfg_rescale) {
+        return Err("CFG Rescaleは0〜1の数値で入力してください。");
+    }
+    let ztsnr = match v.get("ztsnr") {
+        None | Some(Value::Null) => "auto",
+        Some(x) => x
+            .as_str()
+            .ok_or("Zero Terminal SNRの設定を確認してください。")?,
+    };
+    if !matches!(ztsnr, "auto" | "on" | "off") {
+        return Err("Zero Terminal SNRの設定を確認してください。");
+    }
     let negative = v["negative"]
         .as_str()
         .ok_or("除外する内容を確認してください。")?;
@@ -151,6 +170,7 @@ pub fn checked(v: &Value) -> Result<Value> {
                "schedule":v["schedule"],"clipSkip":v["clipSkip"],"negative":s(v,"negative"),
                "prediction":prediction,"rngType":rng_type,"samplerRngType":sampler_rng_type,
                "flowShift":flow_shift,"eta":eta,"distilledGuidance":distilled_guidance,
+               "cfgRescale":cfg_rescale,"ztsnr":ztsnr,
                "cache":cache,"weightType":weight_type}),
     )
 }

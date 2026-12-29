@@ -85,13 +85,20 @@ inline NagiImageWeights nagiImageWeights(const NagiImageInputs& inputs,
 // the peak stage exceeds available memory (or on CPU when headroom is modest,
 // where Q8_0 halves RAM and unlocks AVX2/AVX-512 VNNI int8 SIMD).
 // Already-quantized and FP8 weights stay untouched (enforced by sd_no_swap.cmake).
+// For v-pred / edm_v checkpoints, auto-quantization caps at q8_0 so q4_0 does
+// not severely degrade velocity predictions.
 inline const char* nagiImageQuantType(const NagiImageWeights& winfo,
                                       NagiMiB available, NagiMiB room, bool keepMapped = false,
-                                      bool cpuOnly = false) {
+                                      bool cpuOnly = false, bool preserveVPred = false,
+                                      bool compactRetry = false) {
     // A type conversion replaces the immutable mapping with an anonymous
     // copy. Keep the source representation during distributed placement.
-    if (keepMapped || !available || winfo.peakPhaseMiB < 1536) return nullptr;
-    if (winfo.peakPhaseMiB > *available * 2) return "q4_0";
+    if (keepMapped) return nullptr;
+    if (compactRetry) {
+        return preserveVPred ? "q8_0" : "q4_0";
+    }
+    if (!available || winfo.peakPhaseMiB < 1536) return nullptr;
+    if (winfo.peakPhaseMiB > *available * 2) return preserveVPred ? "q8_0" : "q4_0";
     if (winfo.peakPhaseMiB > *available || (room && *room < 512)) return "q8_0";
     if (cpuOnly && winfo.peakPhaseMiB >= 2048 && room && *room < 1536) return "q8_0";
     return nullptr;
@@ -107,6 +114,8 @@ struct NagiPicture {
     std::string prediction = "auto", rngType = "auto", samplerRngType = "auto";
     std::string cache = "off", weightType = "auto";
     float flowShift = 0.0f, eta = 0.0f, distilledGuidance = 0.0f;
+    float cfgRescale = 0.0f;
+    std::string ztsnr = "auto", detectedPrediction;
     static int aligned(int n) { return (n + 63) & ~63; }
 
     static bool validPrediction(const std::string& p) {
@@ -124,6 +133,17 @@ struct NagiPicture {
 
     static bool validWeightType(const std::string& w) {
         return w.empty() || w == "auto" || w == "none" || w == "q8_0" || w == "q4_0";
+    }
+
+    static bool validZtsnr(const std::string& z) {
+        return z.empty() || z == "auto" || z == "on" || z == "off";
+    }
+
+    bool isVPred() const {
+        if (prediction == "v" || prediction == "edm_v") return true;
+        if (prediction.empty() || prediction == "auto")
+            return detectedPrediction == "v" || detectedPrediction == "edm_v";
+        return false;
     }
 
     // The engine normally decodes overlapping 256 px tiles. With ample
@@ -146,10 +166,11 @@ struct NagiPicture {
             height > 1024 || steps < 1 || steps > 100 || clipSkip < 0 || clipSkip > 2 ||
             seed < 0 || !std::isfinite(cfg) || cfg < 1 || cfg > 15 ||
             !validPrediction(prediction) || !validRng(rngType) || !validRng(samplerRngType) ||
-            !validCache(cache) || !validWeightType(weightType) ||
+            !validCache(cache) || !validWeightType(weightType) || !validZtsnr(ztsnr) ||
             !std::isfinite(flowShift) || flowShift < 0.0f || flowShift > 20.0f ||
             !std::isfinite(eta) || eta < 0.0f || eta > 2.0f ||
-            !std::isfinite(distilledGuidance) || distilledGuidance < 0.0f || distilledGuidance > 15.0f)
+            !std::isfinite(distilledGuidance) || distilledGuidance < 0.0f || distilledGuidance > 15.0f ||
+            !std::isfinite(cfgRescale) || cfgRescale < 0.0f || cfgRescale > 1.0f)
             return false;
         if (adapters.size() > 3) return false;
         std::vector<sd_lora_t> loras;
@@ -168,16 +189,17 @@ struct NagiPicture {
         // conversion buffers in RAM.
         const bool keepMapped = nagiDistributed() && !compactRetry;
         const bool cpuOnly = !device.devices[0];
+        const bool preserveVPred = isVPred();
         const char* wtype = nullptr;
         if (!diskFallback) {
             if (compactRetry) {
-                wtype = nagiImageQuantType(winfo, available, room, false, true);
+                wtype = nagiImageQuantType(winfo, available, room, false, true, preserveVPred, true);
             } else if (weightType == "q8_0" && !keepMapped) {
                 wtype = "q8_0";
             } else if (weightType == "q4_0" && !keepMapped) {
                 wtype = "q4_0";
             } else if (weightType != "none") {
-                wtype = nagiImageQuantType(winfo, available, room, keepMapped, cpuOnly);
+                wtype = nagiImageQuantType(winfo, available, room, keepMapped, cpuOnly, preserveVPred, false);
             }
         }
         // On normal GPU runs keep the original model mmap eligible for CPU
@@ -196,7 +218,7 @@ struct NagiPicture {
         const char* attnMode = diskFallback ? "off" : "auto";
         const char* convMode = diskFallback ? "off" : "auto";
         // Use physical core count for dense SIMD/GEMM to avoid SMT contention.
-        // Keep compact q4_0 retry multi-threaded (up to 4 cores) so on-load
+        // Keep compact retry multi-threaded (up to 4 cores) so on-load
         // quantization and sampling stay responsive; reserve 1 thread for the
         // final disk fallback.
         const unsigned baseThreads = nagiComputeThreads();
@@ -204,6 +226,18 @@ struct NagiPicture {
                                : compactRetry ? std::min(baseThreads, 4u)
                                               : baseThreads;
         const bool customPrediction = !prediction.empty() && prediction != "auto";
+        const char* modelArgs = (ztsnr == "on") ? "ztsnr=1" : (ztsnr == "off") ? "ztsnr=0" : nullptr;
+        std::string sampleArgs;
+        if (cfgRescale > 0.0f) {
+            // Locale-independent fixed formatting for cfg_rescale in [0, 1].
+            const int milli = static_cast<int>(std::lround(cfgRescale * 1000.0f));
+            const int clamped = std::max(0, std::min(1000, milli));
+            sampleArgs = "cfg_rescale=" + std::to_string(clamped / 1000) + ".";
+            const int frac = clamped % 1000;
+            if (frac < 100) sampleArgs.push_back('0');
+            if (frac < 10) sampleArgs.push_back('0');
+            sampleArgs += std::to_string(frac);
+        }
         // Step-skipping cache requires enough steps to warm up cleanly.
         const char* cacheMode = nullptr;
         if (cache == "fast" && steps >= 6) cacheMode = "easycache";
@@ -214,6 +248,7 @@ struct NagiPicture {
                  (diskParams && sd_opt_set_string(model, "params_backend", "disk")) ||
                  (hostParams && sd_opt_set_string(model, "params_backend", "CPU")) ||
                  (wtype && sd_opt_set_string(model, "wtype", wtype)) ||
+                 (modelArgs && sd_opt_set_string(model, "model_args", modelArgs)) ||
                  (customPrediction && sd_opt_set_string(model, "prediction", prediction.c_str())) ||
                  (!rngType.empty() && rngType != "auto" && sd_opt_set_string(model, "rng_type", rngType.c_str())) ||
                  (!samplerRngType.empty() && samplerRngType != "auto" && sd_opt_set_string(model, "sampler_rng_type", samplerRngType.c_str())) ||
@@ -230,6 +265,7 @@ struct NagiPicture {
                  (tileW && sd_opt_set_int(gen, "vae_tiling.tile_size_w", tileW)) ||
                  (tileH && sd_opt_set_int(gen, "vae_tiling.tile_size_h", tileH)) ||
                  (cacheMode && sd_opt_set_string(gen, "cache.mode", cacheMode)) ||
+                 (!sampleArgs.empty() && sd_opt_set_string(gen, "sample.args", sampleArgs.c_str())) ||
                  (flowShift > 0.0f && sd_opt_set_float(gen, "sample.flow_shift", flowShift)) ||
                  (eta > 0.0f && sd_opt_set_float(gen, "sample.eta", eta)) ||
                  (distilledGuidance > 0.0f && sd_opt_set_float(gen, "sample.guidance.distilled_guidance", distilledGuidance)) ||

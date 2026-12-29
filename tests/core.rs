@@ -400,6 +400,8 @@ fn legacy_picture_preferences_and_atomic_validation() {
         "flowShift",
         "eta",
         "distilledGuidance",
+        "cfgRescale",
+        "ztsnr",
         "cache",
         "weightType",
     ] {
@@ -412,6 +414,8 @@ fn legacy_picture_preferences_and_atomic_validation() {
     assert_eq!(after_legacy["imageSettings"]["flowShift"], 0.0);
     assert_eq!(after_legacy["imageSettings"]["eta"], 0.0);
     assert_eq!(after_legacy["imageSettings"]["distilledGuidance"], 0.0);
+    assert_eq!(after_legacy["imageSettings"]["cfgRescale"], 0.0);
+    assert_eq!(after_legacy["imageSettings"]["ztsnr"], "auto");
     assert_eq!(after_legacy["imageSettings"]["cache"], "off");
     assert_eq!(after_legacy["imageSettings"]["weightType"], "auto");
     v["cache"] = json!("fast");
@@ -426,6 +430,8 @@ fn legacy_picture_preferences_and_atomic_validation() {
     v["flowShift"] = json!(3.0);
     v["eta"] = json!(0.5);
     v["distilledGuidance"] = json!(3.5);
+    v["cfgRescale"] = json!(0.7);
+    v["ztsnr"] = json!("on");
     v["seed"] = json!(0);
     a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
     v["steps"] = json!(1);
@@ -458,6 +464,9 @@ fn legacy_picture_preferences_and_atomic_validation() {
         ("eta", json!(2.5)),
         ("distilledGuidance", json!(-0.5)),
         ("distilledGuidance", json!(15.5)),
+        ("cfgRescale", json!(-0.1)),
+        ("cfgRescale", json!(1.1)),
+        ("ztsnr", json!("maybe")),
         ("negative", json!("金".repeat(601))),
     ] {
         let mut invalid = v.clone();

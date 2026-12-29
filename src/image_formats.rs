@@ -2328,10 +2328,10 @@ fn recommended_prediction(model: &Value) -> &'static str {
         }
     }
     let source = parts.join(" ");
-    if source.contains("v-pred") || source.contains("v_pred") || has_ascii_word(&source, "vpred") {
-        "v"
-    } else if source.contains("edm-v") || source.contains("edm_v") || source.contains("cosxl") {
+    if source.contains("edm-v") || source.contains("edm_v") || source.contains("cosxl") {
         "edm_v"
+    } else if source.contains("v-pred") || source.contains("v_pred") || has_ascii_word(&source, "vpred") {
+        "v"
     } else {
         "auto"
     }
@@ -2381,6 +2381,9 @@ pub fn bind(job: &mut Value, model: &Value) -> Result<()> {
 // A format can supply a different builder without changing the picker or history.
 fn stable_diffusion_cpp(f: &Format, model: &Value, job: &mut Value) -> Result<()> {
     job["imageBackend"] = json!("stable-diffusion.cpp");
+    if let Some(pred) = model["detectedPrediction"].as_str().filter(|s| !s.is_empty()) {
+        job["detectedPrediction"] = json!(pred);
+    }
     job["imageInputs"] = Value::Array(
         active_parts(f, model)
             .into_iter()

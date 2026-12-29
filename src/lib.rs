@@ -568,6 +568,8 @@ pub fn execute(dir: &Path, a: Value) -> Result<Value> {
         obj.entry("flowShift").or_insert_with(|| json!(0.0));
         obj.entry("eta").or_insert_with(|| json!(0.0));
         obj.entry("distilledGuidance").or_insert_with(|| json!(0.0));
+        obj.entry("cfgRescale").or_insert_with(|| json!(0.0));
+        obj.entry("ztsnr").or_insert_with(|| json!("auto"));
         obj.entry("cache").or_insert_with(|| json!("off"));
         obj.entry("weightType").or_insert_with(|| json!("auto"));
     };

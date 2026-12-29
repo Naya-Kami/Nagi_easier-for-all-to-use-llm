@@ -600,6 +600,8 @@ async function main() {
       flowShift: 0,
       eta: 0,
       distilledGuidance: 0,
+      cfgRescale: 0,
+      ztsnr: 'auto',
       cache: 'fast',
       weightType: 'q8_0',
     });

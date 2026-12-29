@@ -18,6 +18,7 @@ extern "C" JNIEXPORT jintArray JNICALL Java_jp_nagi_chat_Inference_image(
         jint width, jint height, jint steps, jint seed, jint clipSkip, jfloat cfg,
         jbyteArray sampler, jbyteArray schedule, jbyteArray prediction, jbyteArray rngType,
         jbyteArray samplerRngType, jfloat flowShift, jfloat eta, jfloat distilledGuidance,
+        jfloat cfgRescale, jbyteArray ztsnr, jbyteArray detectedPrediction,
         jbyteArray cache, jbyteArray weightType,
         jobjectArray paths, jfloatArray weights, jstring wifiPeers) {
     struct LogCapture {
@@ -50,6 +51,10 @@ extern "C" JNIEXPORT jintArray JNICALL Java_jp_nagi_chat_Inference_image(
         picture.flowShift = flowShift;
         picture.eta = eta;
         picture.distilledGuidance = distilledGuidance;
+        picture.cfgRescale = cfgRescale;
+        const string ztsnrVal = utf8(env, ztsnr);
+        picture.ztsnr = ztsnrVal.empty() ? "auto" : ztsnrVal;
+        picture.detectedPrediction = utf8(env, detectedPrediction);
         const string cacheVal = utf8(env, cache);
         picture.cache = cacheVal.empty() ? "off" : cacheVal;
         const string wtVal = utf8(env, weightType);

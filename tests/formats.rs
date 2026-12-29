@@ -1772,4 +1772,27 @@ fn universal_custom_aio_and_custom_split_formats() {
     image_formats::seed_default_settings(&mut distilled_hyper, &base_settings).unwrap();
     assert_eq!(distilled_hyper["imageSettings"]["steps"], 6);
     assert_eq!(distilled_hyper["imageSettings"]["cfg"], 1.5);
+
+    // 9. EDM v-pred / CosXL filenames containing "v-pred" must classify as "edm_v", not "v".
+    let mut cosxl_vpred = json!({
+        "name": "CosXL v-pred",
+        "fileName": "cosxl_edm-v-pred.safetensors",
+        "imageFormat": "sdxl"
+    });
+    image_formats::seed_default_settings(&mut cosxl_vpred, &base_settings).unwrap();
+    assert_eq!(cosxl_vpred["imageSettings"]["prediction"], "edm_v");
+
+    // 10. detectedPrediction propagates into the engine job binding.
+    let mut vpred_model = json!({
+        "name": "NoobAI",
+        "imageFormat": "sdxl",
+        "detectedPrediction": "v"
+    });
+    let mut job = json!({"loras": []});
+    image_formats::bind(&mut job, &vpred_model).unwrap();
+    assert_eq!(job["detectedPrediction"], "v");
+    vpred_model["detectedPrediction"] = json!("edm_v");
+    let mut job2 = json!({"loras": []});
+    image_formats::bind(&mut job2, &vpred_model).unwrap();
+    assert_eq!(job2["detectedPrediction"], "edm_v");
 }

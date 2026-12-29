@@ -434,6 +434,23 @@ pub fn run_job<S, D>(
                         .to_string()
                         .as_bytes(),
                 )?;
+                write_field(
+                    &mut stdin,
+                    "cfg_rescale",
+                    options["cfgRescale"]
+                        .as_f64()
+                        .unwrap_or(0.0)
+                        .to_string()
+                        .as_bytes(),
+                )?;
+                write_field(
+                    &mut stdin,
+                    "ztsnr",
+                    options["ztsnr"].as_str().unwrap_or("auto").as_bytes(),
+                )?;
+                if let Some(dp) = job["detectedPrediction"].as_str().filter(|s| !s.is_empty()) {
+                    write_field(&mut stdin, "detected_prediction", dp.as_bytes())?;
+                }
                 for (k, p) in &inputs {
                     write_field(&mut stdin, "input_key", k.as_bytes())?;
                     write_field(&mut stdin, "input_path", p.as_bytes())?;

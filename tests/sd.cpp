@@ -217,10 +217,32 @@ int main(int argc, char** argv) {
                 "use q8_0 when peak stage exceeds available RAM");
         require(std::strcmp(nagiImageQuantType({2048, 2048, 0}, 900, 0), "q4_0") == 0,
                 "use q4_0 when peak stage exceeds 2x available RAM");
+        require(std::strcmp(nagiImageQuantType({2048, 2048, 0}, 900, 0, false, false, true), "q8_0") == 0,
+                "cap v-pred auto quantization at q8_0");
+        require(std::strcmp(nagiImageQuantType({1024, 1024, 0}, 0, 0, false, true, false, true), "q4_0") == 0,
+                "quantize small models during CpuCompact retry");
+        require(std::strcmp(nagiImageQuantType({1024, 1024, 0}, 0, 0, false, true, true, true), "q8_0") == 0,
+                "cap v-pred quantization at q8_0 during CpuCompact retry");
         require(std::strcmp(nagiImageQuantType({6500, 6500, 0}, 7500, 1000, false, true), "q8_0") == 0,
                 "use q8_0 on CPU when large model leaves under 1.5 GiB headroom");
         require(nagiImageQuantType({6500, 6500, 0}, 7500, 1000, false, false) == nullptr,
                 "keep unquantized on GPU when room >= 512 MiB and peak <= available");
+        {
+            NagiPicture vp{512, 512, 20, 42, 0, 5.5f, "euler_a", "karras", "test", ""};
+            vp.prediction = "v";
+            vp.cfgRescale = 0.7f;
+            vp.ztsnr = "on";
+            Option vm(sd_ctx_opt_create(), sd_opt_free), vg(sd_img_gen_opt_create(), sd_opt_free);
+            require(vp.configure(vm.get(), vg.get(), split, cpu, 900, false),
+                    "v-pred with cfgRescale and manual ztsnr=on configures cleanly");
+            vp.cfgRescale = 1.5f;
+            require(!vp.configure(vm.get(), vg.get(), split, cpu, 900, false),
+                    "reject out-of-range cfgRescale");
+            vp.cfgRescale = 0.5f;
+            vp.ztsnr = "invalid";
+            require(!vp.configure(vm.get(), vg.get(), split, cpu, 900, false),
+                    "reject invalid ztsnr mode");
+        }
 
         if (auto dev = ggml_backend_dev_by_type(GGML_BACKEND_DEVICE_TYPE_CPU)) {
             NagiDevice mockGpu{{dev, nullptr}, "discrete"};

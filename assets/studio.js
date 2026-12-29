@@ -67,7 +67,11 @@ const schedules = {
   flux: 'Flux',
   flux2: 'Flux2',
   logit_normal: 'Logit-Normal',
-  ays: 'AYS (Align Your Steps)',
+};
+const ztsnrModes = {
+  auto: '自動（モデルに合わせる）',
+  on: 'オン（ZTSNR 強制）',
+  off: 'オフ（無効化）',
 };
 const cacheModes = {
   off: 'オフ（標準）',
@@ -101,7 +105,7 @@ const flowShiftPresets = [0, 1, 2, 3, 5, 7];
 const predictionHints = {
   auto: '自動（モデルヘッダーと方式から判定）。通常はこのままで問題ありません。',
   eps: 'EPS: SD 1.5 / SDXL / Illustrious / Hassaku XL 等の標準ノイズ予測向け。',
-  v: 'V-pred: NoobAI-XL v-pred や SD 2.1 (768) 等の速度予測向け。ノイズや破綻が出る場合は EPS と切り替えてください。',
+  v: 'V-pred: NoobAI-XL v-pred や SD 2.1 (768) 等の速度予測向け。白飛びや色の飽和が出る場合は CFG Rescale（0.5〜0.7）をお試しください。',
   edm_v: 'EDM V-pred: CosXL / Playground v2.5 等の EDM 速度予測向け。',
   flow: 'Flow: SD 3 / 3.5・Z-Image・Chroma・Anima・Qwen-Image 等の Flow 系向け。',
   flux_flow: 'FLUX Flow: FLUX.1 / FLUX.2 系の Flow 予測向け。',
@@ -128,6 +132,8 @@ const imageDefaults = {
   flowShift: 0,
   eta: 0,
   distilledGuidance: 0,
+  cfgRescale: 0,
+  ztsnr: 'auto',
   cache: 'off',
   weightType: 'auto',
 };
@@ -202,20 +208,27 @@ function buildGuide(format, model) {
       };
       hints.push('蒸留・高速系（4〜8ステップ目安）');
     }
-    if ((model && model.detectedPrediction === 'v') || /v[-_ ]?pred/.test(source)) {
-      result.prediction = 'v';
-      hints.push('V-pred系（詳細設定でV-pred推奨）');
-    } else if ((model && model.detectedPrediction === 'edm_v') || /(edm[-_ ]?v|cosxl)/.test(source)) {
+    const detected = model && model.detectedPrediction;
+    if (detected === 'edm_v') {
       result.prediction = 'edm_v';
       hints.push('EDM V-pred系');
+    } else if (detected === 'v') {
+      result.prediction = 'v';
+      hints.push('V-pred系（詳細設定でV-pred推奨）');
+    } else if (/(edm[-_ ]?v|cosxl)/.test(source)) {
+      result.prediction = 'edm_v';
+      hints.push('EDM V-pred系');
+    } else if (/v[-_ ]?pred/.test(source)) {
+      result.prediction = 'v';
+      hints.push('V-pred系（詳細設定でV-pred推奨）');
     }
     result.hint = hints.join(' / ');
-  } else if (model && model.detectedPrediction === 'v') {
-    result.prediction = 'v';
-    result.hint = 'V-pred系（詳細設定でV-pred推奨）';
   } else if (model && model.detectedPrediction === 'edm_v') {
     result.prediction = 'edm_v';
     result.hint = 'EDM V-pred系';
+  } else if (model && model.detectedPrediction === 'v') {
+    result.prediction = 'v';
+    result.hint = 'V-pred系（詳細設定でV-pred推奨）';
   }
   return result;
 }
@@ -422,11 +435,16 @@ function settings(kind, entry) {
           <div class="settingTitle"><h3>モデル方式・再現性</h3><span>迷ったら自動</span></div>
           <div class="methodLine">
             <label>予測方式（Prediction）<select id="prediction">${optionLabels(predictions)}</select></label>
-            <label>乱数生成器（RNG）<select id="rngType">${optionLabels(rngTypes)}</select></label>
+            <label>Zero Terminal SNR<select id="ztsnr">${optionLabels(ztsnrModes)}</select></label>
           </div>
           <p class="hint" id="predictionAdvice"></p>
-          <label for="samplerRngType">サンプラーRNG（任意）</label>
-          <select id="samplerRngType">${optionLabels(rngTypes)}</select>
+          <label for="cfgRescale">CFG Rescale（V-pred 推奨 0.5〜0.7）<output id="cfgRescaleValue"></output></label>
+          <input id="cfgRescale" type="range" min="0" max="1" step="0.05">
+          <p class="hint">V-pred / ZTSNR モデルで白飛びや色飽和を抑えます。0 で無効。</p>
+          <div class="methodLine">
+            <label>乱数生成器（RNG）<select id="rngType">${optionLabels(rngTypes)}</select></label>
+            <label>サンプラーRNG（任意）<select id="samplerRngType">${optionLabels(rngTypes)}</select></label>
+          </div>
           <label for="eta">ETA（任意・SDE/DDIM系）<output id="etaValue"></output></label>
           <input id="eta" type="range" min="0" max="2" step="0.1">
           <div id="flowShiftGroup">
@@ -441,7 +459,7 @@ function settings(kind, entry) {
             <label>高速化キャッシュ<select id="cache">${optionLabels(cacheModes)}</select></label>
             <label>重みの軽量化<select id="weightType">${optionLabels(weightTypes)}</select></label>
           </div>
-          <p class="hint">高速化キャッシュ（6ステップ以上）は途中の計算を省略して生成を約1.5倍高速化します。重みの軽量化は自動時に空きメモリやCPU環境に応じてQ8_0/Q4_0で省メモリ化します（量子化済みGGUF・FP8はそのまま使用）。</p>
+          <p class="hint">高速化キャッシュ（6ステップ以上）は途中の計算を省略して生成を約1.5倍高速化します。重みの軽量化は自動時に空きメモリやCPU環境に応じてQ8_0/Q4_0で省メモリ化します（V-pred系は画質保護のため自動時は最大Q8_0、量子化済みGGUF・FP8はそのまま使用）。</p>
         </div>
         ${note ? '<p class="hint supportNote">' + note + '</p>' : ''}
         ${scopeHtml}
@@ -514,10 +532,10 @@ function settings(kind, entry) {
     if (validSteps(n)) $('steps').value = n;
     refreshStudio();
   };
-  ['widthPx', 'heightPx', 'cfg', 'flowShift', 'eta', 'distilledGuidance', 'seed', 'negative'].forEach(
+  ['widthPx', 'heightPx', 'cfg', 'cfgRescale', 'flowShift', 'eta', 'distilledGuidance', 'seed', 'negative'].forEach(
     (id) => ($(id).oninput = refreshStudio),
   );
-  ['sampler', 'schedule', 'clipSkip', 'prediction', 'rngType', 'samplerRngType', 'cache', 'weightType'].forEach(
+  ['sampler', 'schedule', 'clipSkip', 'prediction', 'ztsnr', 'rngType', 'samplerRngType', 'cache', 'weightType'].forEach(
     (id) => ($(id).onchange = refreshStudio),
   );
 }
@@ -528,6 +546,8 @@ function populateImage(opts) {
     (id) => ($(id).value = opts[id]),
   );
   $('prediction').value = opts.prediction || 'auto';
+  $('ztsnr').value = opts.ztsnr || 'auto';
+  $('cfgRescale').value = Number.isFinite(opts.cfgRescale) ? opts.cfgRescale : 0;
   $('rngType').value = opts.rngType || 'auto';
   $('samplerRngType').value = opts.samplerRngType || 'auto';
   $('flowShift').value = Number.isFinite(opts.flowShift) ? opts.flowShift : 0;
@@ -572,6 +592,8 @@ function readStudio() {
     flowShift: +$('flowShift').value,
     eta: +$('eta').value,
     distilledGuidance: +$('distilledGuidance').value,
+    cfgRescale: +$('cfgRescale').value,
+    ztsnr: $('ztsnr').value,
     cache: $('cache').value,
     weightType: $('weightType').value,
   };
@@ -615,6 +637,7 @@ function setSteps(value) {
 function refreshStudio() {
   progressTrack($('steps'));
   progressTrack($('cfg'));
+  progressTrack($('cfgRescale'));
   progressTrack($('flowShift'));
   progressTrack($('eta'));
   progressTrack($('distilledGuidance'));
@@ -656,6 +679,7 @@ function refreshStudio() {
       .join('') + '<option value="custom">サイズを指定</option>';
   preset.value = dimValid ? o.width + 'x' + o.height : 'custom';
   $('cfgValue').textContent = o.cfg.toFixed(1);
+  $('cfgRescaleValue').textContent = o.cfgRescale > 0 ? o.cfgRescale.toFixed(2) : 'オフ';
   $('flowShiftValue').textContent = o.flowShift > 0 ? o.flowShift.toFixed(1) : '自動';
   $('etaValue').textContent = o.eta > 0 ? o.eta.toFixed(1) : '自動';
   $('distilledGuidanceValue').textContent = o.distilledGuidance > 0 ? o.distilledGuidance.toFixed(1) : '自動';
@@ -715,6 +739,8 @@ function refreshStudio() {
   }
   const tags = [];
   if (o.prediction && o.prediction !== 'auto') tags.push(predictionShort[o.prediction] || o.prediction);
+  if (o.ztsnr && o.ztsnr !== 'auto') tags.push(o.ztsnr === 'on' ? 'ZTSNR' : 'ZTSNRオフ');
+  if (o.cfgRescale > 0) tags.push('Rescale ' + o.cfgRescale.toFixed(2));
   if (o.rngType && o.rngType !== 'auto') tags.push(o.rngType === 'std_default' ? 'RNG: std' : 'RNG: ' + o.rngType.toUpperCase());
   if (o.samplerRngType && o.samplerRngType !== 'auto') tags.push('SRNG: ' + (o.samplerRngType === 'std_default' ? 'std' : o.samplerRngType.toUpperCase()));
   if (o.eta > 0) tags.push('ETA ' + o.eta.toFixed(1));
@@ -868,6 +894,8 @@ function previewImage(id, focusAct) {
         ? meta('CLIPスキップ', clipSkips[o.clipSkip] ?? String(o.clipSkip))
         : '') +
       (o.prediction && o.prediction !== 'auto' ? meta('予測方式', predictionShort[o.prediction] || o.prediction) : '') +
+      (o.ztsnr && o.ztsnr !== 'auto' ? meta('Zero Terminal SNR', ztsnrModes[o.ztsnr] || o.ztsnr) : '') +
+      (o.cfgRescale > 0 ? meta('CFG Rescale', Number(o.cfgRescale).toFixed(2)) : '') +
       (o.rngType && o.rngType !== 'auto' ? meta('RNG', rngTypes[o.rngType] || o.rngType) : '') +
       (o.samplerRngType && o.samplerRngType !== 'auto' ? meta('サンプラーRNG', rngTypes[o.samplerRngType] || o.samplerRngType) : '') +
       (o.eta > 0 ? meta('ETA', o.eta.toFixed(1)) : '') +

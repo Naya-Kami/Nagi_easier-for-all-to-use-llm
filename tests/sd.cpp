@@ -135,10 +135,16 @@ int main(int argc, char** argv) {
             {"t5xxl_path","t5xxl.safetensors"},{"vae_path","ae.safetensors"}}),"Chroma three-file options");
         std::puts("Multi-format diffusion/encoder/CLIP/T5/VAE bindings OK");
     }
-    for (int n = 256; n <= 1024; n++) {
+    for (int n = 256; n <= 1536; n++) {
         require(NagiPicture::aligned(n)%64==0 && NagiPicture::aligned(n)>=n &&
                 NagiPicture::aligned(n)-n<64, "alignment");
     }
+    require(NagiPicture::validDimensions(832, 1216), "SDXL portrait valid");
+    require(NagiPicture::validDimensions(1216, 832), "SDXL landscape valid");
+    require(NagiPicture::validDimensions(768, 1344), "SDXL tall valid");
+    require(NagiPicture::validDimensions(1024, 1024), "1024 square valid");
+    require(!NagiPicture::validDimensions(1536, 1024), "total pixel budget enforced");
+    require(!NagiPicture::validDimensions(1537, 256), "max edge enforced");
     const int64_t dims[] = {3,512,320};
     std::vector<unsigned char> data(512*320*3);
     for (size_t i=0; i<data.size(); i++) data[i]=(i*7+17)%251;

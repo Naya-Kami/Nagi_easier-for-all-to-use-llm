@@ -158,12 +158,17 @@ struct NagiPicture {
         return aligned((total + count - 1) / count);
     }
 
+    static bool validDimensions(int w, int h) {
+        return w >= 256 && w <= 1536 && h >= 256 && h <= 1536 &&
+               uint64_t(w) * uint64_t(h) <= 1024ull * 1024ull;
+    }
+
     bool configure(sd_opt_t* model, sd_opt_t* gen, const NagiImageInputs& inputs,
                    const NagiDevice& device = {},
                    NagiMiB available = nagiAvailableMiB(), bool boost = false,
                    bool compactRetry = false, bool diskFallback = false) const {
-        if (!gen || !bindImageInputs(model, inputs) || width < 256 || width > 1024 || height < 256 ||
-            height > 1024 || steps < 1 || steps > 100 || clipSkip < 0 || clipSkip > 2 ||
+        if (!gen || !bindImageInputs(model, inputs) || !validDimensions(width, height) ||
+            steps < 1 || steps > 100 || clipSkip < 0 || clipSkip > 2 ||
             seed < 0 || !std::isfinite(cfg) || cfg < 1 || cfg > 15 ||
             !validPrediction(prediction) || !validRng(rngType) || !validRng(samplerRngType) ||
             !validCache(cache) || !validWeightType(weightType) || !validZtsnr(ztsnr) ||
@@ -280,7 +285,7 @@ struct NagiPicture {
     }
 
     NagiRgbView pixels(const sd_tensor_t* t) const {
-        if (width < 256 || width > 1024 || height < 256 || height > 1024) return {};
+        if (!validDimensions(width, height)) return {};
         int w = aligned(width), h = aligned(height);
         if (!t || sd_tensor_type(t) != SD_TENSOR_U8 || sd_tensor_rank(t) != 3 ||
             sd_tensor_dim(t, 0) != 3 || sd_tensor_dim(t, 1) != w || sd_tensor_dim(t, 2) != h ||

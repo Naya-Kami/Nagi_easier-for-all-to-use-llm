@@ -93,11 +93,28 @@ inline int generate(const NagiPicture& picture, const NagiImageInputs& inputs, R
             else if (diskFallback) onStage("cpu-disk");
         }
 
-        struct Steps { const Progress& progress; } steps{progress};
+        struct Steps {
+            const Progress& progress;
+            const StageNotify& onStage;
+            std::string lastStage;
+        } steps{progress, onStage, {}};
         auto update = [](const sd_generation_progress_t* info, void* data) {
-            if (!info || !info->stage || std::strcmp(info->stage, "sampling")) return;
+            if (!info || !info->stage) return;
             auto& s = *static_cast<Steps*>(data);
-            s.progress(info->completed, info->total);
+            if (std::strcmp(info->stage, "sampling") == 0) {
+                s.progress(info->completed, info->total);
+                return;
+            }
+            if (!s.onStage) return;
+            if (std::strcmp(info->stage, "loading") == 0 ||
+                std::strcmp(info->stage, "preparing") == 0 ||
+                std::strcmp(info->stage, "vae_encode") == 0 ||
+                std::strcmp(info->stage, "vae_decode") == 0) {
+                if (s.lastStage != info->stage) {
+                    s.lastStage = info->stage;
+                    s.onStage(info->stage);
+                }
+            }
         };
         sd_ctx_t* raw = nullptr;
         auto status = sd_ctx_create(model.get(), &raw);

@@ -155,6 +155,10 @@ fn device_status(line: &str) -> Option<&'static str> {
         "D cpu-disk" => Some("省メモリモードで再試行中（CPU・ディスク併用）"),
         "D integrated" => Some("モデルを読み込み中（内蔵GPU）"),
         "D discrete" => Some("モデルを読み込み中（専用GPU）"),
+        "D loading" => Some("モデルを読み込み中"),
+        "D preparing" => Some("プロンプト・条件を準備中"),
+        "D vae_encode" => Some("画像をエンコード中"),
+        "D vae_decode" => Some("画像をデコード中（仕上げ）"),
         _ => None,
     }
 }

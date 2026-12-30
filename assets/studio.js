@@ -4,10 +4,18 @@
 // can still fit. A typed dimension is never silently rounded on save.
 const ratios = [
   [1, 1, '正方形', [256, 320, 384, 448, 512, 640, 768, 896, 1024]],
-  [3, 4, '縦長', [384, 448, 512, 640, 768, 896, 1024]],
-  [4, 3, '横長', [384, 448, 512, 640, 768, 896, 1024]],
-  [9, 16, '壁紙', [512, 640, 768, 896, 1024]],
-  [16, 9, 'ワイド', [512, 640, 768, 896, 1024]],
+  [3, 4, '縦長', [384, 448, 512, 640, 768, 896, 1024, 1152]],
+  [4, 3, '横長', [384, 448, 512, 640, 768, 896, 1024, 1152]],
+  [9, 16, '壁紙', [512, 640, 768, 896, 1024, 1152, 1280]],
+  [16, 9, 'ワイド', [512, 640, 768, 896, 1024, 1152, 1280]],
+];
+const sdxlSizePresets = [
+  [832, 1216, '縦長'],
+  [1216, 832, '横長'],
+  [896, 1152, '3:4付近'],
+  [1152, 896, '4:3付近'],
+  [768, 1344, '9:16付近'],
+  [1344, 768, '16:9付近'],
 ];
 const qualityLabels = [
   ['下書き', '構図を手早く確認'],
@@ -394,7 +402,7 @@ function settings(kind, entry) {
             ${button('swap', 'swap', '幅と高さを入れ替え')}
             <label>高さ（px）<input id="heightPx" type="text" inputmode="numeric" maxlength="4" autocomplete="off"></label>
           </div>
-          <p class="hint">各辺256〜1,024 px。64の倍数以外は中央を切り出して保存します。</p>
+          <p class="hint">各辺256〜1,536 px・総ピクセル数1,048,576 px（1024×1024相当）以下。64の倍数以外は中央を切り出して保存します。</p>
         </div>
         <div id="effort" role="status"><i></i><span></span></div>
         ${format && !format.lora ? '<p class="hint">' + esc(format.name) + 'ではLoRAは使えません。</p>' : loraLink('image')}
@@ -562,7 +570,7 @@ function populateImage(opts) {
     !ratios.some(
       (r) =>
         r[0] * opts.height === r[1] * opts.width && r[3].includes(Math.max(opts.width, opts.height)),
-    ),
+    ) && !sdxlSizePresets.some((p) => p[0] === opts.width && p[1] === opts.height),
   );
 }
 function unicodeDigits(v) {
@@ -623,7 +631,10 @@ function manualSize(open) {
   $('editSize').innerHTML = icon(open ? 'check' : 'pen') + (open ? '入力完了' : '数値入力');
 }
 function validDimension(n) {
-  return n >= 256 && n <= 1024;
+  return n >= 256 && n <= 1536;
+}
+function validSize(w, h) {
+  return validDimension(w) && validDimension(h) && w * h <= 1024 * 1024;
 }
 function progressTrack(el) {
   el.style.setProperty('--progress', ((+el.value - el.min) / (el.max - el.min)) * 100 + '%');
@@ -643,9 +654,11 @@ function refreshStudio() {
   progressTrack($('distilledGuidance'));
   const o = readStudio();
   const guide = currentSettingsGuide;
-  const dimValid = validDimension(o.width) && validDimension(o.height);
+  const edgeValid = validDimension(o.width) && validDimension(o.height);
+  const dimValid = validSize(o.width, o.height);
   const stepsValid = validSteps(o.steps);
   const aspect = dimValid ? ratios.find((r) => r[0] * o.height === r[1] * o.width) : null;
+  const sdxlPreset = dimValid ? sdxlSizePresets.find((p) => p[0] === o.width && p[1] === o.height) : null;
   const qIdx = stepsValid ? guide.presets.indexOf(o.steps) : -1;
   panel
     .querySelectorAll('[data-act="quality"]')
@@ -667,16 +680,21 @@ function refreshStudio() {
       ? qualityLabels[qIdx][1]
       : 'カスタム · ' + o.steps + 'ステップ' + (stepOutOfRange ? '（推奨外）' : '');
   $('stepInfo').classList.toggle('warnText', !stepsValid || stepOutOfRange);
-  $('ratioInfo').textContent = aspect ? aspect[2] : 'カスタム';
+  $('ratioInfo').textContent = aspect ? aspect[2] : sdxlPreset ? 'SDXL · ' + sdxlPreset[2] : 'カスタム';
   const presets = aspect ? aspect[3].map((n) => dimensions(aspect, n)) : [];
-  if (!aspect && dimValid) presets.push([o.width, o.height]);
+  if (!aspect && !sdxlPreset && dimValid) presets.push([o.width, o.height]);
   if (aspect && !aspect[3].includes(Math.max(o.width, o.height)))
     presets.unshift([o.width, o.height]);
+  const sdxlOptions = sdxlSizePresets
+    .map((p) => '<option value="' + p[0] + 'x' + p[1] + '">' + p[0] + ' × ' + p[1] + ' px（' + p[2] + '）</option>')
+    .join('');
   const preset = $('pixelPreset');
   preset.innerHTML =
     presets
       .map((p) => '<option value="' + p.join('x') + '">' + p.join(' × ') + ' px</option>')
-      .join('') + '<option value="custom">サイズを指定</option>';
+      .join('') +
+    '<optgroup label="SDXL 定番サイズ">' + sdxlOptions + '</optgroup>' +
+    '<option value="custom">サイズを指定</option>';
   preset.value = dimValid ? o.width + 'x' + o.height : 'custom';
   $('cfgValue').textContent = o.cfg.toFixed(1);
   $('cfgRescaleValue').textContent = o.cfgRescale > 0 ? o.cfgRescale.toFixed(2) : 'オフ';
@@ -770,9 +788,11 @@ function refreshStudio() {
   const info = $('effort');
   info.className = grade;
   const tips = {
-    invalid: !dimValid
-      ? '幅と高さを256〜1,024の整数にしてください。'
-      : 'ステップ数を1〜100の整数にしてください。',
+    invalid: !edgeValid
+      ? '幅と高さを256〜1,536の整数にしてください。'
+      : !dimValid
+        ? '総ピクセル数を1,048,576 px（1024×1024相当）以下にしてください。'
+        : 'ステップ数を1〜100の整数にしてください。',
     high: '負荷が高めです。メモリ不足のときは512 px以下でお試しください。',
     medium: '生成に時間がかかります。小さくすると負荷が下がります。',
     normal:
@@ -802,7 +822,12 @@ async function saveStudio() {
   const o = readStudio();
   if (!validDimension(o.width) || !validDimension(o.height)) {
     focusField(!validDimension(o.width) ? 'widthPx' : 'heightPx');
-    toast('幅と高さは256〜1,024の整数で入力してください');
+    toast('幅と高さは256〜1,536の整数で入力してください');
+    return;
+  }
+  if (!validSize(o.width, o.height)) {
+    focusField('widthPx');
+    toast('画像サイズは総ピクセル数1,048,576 px（1024×1024相当）以下にしてください');
     return;
   }
   if (!validSteps(o.steps)) {

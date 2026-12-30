@@ -542,6 +542,22 @@ public final class Inference extends Service {
             notifyUi(1, "省メモリモードで再試行中（CPU・ディスク併用）");
             return;
         }
+        if ("loading".equals(kind)) {
+            notifyUi(1, "モデルを読み込み中");
+            return;
+        }
+        if ("preparing".equals(kind)) {
+            notifyUi(1, "プロンプト・条件を準備中");
+            return;
+        }
+        if ("vae_encode".equals(kind)) {
+            notifyUi(1, "画像をエンコード中");
+            return;
+        }
+        if ("vae_decode".equals(kind)) {
+            notifyUi(1, "画像をデコード中（仕上げ）");
+            return;
+        }
         String label = "wifi".equals(kind) ? "端末間の分散" : "integrated".equals(kind) ? "内蔵GPU" :
                        "discrete".equals(kind) ? "専用GPU" : "CPU";
         notifyUi(1, "モデルを読み込み中（" + label + "）");

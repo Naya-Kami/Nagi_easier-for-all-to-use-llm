@@ -436,12 +436,25 @@ fn legacy_picture_preferences_and_atomic_validation() {
     a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
     v["steps"] = json!(1);
     a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
+    v["width"] = json!(832);
+    v["height"] = json!(1216);
+    a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
+    v["width"] = json!(1024);
+    v["height"] = json!(1024);
+    a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
+    v["width"] = json!(421);
+    v["height"] = json!(1024);
     v["steps"] = json!(100);
     a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
     let before = fs::read(&file).unwrap();
+    // 1536x1024 exceeds total pixel budget (1,048,576 px).
+    let mut too_big = v.clone();
+    too_big["width"] = json!(1536);
+    too_big["height"] = json!(1024);
+    assert!(execute(&a.0, json!({"op":"settings","imageSettings":too_big,"budget":1024})).is_err());
     for (key, bad) in [
         ("width", json!(255)),
-        ("height", json!(1025)),
+        ("height", json!(1537)),
         ("height", json!(320.5)),
         ("width", json!("450")),
         ("steps", json!(0)),

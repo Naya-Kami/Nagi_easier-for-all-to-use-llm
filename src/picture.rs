@@ -17,10 +17,14 @@ pub fn defaults(side: &Value) -> Value {
 }
 
 pub fn checked(v: &Value) -> Result<Value> {
-    if !matches!(v["width"].as_u64(), Some(256..=1024))
-        || !matches!(v["height"].as_u64(), Some(256..=1024))
-    {
-        return Err("幅と高さは256〜1,024の整数で入力してください。");
+    let (Some(w), Some(h)) = (v["width"].as_u64(), v["height"].as_u64()) else {
+        return Err("幅と高さは256〜1,536の整数で入力してください。");
+    };
+    if !(256..=1536).contains(&w) || !(256..=1536).contains(&h) {
+        return Err("幅と高さは256〜1,536の整数で入力してください。");
+    }
+    if w * h > 1024 * 1024 {
+        return Err("画像サイズは総ピクセル数1,048,576 px（1024×1024相当）以下にしてください。");
     }
     if !matches!(v["steps"].as_u64(), Some(1..=100)) {
         return Err("ステップ数は1〜100の整数で入力してください。");

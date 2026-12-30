@@ -14,6 +14,24 @@ inline bool nagiCanRepack(bool boost, int budget, uint64_t modelMiB, NagiMiB roo
            *room >= 1024 && *room - 1024 >= modelMiB;
 }
 
+// Scale context window with available memory so longer chats stay coherent
+// on capable machines while constrained devices keep the compact 2048 window.
+inline int nagiChatContextLimit(int trainCtx, NagiMiB room) {
+    int cap = 2048;
+    if (sizeof(void*) >= 8 && room) {
+        if (*room >= 3072) cap = 8192;
+        else if (*room >= 1024) cap = 4096;
+    }
+    return trainCtx > 0 ? std::min(cap, trainCtx) : cap;
+}
+
+// Cap thinking tokens on small models so reasoning improves accuracy without
+// starving the visible reply or looping indefinitely.
+inline int nagiThoughtBudget(int budget) {
+    const int half = std::max(96, budget / 2);
+    return std::min(half, 384);
+}
+
 struct NagiGpuPlan {
     int layers = 0;
     uint64_t cpuBytes = 0;

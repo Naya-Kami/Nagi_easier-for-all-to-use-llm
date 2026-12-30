@@ -553,6 +553,9 @@ async function main() {
     await click('stepChip', 1);
     assert.equal(await page.inputValue('#stepsInput'), '1');
     assert.equal(await page.inputValue('#steps'), '1');
+    await click('fastDistilled');
+    assert.equal(await page.inputValue('#stepsInput'), '4');
+    assert.equal(await page.inputValue('#cfg'), '1.5');
     await slider('#steps', 21);
     await slider('#cfg', 5.5);
     await page.fill('#seed', '2147483648');
@@ -568,6 +571,8 @@ async function main() {
     await page.selectOption('#schedule', 'karras');
     await page.selectOption('#prediction', 'v');
     await page.selectOption('#cache', 'fast');
+    await page.selectOption('#weightType', 'q4_K');
+    await page.selectOption('#weightType', 'q5_K');
     await page.selectOption('#weightType', 'q8_0');
     await page.selectOption('#clipSkip', '2');
     await page.locator('#moreTuning').evaluate((e) => e.scrollIntoView({ block: 'start' }));
@@ -584,6 +589,7 @@ async function main() {
     assert.equal(await page.inputValue('#compute input:checked'), 'auto');
     await page.check('#compute input[value="integrated"]');
     await page.selectOption('#budget', '1024');
+    await page.check('#thinking');
     await click('tabImage');
     await click('saveSettings');
     await page.locator('#panel').waitFor({ state: 'hidden' });
@@ -592,6 +598,7 @@ async function main() {
     const saved = await dispatch({ op: 'load' });
     assert.equal(saved.compute, 'integrated');
     assert.equal(saved.highPerformance, true);
+    assert.equal(saved.thinking, true);
     assert.equal(saved.budget, 1024);
     assert.deepEqual(saved.imageSettings, {
       width: 649,

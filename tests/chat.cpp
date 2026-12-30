@@ -113,6 +113,22 @@ static void contextRetries() {
               "reduce physical microbatch only");
     }
     check(!nagiReduceMicrobatch(cp), "single-token fallback terminates");
+    check(nagiChatContextLimit(32768, {}) == 2048, "unknown room keeps 2048 context");
+    check(nagiChatContextLimit(32768, 512) == 2048, "tight room keeps 2048 context");
+    check(nagiChatContextLimit(32768, 1024) == (sizeof(void*) >= 8 ? 4096 : 2048),
+          "1 GiB room expands context to 4096 on 64-bit");
+    check(nagiChatContextLimit(32768, 3072) == (sizeof(void*) >= 8 ? 8192 : 2048),
+          "3 GiB room expands context to 8192 on 64-bit");
+    check(nagiChatContextLimit(1024, 8192) == 1024, "respect model train context cap");
+    check(nagiThoughtBudget(256) == 128 && nagiThoughtBudget(512) == 256 &&
+          nagiThoughtBudget(1024) == 384 && nagiThoughtBudget(64) == 96,
+          "thought budget bounded for small models");
+    check(nagi_chat::stripThought("<think>\nstep 1\n</think>\n\n答えです") == "答えです",
+          "strip Qwen3 thought block from history");
+    check(nagi_chat::stripThought("<|channel>thought\nreasoning<channel|>\n回答") == "回答",
+          "strip Gemma 4 thought block from history");
+    check(nagi_chat::stripThought("通常の返答") == "通常の返答",
+          "leave plain assistant replies intact");
 }
 
 static void chat(const char* file) {

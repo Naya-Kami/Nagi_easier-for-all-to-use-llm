@@ -23,7 +23,8 @@ extern "C" JNIEXPORT jstring JNICALL Java_jp_nagi_chat_Inference_wifi(JNIEnv* en
 #include <stdexcept>
 extern "C" JNIEXPORT jint JNICALL Java_jp_nagi_chat_Inference_chat(JNIEnv* env, jobject me,
                                                                    jstring path, jobjectArray input,
-                                                                   jint budget, jobjectArray paths,
+                                                                   jint budget, jboolean thinking,
+                                                                   jobjectArray paths,
                                                                    jfloatArray weights, jstring wifiPeers) {
     try {
         if (!nagiSetWifiPeers(env, wifiPeers)) return 3;
@@ -92,7 +93,7 @@ extern "C" JNIEXPORT jint JNICALL Java_jp_nagi_chat_Inference_chat(JNIEnv* env, 
             [&](const NagiDevice& device) {
                 nagiReportDevice(env, me, device);
                 if (env->ExceptionCheck()) throw runtime_error("device callback failed");
-            });
+            }, thinking != JNI_FALSE);
     } catch (...) {
         if (env->ExceptionCheck()) env->ExceptionClear();
         return 3;

@@ -553,6 +553,14 @@ fn main() {
         });
     }
 
+    {
+        let watch = Arc::clone(&state);
+        std::thread::spawn(move || loop {
+            std::thread::sleep(Duration::from_secs(30));
+            watch.reap_idle_resident();
+        });
+    }
+
     if args.exit_on_close {
         let watch = Arc::clone(&state);
         let sf = server_file.clone();

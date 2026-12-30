@@ -25,7 +25,7 @@ public final class Inference extends Service {
 
     static native String wifi(String command);
     private String wifiPeers = "";
-    private native int chat(String path, byte[][] turns, int budget,
+    private native int chat(String path, byte[][] turns, int budget, boolean thinking,
         String[] paths, float[] weights, String peers);
     private native int[] image(String[] bindings, byte[] prompt, byte[] negative, int width,
         int height, int steps, int seed, int clipSkip, float cfg, byte[] sampler, byte[] schedule,
@@ -655,7 +655,8 @@ public final class Inference extends Service {
                 notifyUi(3, "");
             } else {
                 loadEngine("nagi_llama", job);
-                int code = chat(file.getPath(), messages, job.getInt("budget"), paths, weights, wifiPeers);
+                int code = chat(file.getPath(), messages, job.getInt("budget"),
+                    job.optBoolean("thinking", false), paths, weights, wifiPeers);
                 String reply = answer.text();
                 if (code == 1)
                     notifyUi(5, "このGGUFを開けません。対応形式やファイルの破損をご確認ください。");

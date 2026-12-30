@@ -102,6 +102,7 @@ fn view(state: &Value) -> Value {
         .ok()
         .map(|i| &state["chats"][i]);
     json!({"models":models,"loras":state["loras"],"active":state["active"],"chat":chat,"budget":state["budget"],
+           "thinking":state["thinking"] == true,
            "appearance":state["appearance"],
            "compute":compute_mode(state).unwrap_or("auto"),"highPerformance":state["highPerformance"] == true,
            "imageFormats":image_formats::catalog(),
@@ -142,6 +143,7 @@ fn job(model: &Value, chat: &Value, st: &Value) -> Value {
         messages.reverse();
     }
     json!({"model":model["id"],"loras":model["loras"].as_array().cloned().unwrap_or_default(),"turns":messages,"image":model["type"]=="image","budget":st["budget"],
+           "thinking":st["thinking"] == true,
            "compute":compute_mode(st).unwrap_or("auto"),"highPerformance":st["highPerformance"] == true,
            "imageSettings":entries.last().unwrap()["imageSettings"]})
 }
@@ -273,6 +275,12 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
                         return Err("設定値をご確認ください。");
                     }
                     st["highPerformance"] = value.clone();
+                }
+                if let Some(value) = a.get("thinking") {
+                    if !value.is_boolean() {
+                        return Err("設定値をご確認ください。");
+                    }
+                    st["thinking"] = value.clone();
                 }
                 let options = if a.get("imageSettings").is_some() {
                     picture::checked(&a["imageSettings"])?

@@ -163,6 +163,7 @@ async function main() {
     await page.waitForFunction(() => document.getElementById('model').textContent === 'sample');
     await click('models');
     await click('select');
+    await page.locator('#panel').waitFor({ state: 'hidden' });
     await page.waitForSelector('.tile');
     await click('example');
     await click('send');
@@ -232,6 +233,15 @@ async function main() {
     await click('send');
     await page.waitForSelector('.actions button');
     await shot('translation');
+    const thoughtCheck = await page.evaluate(() => ({
+      html: format('<think>思考<b>1</b></think>\n\n**答え**'),
+      split: splitThought('<think>内部メモ</think>\n\n本文です'),
+    }));
+    assert(thoughtCheck.html.includes('<details class="thoughtBlock">'));
+    assert(thoughtCheck.html.includes('思考&lt;b&gt;1&lt;/b&gt;'));
+    assert(thoughtCheck.html.includes('<strong>答え</strong>'));
+    assert.equal(thoughtCheck.split.thought, '内部メモ');
+    assert.equal(thoughtCheck.split.answer, '本文です');
     await click('history');
     await page.waitForSelector('#historyList .row');
     await shot('saved');

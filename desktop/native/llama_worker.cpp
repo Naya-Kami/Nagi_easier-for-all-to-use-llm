@@ -7,23 +7,10 @@
 
 using namespace std;
 
-int main(int argc, char** argv) {
-    nagiBinaryStdio();
-    if (argc == 2 && !std::strcmp(argv[1], "--devices")) return nagiListGpus();
-    if (argc == 2 && !std::strcmp(argv[1], "--probe")) {
-        return nagiProbeGpu();
-    }
-    if (argc == 2 && !std::strcmp(argv[1], "--wifi")) {
-        string line;
-        while (getline(cin, line)) cout << nagiWifiControl(line) << endl;
-        nagiWifiControl("stop");
-        nagiWifiControl("clear");
-        return 0;
-    }
-    vector<NagiJobField> fields;
-    if (!readJobFields(cin, fields)) return 1;
+static int runChatJob(nagi_chat::Session& session, const vector<NagiJobField>& fields, bool resident) {
     string modelPath;
     int budget = 512;
+    bool thinking = false;
     vector<string> turns;
     NagiAdapters adapters;
     string pendingLora;
@@ -37,8 +24,9 @@ int main(int argc, char** argv) {
             auto res = std::from_chars(begin, end, parsed);
             if (res.ec == std::errc{} && res.ptr == end)
                 budget = max(64, min(2048, parsed));
-        }
-        else if (f.key == "turn") turns.push_back(f.value);
+        } else if (f.key == "thinking") {
+            thinking = (f.value == "1" || f.value == "true");
+        } else if (f.key == "turn") turns.push_back(f.value);
         else if (f.key == "lora_path") {
             if (havePendingLora) return 5;
             pendingLora = f.value;
@@ -54,7 +42,7 @@ int main(int argc, char** argv) {
     }
     if (havePendingLora || modelPath.empty() || turns.empty()) return 1;
     try {
-        return nagi_chat::generate(
+        return session.generate(
             modelPath, turns, budget,
             [](const char* data, int n) {
                 fprintf(stdout, "T %d\n", n);
@@ -66,8 +54,39 @@ int main(int argc, char** argv) {
                 fprintf(stdout, "P %d %d %d %d %d\n", done, total, wifi.remote_mib, wifi.peers, wifi.gpu_mib);
                 fflush(stdout);
             },
-            adapters, nagiReportDevice);
+            adapters, nagiReportDevice, thinking, resident);
     } catch (...) {
+        session.reset();
         return 3;
     }
+}
+
+int main(int argc, char** argv) {
+    nagiBinaryStdio();
+    if (argc == 2 && !std::strcmp(argv[1], "--devices")) return nagiListGpus();
+    if (argc == 2 && !std::strcmp(argv[1], "--probe")) {
+        return nagiProbeGpu();
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--wifi")) {
+        string line;
+        while (getline(cin, line)) cout << nagiWifiControl(line) << endl;
+        nagiWifiControl("stop");
+        nagiWifiControl("clear");
+        return 0;
+    }
+    if (argc == 2 && !std::strcmp(argv[1], "--serve")) {
+        nagi_chat::Session session;
+        for (;;) {
+            vector<NagiJobField> fields;
+            if (!readJobFields(cin, fields)) break;
+            const int code = runChatJob(session, fields, true);
+            fprintf(stdout, "R %d\n", code);
+            fflush(stdout);
+        }
+        return 0;
+    }
+    vector<NagiJobField> fields;
+    if (!readJobFields(cin, fields)) return 1;
+    nagi_chat::Session session;
+    return runChatJob(session, fields, false);
 }

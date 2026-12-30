@@ -92,7 +92,9 @@ const weightTypes = {
   auto: '自動（空きメモリで最適化）',
   none: 'そのまま（無量子化）',
   q8_0: 'Q8_0（省メモリ・高画質）',
-  q4_0: 'Q4_0（最大省メモリ・最速）',
+  q5_K: 'Q5_K（省メモリ・画質バランス）',
+  q4_K: 'Q4_K（高効率4bit・軽量おすすめ）',
+  q4_0: 'Q4_0（最軽量・最速）',
 };
 const clipSkips = { 0: '自動', 1: '1', 2: '2' };
 const predictions = {
@@ -422,7 +424,7 @@ function settings(kind, entry) {
             </div>
           </div>
           <input id="steps" type="range" min="1" max="100" step="1" aria-label="ステップ数のスライダー">
-          <div class="stepChips" role="group" aria-label="よく使うステップ数">${stepChips}</div>
+          <div class="stepChips" role="group" aria-label="よく使うステップ数">${stepChips}<button type="button" class="stepChip" data-act="fastDistilled">蒸留高速 4歩</button></div>
           <p class="hint" id="stepAdvice"></p>
           <label for="cfg">指示の強さ（CFG）<output id="cfgValue"></output></label>
           <input id="cfg" type="range" min="1" max="15" step="0.5">
@@ -469,7 +471,7 @@ function settings(kind, entry) {
             <label>高速化キャッシュ<select id="cache">${optionLabels(cacheModes)}</select></label>
             <label>重みの軽量化<select id="weightType">${optionLabels(weightTypes)}</select></label>
           </div>
-          <p class="hint">高速化キャッシュ（6ステップ以上）は途中の計算を省略して生成を約1.5倍高速化します。重みの軽量化は自動時に空きメモリやCPU環境に応じてQ8_0/Q4_0で省メモリ化します（V-pred系は画質保護のため自動時は最大Q8_0、量子化済みGGUF・FP8はそのまま使用）。</p>
+          <p class="hint">高速化キャッシュ（6ステップ以上）は途中の計算を省略して生成を約1.5倍高速化します。重みの軽量化は自動時に空きメモリに応じて Q8_0 / Q5_K / Q4_K で省メモリ化します（VAE は元の高精度を維持、V-pred 系は自動時最大 Q8_0、量子化済み GGUF・FP8 はそのまま使用）。</p>
         </div>
         ${note ? '<p class="hint supportNote">' + note + '</p>' : ''}
         ${scopeHtml}
@@ -480,8 +482,14 @@ function settings(kind, entry) {
         <div class="budgetInfo">
           <strong id="budgetLabel"></strong>
           <div class="budgetTrack" aria-hidden="true"><i></i><i></i><i></i></div>
-          <p class="hint" id="budgetHint">履歴・質問・返答の合計は最大2,048トークンです。入力が長い場合やモデルの制限によって、返答が短くなったり、古い発言が省かれたりします。</p>
+          <p class="hint" id="budgetHint">履歴・質問・返答の合計は空きメモリに応じて最大2,048〜8,192トークンまで自動調整されます。入力が長い場合やモデルの制限によって、返答が短くなったり、古い発言が省かれたりします。</p>
         </div>
+        <label class="computeChoice performanceChoice">
+          <input id="thinking" type="checkbox" role="switch" aria-labelledby="thinkingTitle" aria-describedby="thinkingHint">
+          <span><b id="thinkingTitle">じっくり考える（思考モード）</b>
+            <small id="thinkingHint">Qwen3 / Gemma 4 などの軽量モデルで、回答前に短い思考を行って精度を高めます。応答が少し長くなります。</small>
+            <i aria-hidden="true"></i></span>
+        </label>
         ${loraLink('chat')}
       </div>
       <div id="runtimeSettings">
@@ -521,6 +529,7 @@ function settings(kind, entry) {
     $('chatPanel').dataset.budget = value;
   };
   $('budget').onchange();
+  $('thinking').checked = state.thinking === true;
   $('highPerformance').checked = state.highPerformance === true;
   settingsSection(picture);
   populateImage(entry ? entry.imageSettings : effectiveImageSettings(model));
@@ -844,6 +853,7 @@ async function saveStudio() {
     const payload = {
       compute: $('compute').dataset.choice,
       highPerformance: $('highPerformance').checked,
+      thinking: $('thinking').checked,
       budget: +$('budget').value,
       imageSettings: o,
     };
@@ -995,6 +1005,13 @@ async function studioAction(act, id) {
       refreshStudio();
       toast('推奨設定を反映しました。保存すると確定します');
       break;
+    case 'fastDistilled':
+      $('steps').value = 4;
+      $('stepsInput').value = 4;
+      $('cfg').value = 1.5;
+      refreshStudio();
+      toast('蒸留・高速設定（4ステップ / CFG 1.5）を反映しました');
+      break;
     case 'clearModelSettings': {
       const model = activeImageModel();
       if (!model) break;
@@ -1045,6 +1062,7 @@ async function studioAction(act, id) {
       if ($('imagePanel').hidden) {
         $('budget').value = '512';
         $('budget').onchange();
+        $('thinking').checked = false;
       } else {
         populateImage(imageDefaults);
         tune(false, false);

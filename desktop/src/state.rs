@@ -117,6 +117,7 @@ pub struct AppState {
     inference_running: Arc<AtomicBool>,
     inference_cancelled: Arc<AtomicBool>,
     inference_child: Arc<Mutex<Option<Child>>>,
+    chat_resident: Arc<Mutex<Option<inference::ChatResident>>>,
     active_job: Arc<Mutex<Option<ActiveJob>>>,
 }
 
@@ -140,6 +141,7 @@ impl AppState {
             inference_running: Arc::new(AtomicBool::new(false)),
             inference_cancelled: Arc::new(AtomicBool::new(false)),
             inference_child: Arc::new(Mutex::new(None)),
+            chat_resident: Arc::new(Mutex::new(None)),
             active_job: Arc::new(Mutex::new(None)),
         };
         state.startup_recover();
@@ -206,9 +208,19 @@ impl AppState {
         }
     }
 
+    pub fn reap_idle_resident(&self) {
+        if !self.inference_running.load(Ordering::SeqCst) {
+            inference::reap_idle_chat_resident(
+                &self.chat_resident,
+                std::time::Duration::from_secs(180),
+            );
+        }
+    }
+
     pub fn shutdown(&self) {
         self.cancel_transfer();
         self.cancel_inference();
+        inference::clear_chat_resident(&self.chat_resident);
         self.wifi.lock().unwrap_or_else(|e| e.into_inner()).shutdown();
         self.sleep.clear();
     }
@@ -671,6 +683,7 @@ impl AppState {
                         job["wifi"] = Value::String(me.wifi.lock().unwrap_or_else(|e| e.into_inner()).config());
                         let handles = inference::RunnerHandles {
                             active_child: Arc::clone(&me.inference_child),
+                            chat_resident: Arc::clone(&me.chat_resident),
                             cancelled: Arc::clone(&me.inference_cancelled),
                         };
                         inference::run_job(
@@ -732,6 +745,8 @@ impl AppState {
                 if self.inference_running.load(Ordering::SeqCst) {
                     return Err("生成を停止してからモデルを管理してください。".to_string());
                 }
+                // Release any resident worker mmap handles before removing/editing model or LoRA files.
+                inference::clear_chat_resident(&self.chat_resident);
                 return self.call_core(a);
             }
             _ => return Err("操作を完了できませんでした。".to_string()),

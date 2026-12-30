@@ -94,7 +94,7 @@ int main(int argc, char** argv) {
         p.prediction = "auto";
     }
     for (const auto cm : {"off","fast","spectrum"}) {
-        for (const auto wt : {"auto","none","q8_0","q4_0"}) {
+        for (const auto wt : {"auto","none","q8_0","q5_K","q4_K","q4_0"}) {
             Option model(sd_ctx_opt_create(), sd_opt_free), gen(sd_img_gen_opt_create(), sd_opt_free);
             p.steps = 16;
             p.cache = cm;
@@ -224,12 +224,14 @@ int main(int argc, char** argv) {
                 "use q8_0 when room is below 512 MiB");
         require(std::strcmp(nagiImageQuantType({2048, 2048, 0}, 1500, 0), "q8_0") == 0,
                 "use q8_0 when peak stage exceeds available RAM");
-        require(std::strcmp(nagiImageQuantType({2048, 2048, 0}, 900, 0), "q4_0") == 0,
-                "use q4_0 when peak stage exceeds 2x available RAM");
+        require(std::strcmp(nagiImageQuantType({2048, 2048, 0}, 1200, 0), "q5_K") == 0,
+                "use q5_K when peak stage exceeds 1.5x available RAM");
+        require(std::strcmp(nagiImageQuantType({2048, 2048, 0}, 900, 0), "q4_K") == 0,
+                "use q4_K when peak stage exceeds 2x available RAM");
         require(std::strcmp(nagiImageQuantType({2048, 2048, 0}, 900, 0, false, false, true), "q8_0") == 0,
                 "cap v-pred auto quantization at q8_0");
-        require(std::strcmp(nagiImageQuantType({1024, 1024, 0}, 0, 0, false, true, false, true), "q4_0") == 0,
-                "quantize small models during CpuCompact retry");
+        require(std::strcmp(nagiImageQuantType({1024, 1024, 0}, 0, 0, false, true, false, true), "q4_K") == 0,
+                "quantize small models to q4_K during CpuCompact retry");
         require(std::strcmp(nagiImageQuantType({1024, 1024, 0}, 0, 0, false, true, true, true), "q8_0") == 0,
                 "cap v-pred quantization at q8_0 during CpuCompact retry");
         require(std::strcmp(nagiImageQuantType({6500, 6500, 0}, 7500, 1000, false, true), "q8_0") == 0,
@@ -262,8 +264,14 @@ int main(int argc, char** argv) {
                     "params_backend=CPU option accepted");
             require(sd_opt_set_string(gm.get(), "wtype", "q8_0") == 0,
                     "wtype=q8_0 option accepted");
+            require(sd_opt_set_string(gm.get(), "wtype", "q5_K") == 0,
+                    "wtype=q5_K option accepted");
+            require(sd_opt_set_string(gm.get(), "wtype", "q4_K") == 0,
+                    "wtype=q4_K option accepted");
             require(sd_opt_set_string(gm.get(), "wtype", "q4_0") == 0,
                     "wtype=q4_0 option accepted");
+            require(sd_opt_set_string(gm.get(), "tensor_type_rules", "^first_stage_model\\.=f32,^vae\\.=f32") == 0,
+                    "VAE preservation tensor_type_rules accepted");
         }
 
         std::error_code ec;

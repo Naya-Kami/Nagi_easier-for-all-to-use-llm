@@ -85,8 +85,8 @@ inline NagiImageWeights nagiImageWeights(const NagiImageInputs& inputs,
 // the peak stage exceeds available memory (or on CPU when headroom is modest,
 // where Q8_0 halves RAM and unlocks AVX2/AVX-512 VNNI int8 SIMD).
 // Already-quantized and FP8 weights stay untouched (enforced by sd_no_swap.cmake).
-// For v-pred / edm_v checkpoints, auto-quantization caps at q8_0 so q4_0 does
-// not severely degrade velocity predictions.
+// For v-pred / edm_v checkpoints, auto-quantization caps at q8_0 so 4/5-bit
+// quantization does not degrade velocity predictions.
 inline const char* nagiImageQuantType(const NagiImageWeights& winfo,
                                       NagiMiB available, NagiMiB room, bool keepMapped = false,
                                       bool cpuOnly = false, bool preserveVPred = false,
@@ -95,10 +95,11 @@ inline const char* nagiImageQuantType(const NagiImageWeights& winfo,
     // copy. Keep the source representation during distributed placement.
     if (keepMapped) return nullptr;
     if (compactRetry) {
-        return preserveVPred ? "q8_0" : "q4_0";
+        return preserveVPred ? "q8_0" : "q4_K";
     }
     if (!available || winfo.peakPhaseMiB < 1536) return nullptr;
-    if (winfo.peakPhaseMiB > *available * 2) return preserveVPred ? "q8_0" : "q4_0";
+    if (winfo.peakPhaseMiB > *available * 2) return preserveVPred ? "q8_0" : "q4_K";
+    if (!preserveVPred && winfo.peakPhaseMiB * 2 > *available * 3) return "q5_K";
     if (winfo.peakPhaseMiB > *available || (room && *room < 512)) return "q8_0";
     if (cpuOnly && winfo.peakPhaseMiB >= 2048 && room && *room < 1536) return "q8_0";
     return nullptr;
@@ -132,7 +133,8 @@ struct NagiPicture {
     }
 
     static bool validWeightType(const std::string& w) {
-        return w.empty() || w == "auto" || w == "none" || w == "q8_0" || w == "q4_0";
+        return w.empty() || w == "auto" || w == "none" ||
+               w == "q8_0" || w == "q5_K" || w == "q4_K" || w == "q4_0";
     }
 
     static bool validZtsnr(const std::string& z) {
@@ -198,14 +200,16 @@ struct NagiPicture {
         if (!diskFallback) {
             if (compactRetry) {
                 wtype = nagiImageQuantType(winfo, available, room, false, true, preserveVPred, true);
-            } else if (weightType == "q8_0" && !keepMapped) {
-                wtype = "q8_0";
-            } else if (weightType == "q4_0" && !keepMapped) {
-                wtype = "q4_0";
+            } else if ((weightType == "q8_0" || weightType == "q5_K" ||
+                        weightType == "q4_K" || weightType == "q4_0") && !keepMapped) {
+                wtype = weightType.c_str();
             } else if (weightType != "none") {
                 wtype = nagiImageQuantType(winfo, available, room, keepMapped, cpuOnly, preserveVPred, false);
             }
         }
+        // Keep VAE tensors in their native floating-point precision when wtype
+        // compresses UNet/DiT/text-encoder weights (sd_no_swap prevents inflation).
+        const char* tensorRules = wtype ? "^first_stage_model\\.=f32,^vae\\.=f32" : nullptr;
         // On normal GPU runs keep the original model mmap eligible for CPU
         // access. Only enable the engine's disk parameter backend on the final
         // CPU last-resort fallback.
@@ -252,6 +256,7 @@ struct NagiPicture {
                  (diskParams && sd_opt_set_string(model, "params_backend", "disk")) ||
                  (hostParams && sd_opt_set_string(model, "params_backend", "CPU")) ||
                  (wtype && sd_opt_set_string(model, "wtype", wtype)) ||
+                 (tensorRules && sd_opt_set_string(model, "tensor_type_rules", tensorRules)) ||
                  (modelArgs && sd_opt_set_string(model, "model_args", modelArgs)) ||
                  (customPrediction && sd_opt_set_string(model, "prediction", prediction.c_str())) ||
                  (!rngType.empty() && rngType != "auto" && sd_opt_set_string(model, "rng_type", rngType.c_str())) ||

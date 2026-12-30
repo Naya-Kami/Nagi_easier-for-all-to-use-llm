@@ -651,6 +651,40 @@ pre:focus-visible {
   top: 12px;
   bottom: auto;
 }
+.thoughtBlock {
+  margin: 0 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--soft);
+  font-size: 0.88em;
+}
+.thoughtBlock summary {
+  cursor: pointer;
+  padding: 7px 12px;
+  color: var(--label);
+  font-weight: 600;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.thoughtBlock summary::-webkit-details-marker {
+  display: none;
+}
+.thoughtBlock summary::before {
+  content: '▸';
+  font-size: 0.9em;
+  transition: transform 0.15s ease;
+}
+.thoughtBlock[open] summary::before {
+  transform: rotate(90deg);
+}
+.thoughtBody {
+  padding: 0 12px 10px;
+  color: var(--muted);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
 @media (prefers-reduced-motion: reduce) {
   button:active,
   #send:active {

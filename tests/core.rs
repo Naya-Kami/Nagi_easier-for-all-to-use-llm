@@ -444,10 +444,17 @@ fn legacy_picture_preferences_and_atomic_validation() {
     a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
     v["width"] = json!(2048);
     v["height"] = json!(2048);
-    a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
+    v["weightType"] = json!("q5_K");
+    a.run(json!({"op":"settings","imageSettings":v,"budget":1024,"thinking":true}));
+    assert_eq!(a.run(json!({"op":"load"}))["thinking"], true);
+    assert!(execute(&a.0, json!({"op":"settings","imageSettings":v,"budget":1024,"thinking":"yes"})).is_err());
+    v["weightType"] = json!("q4_K");
+    a.run(json!({"op":"settings","imageSettings":v,"budget":1024,"thinking":false}));
+    assert_eq!(a.run(json!({"op":"load"}))["thinking"], false);
     v["width"] = json!(421);
     v["height"] = json!(1024);
     v["steps"] = json!(100);
+    v["weightType"] = json!("q8_0");
     a.run(json!({"op":"settings","imageSettings":v,"budget":1024}));
     let before = fs::read(&file).unwrap();
     for (key, bad) in [

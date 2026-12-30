@@ -101,7 +101,7 @@ pub fn checked(v: &Value) -> Result<Value> {
         None | Some(Value::Null) => "auto",
         Some(x) => x.as_str().ok_or("重みの軽量化設定を確認してください。")?,
     };
-    if !matches!(weight_type, "auto" | "none" | "q8_0" | "q4_0") {
+    if !matches!(weight_type, "auto" | "none" | "q8_0" | "q5_K" | "q4_K" | "q4_0") {
         return Err("重みの軽量化設定を確認してください。");
     }
     let rng_type = match v.get("rngType") {

@@ -355,15 +355,28 @@ window.stream = (id, kind, text, append) => {
   const stick = nearBottom() && $('findBar').hidden;
   if (kind === 1) {
     box.innerHTML = '<span class="status" id="progress" role="status"><i class="pulse"></i>' + esc(text) + '</span>';
-  } else if (append) {
-    if (box.firstChild && box.firstChild.nodeType === Node.TEXT_NODE && box.childNodes.length === 1) {
-      box.firstChild.appendData(text);
-    } else {
-      box.textContent = text;
-    }
-  } else if (box.firstChild && box.firstChild.nodeType === Node.TEXT_NODE && text.startsWith(box.firstChild.data)) {
-    box.firstChild.appendData(text.slice(box.firstChild.length));
-  } else box.textContent = text;
+  } else {
+    const raw = append ? (box.dataset.raw || '') + text : text;
+    box.dataset.raw = raw;
+    if (/^\s*(?:<think>|<\|channel>thought)/.test(raw)) {
+      const split = splitThought(raw);
+      if (split.open) {
+        box.innerHTML = '<span class="status" id="progress" role="status"><i class="pulse"></i>考え中…</span>';
+      } else if (box.firstChild && box.firstChild.nodeType === Node.TEXT_NODE && split.answer.startsWith(box.firstChild.data)) {
+        box.firstChild.appendData(split.answer.slice(box.firstChild.length));
+      } else {
+        box.textContent = split.answer;
+      }
+    } else if (append) {
+      if (box.firstChild && box.firstChild.nodeType === Node.TEXT_NODE && box.childNodes.length === 1) {
+        box.firstChild.appendData(text);
+      } else {
+        box.textContent = text;
+      }
+    } else if (box.firstChild && box.firstChild.nodeType === Node.TEXT_NODE && text.startsWith(box.firstChild.data)) {
+      box.firstChild.appendData(text.slice(box.firstChild.length));
+    } else box.textContent = text;
+  }
   if (stick) bottom();
   else updateLatest();
 };
@@ -389,8 +402,9 @@ window.done = (raw) => {
     const item = state && state.chat && state.chat.entries && state.chat.entries.find(e => e.id === id);
     if (item) {
       const body = $('body-' + id);
-      if (body && !body.querySelector('.status') && body.textContent) {
-        item.reply = body.textContent;
+      const recovered = body && (body.dataset.raw || (!body.querySelector('.status') ? body.textContent : ''));
+      if (recovered) {
+        item.reply = recovered;
         item.error = false;
         item.status = 'unsaved';
       } else item.reason = reason;
@@ -1632,7 +1646,9 @@ async function action(act, id, el) {
     case 'copy': {
       const entry = state.chat && state.chat.entries && state.chat.entries.find((e) => e.id === id);
       if (!entry) break;
-      await call('copy', { text: entry[act === 'copy' ? 'reply' : 'text'] || '' });
+      const raw = entry[act === 'copy' ? 'reply' : 'text'] || '';
+      const copied = act === 'copy' ? splitThought(raw).answer || raw : raw;
+      await call('copy', { text: copied });
       toast('コピーしました');
       break;
     }

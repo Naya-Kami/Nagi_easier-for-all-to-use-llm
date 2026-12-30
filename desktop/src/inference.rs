@@ -7,8 +7,52 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+pub struct ChatResident {
+    worker_path: PathBuf,
+    mode: String,
+    high_perf: bool,
+    wifi: String,
+    child: Option<Child>,
+    stdin: Option<ChildStdin>,
+    reader: Option<BufReader<ChildStdout>>,
+    last_used: Instant,
+}
+
+impl Drop for ChatResident {
+    fn drop(&mut self) {
+        self.stdin.take();
+        self.reader.take();
+        if let Some(mut child) = self.child.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+pub fn clear_chat_resident(slot: &Mutex<Option<ChatResident>>) {
+    let old = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
+    drop(old);
+}
+
+pub fn reap_idle_chat_resident(slot: &Mutex<Option<ChatResident>>, max_idle: Duration) {
+    let expired = {
+        let mut guard = slot.lock().unwrap_or_else(|e| e.into_inner());
+        let stale = guard
+            .as_ref()
+            .map(|r| r.last_used.elapsed() >= max_idle)
+            .unwrap_or(false);
+        if stale {
+            guard.take()
+        } else {
+            None
+        }
+    };
+    drop(expired);
+}
+
 pub struct RunnerHandles {
     pub active_child: Arc<Mutex<Option<Child>>>,
+    pub chat_resident: Arc<Mutex<Option<ChatResident>>>,
     pub cancelled: Arc<AtomicBool>,
 }
 
@@ -24,6 +68,14 @@ impl RunnerHandles {
         }
         *active = Some(child);
         pipes
+    }
+
+    fn register_existing(&self, mut child: Child) {
+        let mut active = self.active_child.lock().unwrap_or_else(|e| e.into_inner());
+        if self.cancelled.load(Ordering::Relaxed) {
+            let _ = child.kill();
+        }
+        *active = Some(child);
     }
 
     fn send_failed(&self) -> &'static str {
@@ -280,6 +332,7 @@ pub fn run_job<S, D>(
     );
 
     if is_image {
+        clear_chat_resident(&handles.chat_resident);
         if job["imageBackend"].as_str() != Some("stable-diffusion.cpp") {
             finish_error("この画像生成エンジンは利用できません。", &mut on_done);
             return;
@@ -533,7 +586,7 @@ pub fn run_job<S, D>(
         return;
     }
 
-    // Chat inference path
+    // Chat inference path (reuse warm --serve worker for zero-reload & KV prefix caching)
     let worker = match select_worker(exe_dir, "nagi-llama", mode, &handles.cancelled) {
         Ok(w) => w,
         Err(e) => {
@@ -548,50 +601,123 @@ pub fn run_job<S, D>(
             return;
         }
     };
+    let high_perf = job["highPerformance"] == true;
+    let wifi_cfg = job["wifi"].as_str().unwrap_or("").to_string();
+    let thinking = job["thinking"] == true;
 
-    let mut cmd = worker_command(&worker, mode, &job);
-    let child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(_) => {
-            finish_error("推論エンジンを起動できませんでした。", &mut on_done);
-            return;
+    let write_chat_job = |stdin: &mut ChildStdin| -> std::io::Result<()> {
+        write_field(stdin, "wifi", wifi_cfg.as_bytes())?;
+        write_field(stdin, "model", model_file.to_string_lossy().as_bytes())?;
+        write_field(
+            stdin,
+            "budget",
+            job["budget"].as_i64().unwrap_or(512).to_string().as_bytes(),
+        )?;
+        write_field(stdin, "thinking", if thinking { b"1" } else { b"0" })?;
+        for turn in turns {
+            write_field(stdin, "turn", turn.as_str().unwrap_or("").as_bytes())?;
         }
+        for (p, w) in &adapters {
+            write_field(stdin, "lora_path", p.as_bytes())?;
+            write_field(stdin, "lora_weight", w.to_string().as_bytes())?;
+        }
+        stdin.write_all(b"END\n")?;
+        stdin.flush()
     };
 
-    let (stdin, stdout) = handles.register(child);
-    if let Some(mut stdin) = stdin {
-        let write_res = (|| -> std::io::Result<()> {
-            write_field(&mut stdin, "wifi", job["wifi"].as_str().unwrap_or("").as_bytes())?;
-            write_field(&mut stdin, "model", model_file.to_string_lossy().as_bytes())?;
-            write_field(
-                &mut stdin,
-                "budget",
-                job["budget"].as_i64().unwrap_or(512).to_string().as_bytes(),
-            )?;
-            for turn in turns {
-                write_field(&mut stdin, "turn", turn.as_str().unwrap_or("").as_bytes())?;
+    let mut existing = handles.chat_resident.lock().unwrap_or_else(|e| e.into_inner()).take();
+    let mut reused = false;
+    let (mut stdin_opt, mut reader_opt): (Option<ChildStdin>, Option<BufReader<ChildStdout>>) = (None, None);
+    if let Some(mut res) = existing.take() {
+        let alive = res
+            .child
+            .as_mut()
+            .and_then(|c| c.try_wait().ok())
+            .map(|st| st.is_none())
+            .unwrap_or(false);
+        if alive
+            && res.worker_path == worker
+            && res.mode == mode
+            && res.high_perf == high_perf
+            && res.wifi == wifi_cfg
+            && res.last_used.elapsed() < Duration::from_secs(180)
+        {
+            if let (Some(child), Some(stdin), Some(reader)) =
+                (res.child.take(), res.stdin.take(), res.reader.take())
+            {
+                handles.register_existing(child);
+                stdin_opt = Some(stdin);
+                reader_opt = Some(reader);
+                reused = true;
             }
-            for (p, w) in &adapters {
-                write_field(&mut stdin, "lora_path", p.as_bytes())?;
-                write_field(&mut stdin, "lora_weight", w.to_string().as_bytes())?;
-            }
-            stdin.write_all(b"END\n")?;
-            stdin.flush()
-        })();
-        if write_res.is_err() {
-            finish_error(handles.send_failed(), &mut on_done);
-            return;
         }
+        drop(res);
+    }
+
+    let spawn_fresh = |handles: &RunnerHandles| -> Result<(Option<ChildStdin>, Option<BufReader<ChildStdout>>), &'static str> {
+        let mut cmd = worker_command(&worker, mode, &job);
+        cmd.arg("--serve");
+        let child = cmd
+            .spawn()
+            .map_err(|_| "推論エンジンを起動できませんでした。")?;
+        let (stdin, stdout) = handles.register(child);
+        Ok((stdin, stdout.map(BufReader::new)))
+    };
+
+    if !reused {
+        match spawn_fresh(&handles) {
+            Ok(pipes) => {
+                stdin_opt = pipes.0;
+                reader_opt = pipes.1;
+            }
+            Err(msg) => {
+                finish_error(msg, &mut on_done);
+                return;
+            }
+        }
+    }
+
+    let mut send_ok = false;
+    if let Some(ref mut stdin) = stdin_opt {
+        if write_chat_job(stdin).is_ok() {
+            send_ok = true;
+        }
+    }
+    if !send_ok && reused && !handles.cancelled.load(Ordering::Relaxed) {
+        // Stale resident pipe closed right before write; transparently spawn a fresh worker once.
+        let _ = handles.send_failed();
+        match spawn_fresh(&handles) {
+            Ok(pipes) => {
+                stdin_opt = pipes.0;
+                reader_opt = pipes.1;
+                if let Some(ref mut stdin) = stdin_opt {
+                    send_ok = write_chat_job(stdin).is_ok();
+                }
+            }
+            Err(msg) => {
+                finish_error(msg, &mut on_done);
+                return;
+            }
+        }
+    }
+    if !send_ok {
+        finish_error(handles.send_failed(), &mut on_done);
+        return;
     }
 
     let mut answer_bytes: Vec<u8> = Vec::new();
     let mut last_emit = Instant::now();
-    if let Some(out) = stdout {
-        let mut reader = BufReader::new(out);
+    let mut saw_result = false;
+    let mut code: i32 = 3;
+    if let Some(ref mut reader) = reader_opt {
         let mut line = String::new();
-        while read_bounded_line(&mut reader, &mut line, 64 * 1024).unwrap_or(0) > 0 {
+        while read_bounded_line(reader, &mut line, 64 * 1024).unwrap_or(0) > 0 {
             let trimmed = line.trim_end_matches(&['\r', '\n'][..]);
-            if let Some(msg) = device_status(trimmed) {
+            if let Some(rc_s) = trimmed.strip_prefix("R ") {
+                code = rc_s.trim().parse::<i32>().unwrap_or(3);
+                saw_result = true;
+                break;
+            } else if let Some(msg) = device_status(trimmed) {
                 on_stream(entry_id, 1, msg);
             } else if let Some(rest) = trimmed.strip_prefix("P ") {
                 let mut nums = rest.split_whitespace();
@@ -610,7 +736,7 @@ pub fn run_job<S, D>(
                 }
             } else if let Some(len_s) = trimmed.strip_prefix("T ") {
                 if let Ok(n) = len_s.trim().parse::<usize>() {
-                    if !read_piece(&mut reader, &mut answer_bytes, n) {
+                    if !read_piece(reader, &mut answer_bytes, n) {
                         break;
                     }
                     if last_emit.elapsed().as_millis() >= 80 {
@@ -627,15 +753,44 @@ pub fn run_job<S, D>(
     }
 
     let child_opt = handles.active_child.lock().unwrap_or_else(|e| e.into_inner()).take();
-    let code = child_opt
-        .and_then(|mut c| c.wait().ok())
-        .and_then(|s| s.code())
-        .unwrap_or(3);
+    let cancelled = handles.cancelled.load(Ordering::Relaxed);
+    if !cancelled && saw_result && matches!(code, 0 | 4) {
+        if let (Some(mut child), Some(stdin), Some(reader)) = (child_opt, stdin_opt, reader_opt) {
+            if matches!(child.try_wait(), Ok(None)) {
+                let mut slot = handles.chat_resident.lock().unwrap_or_else(|e| e.into_inner());
+                *slot = Some(ChatResident {
+                    worker_path: worker,
+                    mode: mode.to_string(),
+                    high_perf,
+                    wifi: wifi_cfg,
+                    child: Some(child),
+                    stdin: Some(stdin),
+                    reader: Some(reader),
+                    last_used: Instant::now(),
+                });
+            } else {
+                let _ = child.wait();
+            }
+        }
+    } else {
+        drop(stdin_opt);
+        drop(reader_opt);
+        if let Some(mut child) = child_opt {
+            if !saw_result {
+                if let Some(c) = child.wait().ok().and_then(|s| s.code()) {
+                    code = c;
+                }
+            } else {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
 
     let text = String::from_utf8_lossy(&answer_bytes);
     let full_reply = text.trim();
 
-    if handles.cancelled.load(Ordering::Relaxed) {
+    if cancelled {
         if full_reply.is_empty() {
             finish_error("生成を停止しました。", &mut on_done);
         } else {

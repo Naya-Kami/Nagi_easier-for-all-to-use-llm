@@ -188,9 +188,32 @@ function tableCells(line) {
     .split('|')
     .map((s) => s.trim());
 }
+function splitThought(text) {
+  const raw = String(text || '').replace(/\r\n?/g, '\n');
+  const m = raw.match(/^\s*<think>\n?([\s\S]*?)(?:<\/think>\s*([\s\S]*)|$)/);
+  if (m) {
+    const closed = raw.includes('</think>');
+    return { thought: m[1].trim(), answer: closed ? (m[2] || '').trim() : '', open: !closed };
+  }
+  const g = raw.match(/^\s*<\|channel>thought\n?([\s\S]*?)(?:<channel\|>\s*([\s\S]*)|$)/);
+  if (g) {
+    const closed = raw.includes('<channel|>');
+    return { thought: g[1].trim(), answer: closed ? (g[2] || '').trim() : '', open: !closed };
+  }
+  return { thought: '', answer: raw, open: false };
+}
 function format(text) {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  let out = '',
+  const split = splitThought(text);
+  let prefix = '';
+  if (split.thought) {
+    prefix =
+      '<details class="thoughtBlock"><summary>思考過程</summary><div class="thoughtBody">' +
+      esc(split.thought).replace(/\n/g, '<br>') +
+      '</div></details>';
+    if (!split.answer) return prefix;
+  }
+  const lines = split.answer.split('\n');
+  let out = prefix,
     group = '';
   function endGroup() {
     if (group) out += '</' + group + '>';

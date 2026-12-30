@@ -47,7 +47,7 @@ int main(int argc, char** argv) {
     require(!NagiPicture::tileSize(768, 4095, true), "limited memory");
     require(!NagiPicture::tileSize(768, 8192, false), "normal mode");
     if (sizeof(void*) >= 8) {
-        for (int side = 256; side <= 1024; side += 64) {
+        for (int side = 256; side <= 2048; side += 64) {
             const int tile = NagiPicture::tileSize(side, 4096, true);
             require(tile >= 256 && tile <= std::min(side, 512) && !(tile % 64), "aligned VAE tile");
             // The engine places tiles at 50% target overlap and avoids
@@ -135,16 +135,15 @@ int main(int argc, char** argv) {
             {"t5xxl_path","t5xxl.safetensors"},{"vae_path","ae.safetensors"}}),"Chroma three-file options");
         std::puts("Multi-format diffusion/encoder/CLIP/T5/VAE bindings OK");
     }
-    for (int n = 256; n <= 1536; n++) {
+    for (int n = 256; n <= 2048; n++) {
         require(NagiPicture::aligned(n)%64==0 && NagiPicture::aligned(n)>=n &&
                 NagiPicture::aligned(n)-n<64, "alignment");
     }
     require(NagiPicture::validDimensions(832, 1216), "SDXL portrait valid");
-    require(NagiPicture::validDimensions(1216, 832), "SDXL landscape valid");
-    require(NagiPicture::validDimensions(768, 1344), "SDXL tall valid");
-    require(NagiPicture::validDimensions(1024, 1024), "1024 square valid");
-    require(!NagiPicture::validDimensions(1536, 1024), "total pixel budget enforced");
-    require(!NagiPicture::validDimensions(1537, 256), "max edge enforced");
+    require(NagiPicture::validDimensions(1920, 1080), "FHD valid");
+    require(NagiPicture::validDimensions(2048, 2048), "2048 square valid");
+    require(!NagiPicture::validDimensions(2049, 256), "max edge enforced");
+    require(!NagiPicture::validDimensions(255, 1024), "min edge enforced");
     const int64_t dims[] = {3,512,320};
     std::vector<unsigned char> data(512*320*3);
     for (size_t i=0; i<data.size(); i++) data[i]=(i*7+17)%251;

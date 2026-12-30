@@ -159,8 +159,7 @@ struct NagiPicture {
     }
 
     static bool validDimensions(int w, int h) {
-        return w >= 256 && w <= 1536 && h >= 256 && h <= 1536 &&
-               uint64_t(w) * uint64_t(h) <= 1024ull * 1024ull;
+        return w >= 256 && w <= 2048 && h >= 256 && h <= 2048;
     }
 
     bool configure(sd_opt_t* model, sd_opt_t* gen, const NagiImageInputs& inputs,
@@ -289,7 +288,7 @@ struct NagiPicture {
         int w = aligned(width), h = aligned(height);
         if (!t || sd_tensor_type(t) != SD_TENSOR_U8 || sd_tensor_rank(t) != 3 ||
             sd_tensor_dim(t, 0) != 3 || sd_tensor_dim(t, 1) != w || sd_tensor_dim(t, 2) != h ||
-            sd_tensor_byte_size(t) != size_t(w * h * 3)) return {};
+            sd_tensor_byte_size(t) != size_t(w) * size_t(h) * 3) return {};
         auto src = static_cast<const unsigned char*>(sd_tensor_data(t));
         if (!src) return {};
         int left = (w - width) / 2, top = (h - height) / 2;

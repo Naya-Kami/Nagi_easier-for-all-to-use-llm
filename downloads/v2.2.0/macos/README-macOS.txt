@@ -30,6 +30,7 @@ Nagi 2.2.0 for macOS（Apple Silicon / Intel Mac 向けビルドキット）
 【起動方法】
 - 生成された `Nagi.app` を「アプリケーション」フォルダへコピーして開きます。
 - 初回起動時に警告が出る場合は、Control キーを押しながらクリック →「開く」を選んでください。
-- データの保存先は `~/Library/Application Support/Nagi` です（`Contents/MacOS/data` を作成するとポータブル保存にも対応します）。
+- データの保存先は `~/Library/Application Support/Nagi` です。展開したフォルダなど、書き込みできる場所では `Contents/MacOS/data` を作成するとポータブル保存にも対応します。
+- このキットは `Nagi.app` を作るためのものです。リポジトリ全体の UI 試験や Android 検査は含みません。
 - ウィンドウを閉じてもバックグラウンドで動作（生成・ダウンロード継続）します。もう一度 `Nagi.app` を開くと画面に再接続できます。
 - 完全に終了する場合は「モデル管理」→「Nagiを終了」、または `"Nagi.app/Contents/MacOS/nagi" --quit` を実行してください（`--exit-on-close` で自動終了に切り替えられます）。

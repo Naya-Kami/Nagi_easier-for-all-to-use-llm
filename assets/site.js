@@ -349,7 +349,7 @@
       if (choose.disabled) return;
       result.dataset.kind = 'error';
       if (!hashes.some((button) => Number(button.dataset.bytes) === file.size)) {
-        result.textContent = 'ファイルの大きさが一致しません。2.0.1の配布ファイルを選んでください。';
+        result.textContent = 'ファイルの大きさが一致しません。2.2.0の配布ファイルを選んでください。';
         return;
       }
       result.dataset.kind = 'working';
@@ -363,7 +363,7 @@
         if (found) {
           result.dataset.kind = 'ok';
           result.textContent =
-            '一致しました。' + found.closest('li').querySelector('.hashFile').textContent + '（2.0.1）';
+            '一致しました。' + found.closest('li').querySelector('.hashFile').textContent + '（2.2.0）';
         } else {
           result.dataset.kind = 'error';
           result.textContent =

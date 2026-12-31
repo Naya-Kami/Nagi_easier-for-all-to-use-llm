@@ -116,7 +116,11 @@ fn output(command: &mut Command) -> String {
     else {
         return String::new();
     };
-    let pipe = child.stdout.take().unwrap();
+    let Some(pipe) = child.stdout.take() else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return String::new();
+    };
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = pipe.take(1024 * 1024).read_to_end(&mut bytes);
@@ -202,10 +206,19 @@ struct Models {
 }
 
 pub fn models(dir: &Path) -> Value {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(Instant, Value)>>> =
+        std::sync::OnceLock::new();
+    let lock = CACHE.get_or_init(|| std::sync::Mutex::new(None));
+    if let Some((when, cached)) = lock.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        if when.elapsed() < Duration::from_secs(20) {
+            return cached.clone();
+        }
+    }
     let devices = inference_gpus(dir);
     let mut info = combine(host_models(), devices.clone());
     // The OS inventory can also include adapters not exposed to inference.
     info["computeGpus"] = Value::Array(devices);
+    *lock.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), info.clone()));
     info
 }
 
@@ -255,17 +268,17 @@ pub fn wifi_profile_json(dir: &Path) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     let (name, os) = if cfg!(target_os = "windows") {
-        ("Windows PC", "Windows")
+        ("Windows PC".to_string(), "Windows")
     } else if cfg!(target_os = "macos") {
-        ("macOS", "macOS")
+        (mac_profile_name(), "macOS")
     } else {
-        ("Linux PC", "Linux")
+        ("Linux PC".to_string(), "Linux")
     };
     let cpu = info["cpu"].as_str().unwrap_or("");
     let threads = std::thread::available_parallelism().map_or(0, |n| n.get());
     let ram_total = total_ram() >> 20;
     let profile = json!({
-        "name": clip_utf8(name, 80),
+        "name": clip_utf8(&name, 80),
         "os": clip_utf8(os, 40),
         "cpu": clip_utf8(cpu, 120),
         "gpu": clip_utf8(&gpu_text, 240),
@@ -409,6 +422,21 @@ fn windows_models(raw: &str) -> Models {
         gpu_names: strings("gpus"),
         ram_parts: strings("parts"),
     }
+}
+
+#[cfg(target_os = "macos")]
+fn mac_profile_name() -> String {
+    let model = sysctl("hw.model");
+    if model.is_empty() {
+        "macOS".into()
+    } else {
+        model
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn mac_profile_name() -> String {
+    "macOS".into()
 }
 
 #[cfg(target_os = "macos")]

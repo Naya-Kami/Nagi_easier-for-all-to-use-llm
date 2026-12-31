@@ -345,7 +345,7 @@ function searchThread(previous = 0) {
     const literal = new RegExp(needle.replace(/[.*+?^$()|[\]\\]/g, '\\$&'), 'gi');
     main
       .querySelectorAll(
-        '.user, .answer > p, .answer > h2, .answer > h3, .answer > h4, .answer > h5, .answer > h6, .answer li, .answer th, .answer td, .answer pre, .answer blockquote',
+        '.user, .thoughtBody, .answer > p, .answer > h2, .answer > h3, .answer > h4, .answer > h5, .answer > h6, .answer li, .answer th, .answer td, .answer pre, .answer blockquote',
       )
       .forEach((block) => {
         const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);

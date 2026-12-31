@@ -85,7 +85,7 @@ function showHardware() {
   const fromSettings = mode === 'settings';
   const picker = fromSettings && $('compute');
   const request = (picker && picker.models) || call('hardware').catch(() => ({}));
-  if (picker) picker.models = null;
+  if (picker && !picker.models) picker.models = call('hardware').catch(() => ({}));
   parkStudio();
   sheet(
     'hardware',

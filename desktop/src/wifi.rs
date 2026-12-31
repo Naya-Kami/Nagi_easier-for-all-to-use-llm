@@ -44,7 +44,12 @@ impl Worker {
             .map_err(|_| "端末間の共有を起動できません。")?;
         // Never hold the Wi-Fi mutex indefinitely waiting for a hung driver
         // or helper. Dropping the worker closes both sides of the reader.
-        let mut reader = BufReader::new(child.stdout.take().unwrap());
+        let Some(stdout) = child.stdout.take() else {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("端末間の共有を起動できません。".into());
+        };
+        let mut reader = BufReader::new(stdout);
         let (tx, output) = mpsc::sync_channel(0);
         let pump = std::thread::Builder::new().spawn(move || {
             while let Ok(reply) = read_reply(&mut reader) {
@@ -66,7 +71,12 @@ impl Worker {
     }
 
     fn exchange(&mut self, line: &str) -> std::io::Result<String> {
-        writeln!(self.child.stdin.as_mut().unwrap(), "{line}")?;
+        let stdin = self
+            .child
+            .stdin
+            .as_mut()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::BrokenPipe, "stdin"))?;
+        writeln!(stdin, "{line}")?;
         // Pairing includes a network connection and a handshake. Querying
         // already-paired devices must also work during local-only inference.
         let seconds = if line.starts_with("add ") { 30 } else { 8 };
@@ -107,7 +117,10 @@ pub struct Wifi {
 
 impl Wifi {
     fn send(worker: &mut Option<Worker>, line: &str) -> Result<String, String> {
-        match worker.as_mut().unwrap().exchange(line) {
+        let Some(active) = worker.as_mut() else {
+            return Err("端末間の共有が終了しました。".into());
+        };
+        match active.exchange(line) {
             Ok(reply) => Ok(reply),
             Err(_) => {
                 *worker = None;

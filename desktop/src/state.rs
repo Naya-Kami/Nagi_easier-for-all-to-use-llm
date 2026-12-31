@@ -440,6 +440,7 @@ impl AppState {
             "haptic" | "copy" => return Ok(json!({})),
             "stop" => {
                 self.cancel_inference();
+                inference::clear_chat_resident(&self.chat_resident);
                 return Ok(json!({}));
             }
             "discard4B" => {
@@ -527,6 +528,7 @@ impl AppState {
                 if self.inference_running.load(Ordering::Relaxed) {
                     return Err("生成を停止してから追加してください。".to_string());
                 }
+                inference::clear_chat_resident(&self.chat_resident);
                 return self.run_transfer(false, a);
             }
             "pick" => {
@@ -737,6 +739,9 @@ impl AppState {
             | "appearance" | "prompts" | "savePrompt" | "deletePrompt"
             | "storage" | "select" => {
                 let _g = self.disk_lock.lock().unwrap_or_else(|e| e.into_inner());
+                if op == "select" {
+                    inference::clear_chat_resident(&self.chat_resident);
+                }
                 return self.call_core(a);
             }
             "forget" | "renameModel" | "setLoras" | "forgetLora" | "disableBuiltin"

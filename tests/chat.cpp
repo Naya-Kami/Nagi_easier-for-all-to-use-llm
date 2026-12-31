@@ -129,6 +129,10 @@ static void contextRetries() {
           "strip Gemma 4 thought block from history");
     check(nagi_chat::stripThought("通常の返答") == "通常の返答",
           "leave plain assistant replies intact");
+    check(nagi_chat::stripThought("<think>\n途中で止まった思考").empty(),
+          "drop an unclosed Qwen3 thought from history");
+    check(nagi_chat::stripThought("<|channel>thought\nunfinished").empty(),
+          "drop an unclosed Gemma 4 thought from history");
 }
 
 static void chat(const char* file) {

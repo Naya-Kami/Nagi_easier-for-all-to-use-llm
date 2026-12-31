@@ -30,7 +30,8 @@ inline std::string stripThought(const std::string& text) {
             auto rest = trimLeading(text, end + 8);
             return rest.empty() ? text : rest;
         }
-        return trimLeading(text, start + 7);
+        // An interrupted thought has no visible answer to keep in history.
+        return {};
     }
     if (text.compare(start, 17, "<|channel>thought") == 0) {
         const size_t end = text.find("<channel|>", start + 17);
@@ -38,7 +39,7 @@ inline std::string stripThought(const std::string& text) {
             auto rest = trimLeading(text, end + 10);
             return rest.empty() ? text : rest;
         }
-        return trimLeading(text, start + 17);
+        return {};
     }
     return text;
 }
@@ -117,10 +118,12 @@ inline int tokenize(llama_model* model, const std::vector<std::string>& turns, i
                                          limit, true, true);
         if (!count) return 1;
         // Keep room for the requested reply and, when thinking is on, the
-        // thought cap. History is trimmed first; the latest turn still
-        // proceeds if at least a short reply can start.
-        if (hasHistory && (count < 0 || count + reserve > limit)) continue;
-        if (count < 0 || count + 64 > limit) return 2;
+        // thought cap. History is trimmed first; a latest turn that cannot
+        // fit that reserve is rejected instead of truncating later.
+        if (count < 0 || count + reserve > limit) {
+            if (hasHistory) continue;
+            return 2;
+        }
         tokens.resize(count);
         return 0;
     }
@@ -133,12 +136,14 @@ class Session {
     std::string cachedCompute_;
     bool cachedDistributed_ = false;
     bool cachedBoost_ = false;
+    bool cachedThinking_ = false;
     NagiDevice cachedDevice_{};
     int cachedLayers_ = 0;
     bool cachedRepack_ = false;
     int cachedLimit_ = 2048;
     uint32_t cachedBatch_ = 32;
     std::vector<llama_token> cachedTokens_;
+    size_t cachedPromptLen_ = 0;
     std::vector<llama_adapter_lora*> loadedLoras_;
     std::vector<float> loraScales_;
 
@@ -182,8 +187,10 @@ public:
         loraScales_.clear();
         model_.reset();
         cachedTokens_.clear();
+        cachedPromptLen_ = 0;
         cachedFile_.clear();
         cachedAdapters_.clear();
+        cachedThinking_ = false;
     }
 
     int generate(const std::string& file, const std::vector<std::string>& turns, int budget,
@@ -203,7 +210,8 @@ public:
                                adaptersEqual(cachedAdapters_, adapters) &&
                                cachedCompute_ == computeMode &&
                                cachedDistributed_ == distributed &&
-                               cachedBoost_ == boost;
+                               cachedBoost_ == boost &&
+                               cachedThinking_ == thinking;
 
         if (sameModel && ctx_) {
             char arch[128] = {};
@@ -215,7 +223,9 @@ public:
             if (code) return code;
             if (tokens.size() + static_cast<size_t>(effectiveBudget) <= llama_n_ctx(ctx_.get())) {
                 size_t common = 0;
-                const size_t maxCommon = std::min(cachedTokens_.size(),
+                // Compare against the previous prompt only. Generated tokens
+                // stay in KV until this prefix trim, and must not extend the match.
+                const size_t maxCommon = std::min(cachedPromptLen_,
                                                   tokens.empty() ? size_t{0} : tokens.size() - 1);
                 while (common < maxCommon && cachedTokens_[common] == tokens[common]) ++common;
                 auto* mem = llama_get_memory(ctx_.get());
@@ -243,6 +253,7 @@ public:
                 ctx_.reset();
                 pool_.reset();
                 cachedTokens_.clear();
+                cachedPromptLen_ = 0;
                 auto cp = llama_context_default_params();
                 if (cachedLayers_ > 0) {
                     cp.op_offload = false;
@@ -391,6 +402,7 @@ public:
                 cachedCompute_ = computeMode;
                 cachedDistributed_ = distributed;
                 cachedBoost_ = boost;
+                cachedThinking_ = thinking;
                 cachedDevice_ = device;
                 cachedLayers_ = layers;
                 cachedRepack_ = repack;
@@ -416,6 +428,7 @@ public:
             llama_batch_ext_init(ctx_.get()), llama_batch_ext_free);
         if (!batch) {
             cachedTokens_.clear();
+            cachedPromptLen_ = 0;
             return 3;
         }
         auto decode = [&](const llama_token* data, int n, llama_pos pos, bool output) -> int {
@@ -441,12 +454,14 @@ public:
             }
             if (status != 0) {
                 cachedTokens_.clear();
+                cachedPromptLen_ = 0;
                 return 3;
             }
             i += n;
             if (progress) progress(static_cast<int>(i), static_cast<int>(tokens.size()));
         }
         cachedTokens_ = tokens;
+        cachedPromptLen_ = tokens.size();
 
         std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(
             llama_sampler_chain_init(llama_sampler_chain_default_params()), llama_sampler_free);
@@ -523,9 +538,9 @@ public:
                     if (pos + 1 < ctxCap && answerTokens < budget) {
                         if (decode(&token, 1, static_cast<llama_pos>(pos), true) != 0) {
                             cachedTokens_.clear();
+                            cachedPromptLen_ = 0;
                             return 3;
                         }
-                        cachedTokens_.push_back(token);
                     }
                     ++pos;
                     continue;
@@ -544,9 +559,9 @@ public:
                 }
                 if (decode(&token, 1, static_cast<llama_pos>(pos), true) != 0) {
                     cachedTokens_.clear();
+                    cachedPromptLen_ = 0;
                     return 3;
                 }
-                cachedTokens_.push_back(token);
                 ++pos;
 
                 // Enforce the thinking cap so small models never exhaust their
@@ -563,9 +578,9 @@ public:
                             const bool wantLogits = (ci + 1 == closeToks.size());
                             if (decode(&closeToks[ci], 1, static_cast<llama_pos>(pos), wantLogits) != 0) {
                                 cachedTokens_.clear();
+                                cachedPromptLen_ = 0;
                                 return 3;
                             }
-                            cachedTokens_.push_back(closeToks[ci]);
                             ++pos;
                         }
                     }
@@ -579,9 +594,9 @@ public:
             if (answerTokens < budget && pos + 1 < ctxCap) {
                 if (decode(&token, 1, static_cast<llama_pos>(pos), true) != 0) {
                     cachedTokens_.clear();
+                    cachedPromptLen_ = 0;
                     return 3;
                 }
-                cachedTokens_.push_back(token);
             }
             ++pos;
         }

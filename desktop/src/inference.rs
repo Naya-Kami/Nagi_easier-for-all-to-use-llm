@@ -565,10 +565,16 @@ pub fn run_job<S, D>(
             finish_error("生成を停止しました。", &mut on_done);
             return;
         }
-        let ok = status.map(|s| s.success()).unwrap_or(false) && out_path.is_file();
+        let code = status.and_then(|s| s.code()).unwrap_or(3);
+        let ok = code == 0 && out_path.is_file();
         if !ok {
             let _ = std::fs::remove_file(&out_path);
-            let base = if !adapters.is_empty() {
+            let base = if code == 2 {
+                "画像の設定を確認してください。".to_string()
+            } else if code == 4 {
+                "画像生成を完了できませんでした。サイズを小さくするか、軽い設定で再試行してください。"
+                    .to_string()
+            } else if !adapters.is_empty() {
                 "LoRAと画像モデルの組み合わせを確認してください。LoRAをオフにして再試行できます。"
                     .to_string()
             } else {

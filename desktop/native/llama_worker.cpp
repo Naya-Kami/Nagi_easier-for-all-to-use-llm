@@ -22,8 +22,9 @@ static int runChatJob(nagi_chat::Session& session, const vector<NagiJobField>& f
             const char* begin = f.value.data();
             const char* end = begin + f.value.size();
             auto res = std::from_chars(begin, end, parsed);
-            if (res.ec == std::errc{} && res.ptr == end)
-                budget = max(64, min(2048, parsed));
+            if (res.ec == std::errc{} && res.ptr == end &&
+                (parsed == 256 || parsed == 512 || parsed == 1024))
+                budget = parsed;
         } else if (f.key == "thinking") {
             thinking = (f.value == "1" || f.value == "true");
         } else if (f.key == "turn") turns.push_back(f.value);

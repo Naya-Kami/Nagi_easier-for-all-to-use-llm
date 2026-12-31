@@ -204,7 +204,7 @@ inline llama_context* nagiCreateContext(llama_model* model, llama_context_params
     if (proactiveCompactCache && room &&
         cp.type_k == GGML_TYPE_F16 && cp.type_v == GGML_TYPE_F16) {
         if (*room < 384) {
-            for (ggml_type kv : {GGML_TYPE_Q4_0, GGML_TYPE_Q8_0}) {
+            for (ggml_type kv : {GGML_TYPE_Q8_0, GGML_TYPE_Q4_0}) {
                 auto compact = cp;
                 compact.type_k = compact.type_v = kv;
                 if (auto* ctx = llama_init_from_model(model, compact)) {

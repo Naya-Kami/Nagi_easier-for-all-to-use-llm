@@ -219,9 +219,13 @@ fn handle_client(mut stream: TcpStream, state: Arc<AppState>, port: u16) {
     }
 
     let host = headers.get("host").map(|s| s.as_str()).unwrap_or("");
+    let host = host.strip_suffix('.').unwrap_or(host);
     let expected_ip = format!("127.0.0.1:{port}");
     let expected_lh = format!("localhost:{port}");
-    if (host != expected_ip && host != expected_lh) || (method == "POST" && !local_post(&headers, host)) {
+    let expected_v6 = format!("[::1]:{port}");
+    if (host != expected_ip && host != expected_lh && host != expected_v6)
+        || (method == "POST" && !local_post(&headers, host))
+    {
         send_response(&mut stream, "403 Forbidden", "text/plain; charset=utf-8", &[], b"Forbidden");
         return;
     }
@@ -379,14 +383,16 @@ fn handle_client(mut stream: TcpStream, state: Arc<AppState>, port: u16) {
         if is_uuid_img(rel) {
             let file_path = state.data_dir.join(rel);
             if let Ok(bytes) = fs::read(file_path) {
-                send_response(
-                    &mut stream,
-                    "200 OK",
-                    "image/png",
-                    &[("Content-Security-Policy", ASSET_CSP)],
-                    &bytes,
-                );
-                return;
+                if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                    send_response(
+                        &mut stream,
+                        "200 OK",
+                        "image/png",
+                        &[("Content-Security-Policy", ASSET_CSP)],
+                        &bytes,
+                    );
+                    return;
+                }
             }
         }
     }
@@ -435,7 +441,7 @@ fn parse_args() -> CliArgs {
                     }
                 }
             }
-            _ => {}
+            other => eprintln!("不明なオプションです: {other}"),
         }
     }
     out

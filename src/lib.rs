@@ -134,7 +134,7 @@ fn job(model: &Value, chat: &Value, st: &Value) -> Value {
                 continue;
             };
             bytes += s(e, "text").len() + reply.len();
-            if bytes > 16384 {
+            if bytes > 16000 {
                 break;
             }
             messages.push(json!(reply));
@@ -169,7 +169,7 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
             return Ok(json!({"item":summary(&st["chats"][i]),"shortcuts":shortcuts(st)}));
         }
         "history" => {
-            let start = a["start"].as_u64().unwrap_or(0) as usize;
+            let start = a["start"].as_u64().unwrap_or(0).min(list(st, "chats").len() as u64) as usize;
             let q = s(a, "query").to_lowercase();
             let favorites = a["favoritesOnly"] == true;
             let chats = list(st, "chats");
@@ -423,7 +423,11 @@ fn apply(st: &mut Value, a: &Value) -> Result<Value> {
                 if last["type"] == "image" {
                     last["file"] = json!(id)
                 } else {
-                    last["reply"] = a["reply"].clone()
+                    let reply = a["reply"].as_str().unwrap_or("");
+                    if reply.len() > 256 * 1024 {
+                        return Err("返答を保存できませんでした。");
+                    }
+                    last["reply"] = json!(reply);
                 }
                 last["error"] = json!(false);
                 last["status"] = a["status"].clone();

@@ -489,6 +489,16 @@ mod win_dialog {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn apple_script_text(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| *c != '\n' && *c != '\r' && *c != '\0')
+        .collect::<String>()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+}
+
 pub fn pick_open_file(title: &str, filter_ext: Option<&str>) -> Result<Option<PathBuf>, String> {
     #[cfg(target_os = "windows")]
     {
@@ -496,11 +506,16 @@ pub fn pick_open_file(title: &str, filter_ext: Option<&str>) -> Result<Option<Pa
     }
     #[cfg(target_os = "macos")]
     {
-        let _ = filter_ext;
-        let script = format!(
-            "POSIX path of (choose file with prompt \"{}\")",
-            title.replace('\\', "\\\\").replace('"', "\\\"")
-        );
+        let prompt = apple_script_text(title);
+        let script = match filter_ext {
+            Some("image") => format!(
+                "POSIX path of (choose file with prompt \"{prompt}\" of type {{\"safetensors\", \"gguf\"}})"
+            ),
+            Some(ext) if ext.chars().all(|c| c.is_ascii_alphanumeric()) => format!(
+                "POSIX path of (choose file with prompt \"{prompt}\" of type {{\"{ext}\"}})"
+            ),
+            _ => format!("POSIX path of (choose file with prompt \"{prompt}\")"),
+        };
         let out = Command::new("osascript")
             .args(["-e", &script])
             .output()
@@ -583,7 +598,7 @@ pub fn pick_save_png(default_name: &str) -> Result<Option<PathBuf>, String> {
     {
         let script = format!(
             "POSIX path of (choose file name with prompt \"画像を保存\" default name \"{}\")",
-            default_name.replace('\\', "\\\\").replace('"', "\\\"")
+            apple_script_text(default_name)
         );
         let out = Command::new("osascript")
             .args(["-e", &script])
@@ -721,6 +736,7 @@ pub fn launch_app_window(url: &str, profile_dir: &Path) {
                 }
             }
         }
+        eprintln!("Chrome、Edge、Brave、Chromium が見つからないため、既定のブラウザで開きます。");
         let _ = Command::new("open")
             .arg(url)
             .stdin(Stdio::null())

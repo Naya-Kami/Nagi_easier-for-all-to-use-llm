@@ -925,7 +925,7 @@ function drawList(start = 0) {
       return (
         heading +
         '<div class="row ' + (active ? 'active' : '') +
-        '"><button data-act="open" aria-current="' + active + '" aria-label="' +
+        '"><button data-act="open"' + (active ? ' aria-current="page"' : '') + ' aria-label="' +
         (r.favorite ? 'お気に入り、' : '') + name + '" ' +
         (Native.desktop ? 'title="' + name + '" ' : '') +
         'data-id="' + r.id + '">' +

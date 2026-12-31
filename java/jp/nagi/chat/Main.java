@@ -136,7 +136,6 @@ public final class Main extends Activity {
         if (Build.VERSION.SDK_INT < 33) return;
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
         SharedPreferences prefs = getSharedPreferences("nagi_prefs", MODE_PRIVATE);
-        if (prefs.getBoolean("asked_notif", false)) return;
         prefs.edit().putBoolean("asked_notif", true).apply();
         requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIF);
     }

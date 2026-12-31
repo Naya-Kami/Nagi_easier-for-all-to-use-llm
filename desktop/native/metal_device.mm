@@ -5,6 +5,7 @@
 bool nagiMetalIntegrated() {
     @autoreleasepool {
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+        if (!device) return false;
         if (@available(macOS 10.15, *)) return device.hasUnifiedMemory;
         return device.lowPower;
     }

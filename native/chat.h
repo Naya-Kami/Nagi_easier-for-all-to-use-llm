@@ -51,6 +51,10 @@ inline int tokenize(llama_model* model, const std::vector<std::string>& turns, i
     char arch[128] = {};
     llama_model_meta_val_str(model, "general.architecture", arch, sizeof(arch));
     const bool qwen3 = std::strncmp(arch, "qwen3", 5) == 0;
+    const bool gemma4 = std::strcmp(arch, "gemma4") == 0;
+    const bool canThink = qwen3 || gemma4;
+    const int thoughtExtra = (thinking && canThink) ? nagiThoughtBudget(budget) : 0;
+    const int reserve = budget + thoughtExtra;
     const char* system =
         "あなたはNagiというアシスタントです。原則として自然で簡潔な日本語で答えてください。分からないこ"
         "とは分からないと伝えてください。";
@@ -68,7 +72,7 @@ inline int tokenize(llama_model* model, const std::vector<std::string>& turns, i
     for (size_t first = 0; first < cleaned.size(); first += 2) {
         const bool hasHistory = first + 2 < cleaned.size();
         prompt.clear();
-        if (std::strcmp(arch, "gemma4") == 0) {
+        if (gemma4) {
             // Gemma 4 IT uses different turn boundaries from Gemma 1–3.
             // The tokenizer adds BOS. Toggle the optional thought channel.
             for (size_t i = first; i < cleaned.size(); ++i) {
@@ -112,7 +116,10 @@ inline int tokenize(llama_model* model, const std::vector<std::string>& turns, i
         const int count = llama_tokenize(vocab, prompt.data(), prompt.size(), tokens.data(),
                                          limit, true, true);
         if (!count) return 1;
-        if (hasHistory && (count < 0 || count + std::min(budget, 512) > limit)) continue;
+        // Keep room for the requested reply and, when thinking is on, the
+        // thought cap. History is trimmed first; the latest turn still
+        // proceeds if at least a short reply can start.
+        if (hasHistory && (count < 0 || count + reserve > limit)) continue;
         if (count < 0 || count + 64 > limit) return 2;
         tokens.resize(count);
         return 0;
@@ -472,15 +479,25 @@ public:
 
         auto openThoughtIfNeeded = [&]() {
             if (!openedThought) {
-                static constexpr const char kOpen[] = "<think>\n";
-                emit(kOpen, static_cast<int>(sizeof(kOpen) - 1));
+                if (isGemma4) {
+                    static constexpr const char kOpen[] = "<|channel>thought\n";
+                    emit(kOpen, static_cast<int>(sizeof(kOpen) - 1));
+                } else {
+                    static constexpr const char kOpen[] = "<think>\n";
+                    emit(kOpen, static_cast<int>(sizeof(kOpen) - 1));
+                }
                 openedThought = true;
             }
         };
         auto closeThoughtEmit = [&]() {
             if (openedThought) {
-                static constexpr const char kClose[] = "\n</think>\n\n";
-                emit(kClose, static_cast<int>(sizeof(kClose) - 1));
+                if (isGemma4) {
+                    static constexpr const char kClose[] = "<channel|>\n";
+                    emit(kClose, static_cast<int>(sizeof(kClose) - 1));
+                } else {
+                    static constexpr const char kClose[] = "\n</think>\n\n";
+                    emit(kClose, static_cast<int>(sizeof(kClose) - 1));
+                }
                 openedThought = false;
             }
         };
